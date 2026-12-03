@@ -175,6 +175,7 @@ class MissionManagerNode(Node):
         p('dock_when_idle_s', 0.0)
         p('beep', True)
         p('cmd_vel_topic', '/cmd_vel')
+        p('open_browser', True)
         get = lambda name: self.get_parameter(name).value  # noqa: E731
 
         policy = get('voice_policy')
@@ -287,6 +288,7 @@ class MissionManagerNode(Node):
             self.create_timer(2.0, self._initial_pose_at_start)
 
         self._server = None
+        self._open_browser = _bool(get('open_browser'))
         self._start_web(get('host'), int(get('port')), get('ssl_certfile'), get('ssl_keyfile'))
 
     # ----- web -----
@@ -307,10 +309,29 @@ class MissionManagerNode(Node):
         self._server = uvicorn.Server(config)
         threading.Thread(target=self._server.run, daemon=True, name='web').start()
         scheme = 'https' if secure else 'http'
+        local = f'{scheme}://localhost:{port}'
+        lan = f'{scheme}://{lan_address()}:{port}'
+        self.bridge.web_urls = {'local': local, 'lan': lan}
+        line = '=' * 64
         self.get_logger().info(
-            f'Web: {scheme}://{lan_address()}:{port} (máy này: {scheme}://localhost:{port}); '
-            f'trạm từ {self._stations_path}; lệnh thoại: {self.bridge.core.voice_policy}; '
+            f'\n{line}\n  GIAO DIỆN ĐIỀU KHIỂN ROBOT\n'
+            f'  Máy này:                    {local}\n'
+            f'  Máy khác / điện thoại cùng wifi: {lan}\n{line}')
+        self.get_logger().info(
+            f'Trạm từ {self._stations_path}; lệnh thoại: {self.bridge.core.voice_policy}; '
             f"{'cần đăng nhập' if self._require_login else 'không cần đăng nhập'}")
+        if self._open_browser:
+            threading.Timer(2.0, self._browse, args=(local,)).start()
+
+    def _browse(self, url):
+        """Open the page on this computer (only when it has a screen)."""
+        if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+            return
+        try:
+            import webbrowser
+            webbrowser.open(url, new=2)
+        except Exception as exc:
+            self.get_logger().info(f'Không tự mở được trình duyệt ({exc}); mở {url}')
 
     def stop_web(self):
         if self._server is not None:

@@ -191,6 +191,7 @@ async function poll() {
 
 function render() {
   renderHealth();
+  renderUrl();
   renderPower();
   renderVoiceRobot();
   renderActive();
@@ -384,6 +385,17 @@ function renderEvents() {
 }
 
 /* ---------- emergency stop, battery, dock ---------- */
+
+function renderUrl() {
+  const lan = snap.web_urls?.lan;
+  const box = $('#lan-url');
+  const show = !!lan && !lan.includes('127.0.0.1');
+  box.hidden = !show;
+  if (show && box.dataset.url !== lan) {
+    box.dataset.url = lan;
+    box.replaceChildren('Điện thoại: ', el('b', {}, lan.replace(/^https?:\/\//, '')));
+  }
+}
 
 function renderPower() {
   const on = !!snap.estop;

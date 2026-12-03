@@ -9,7 +9,8 @@ localization on the saved map + Nav2 + voice + person detection + Mission Manage
     ros2 launch mission_manager demo.launch.py stations_file:=$HOME/stations_test.yaml \
         sim:=true person:=false
 
-Then open http://<laptop IP>:8080 (the address is printed in the log).
+The web page opens by itself on this computer; other computers and phones on the same
+wifi open the address printed in the log (also shown at the top of the page).
 """
 
 from launch import LaunchDescription
@@ -61,6 +62,8 @@ def generate_launch_description():
         DeclareLaunchArgument('camera_info_topic',
                               default_value='/oakd/rgb/preview/camera_info'),
         DeclareLaunchArgument('port', default_value='8080'),
+        DeclareLaunchArgument('open_browser', default_value='true',
+                              description='Tự mở trang web trên máy này'),
         DeclareLaunchArgument('tts', default_value='true',
                               description='Robot nói (tts_node, loa của máy chạy lệnh này)'),
         DeclareLaunchArgument('tts_engine', default_value='auto',
@@ -101,6 +104,7 @@ def generate_launch_description():
             'require_login': arg('require_login'),
             'dock_station': arg('dock_station'),
             'dock_when_idle_s': arg('dock_when_idle_s'),
+            'open_browser': arg('open_browser'),
         }),
         Node(package='voice_person_perception', executable='tts_node', name='tts_node',
              output='screen', condition=IfCondition(arg('tts')),

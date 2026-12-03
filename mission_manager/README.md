@@ -18,7 +18,19 @@ ros2 launch mission_manager demo.launch.py stations_file:=$DEST initial_station:
     image_topic:=<topic màu> depth_topic:=<topic depth> camera_info_topic:=<topic info>   # theo camera_check
 ```
 
-Lệnh này bật luôn: localization trên `~/maps/lab.yaml` (đổi bằng `map:=`), Nav2, micro và hiểu lệnh, nhận diện người, Navigation Client, Mission Manager và web. Sau đó mở `http://<IP laptop>:8080` (IP có trong log).
+Lệnh này bật luôn: localization trên `~/maps/lab.yaml` (đổi bằng `map:=`), Nav2, micro và hiểu lệnh, nhận diện người, Navigation Client, Mission Manager, robot nói và web.
+
+**Mở giao diện:** trang web **tự bật** trên máy chạy lệnh (`open_browser:=false` để tắt). Log in
+khung:
+```
+================================================================
+  GIAO DIỆN ĐIỀU KHIỂN ROBOT
+  Máy này:                    http://localhost:8080
+  Máy khác / điện thoại cùng wifi: http://192.168.0.105:8080
+================================================================
+```
+Máy khác hoặc điện thoại **cùng wifi** gõ địa chỉ thứ hai (địa chỉ này cũng hiện ở góc trên
+trang web: "Điện thoại: …"). Không vào được thì mở cổng: `sudo ufw allow 8080`.
 
 | Tham số | Tác dụng |
 |---|---|

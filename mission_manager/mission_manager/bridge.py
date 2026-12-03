@@ -66,6 +66,7 @@ class Bridge:
         self.asr = None               # last /asr_status message
         self.voice_log = deque(maxlen=15)   # what the robot heard and what it did
         self.on_listen = None         # callback(bool): push-to-talk on the robot's microphone
+        self.web_urls = {}            # {'local', 'lan'}: shown on the page for phones
 
     # ----- from the web -----
 
@@ -269,6 +270,7 @@ class Bridge:
                 'asr': self.asr,
                 'voice_log': list(self.voice_log),
                 'listen_available': self.on_listen is not None,
+                'web_urls': self.web_urls,
                 'time': now,
             })
             return snap
