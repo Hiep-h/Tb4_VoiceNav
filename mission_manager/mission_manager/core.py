@@ -50,8 +50,12 @@ CHANGE_DESTINATION = 'CHANGE_DESTINATION'
 CANCEL = 'CANCEL'
 CONFIRM_LOADED = 'CONFIRM_LOADED'
 CONFIRM_UNLOADED = 'CONFIRM_UNLOADED'
+EMERGENCY_STOP = 'EMERGENCY_STOP'   # latch: nothing moves until RELEASE_STOP
+RELEASE_STOP = 'RELEASE_STOP'
+GO_DOCK = 'GO_DOCK'                 # go to the charging dock
+UNDOCK = 'UNDOCK'
 INTENTS = (CREATE_DELIVERY, GET_STATUS, PAUSE, RESUME, CHANGE_DESTINATION, CANCEL,
-           CONFIRM_LOADED, CONFIRM_UNLOADED)
+           CONFIRM_LOADED, CONFIRM_UNLOADED, EMERGENCY_STOP, RELEASE_STOP, GO_DOCK, UNDOCK)
 
 # roles
 ADMIN = 'admin'
@@ -73,7 +77,13 @@ PERMISSIONS = {
     CANCEL: {ADMIN, OPERATOR, SYSTEM},
     CONFIRM_LOADED: {ADMIN, OPERATOR, SYSTEM},
     CONFIRM_UNLOADED: {ADMIN, OPERATOR, SYSTEM},
+    EMERGENCY_STOP: {ADMIN, OPERATOR, VIEWER, VOICE, SYSTEM},   # anyone may stop the robot
+    RELEASE_STOP: {ADMIN, OPERATOR, SYSTEM},
+    GO_DOCK: {ADMIN, OPERATOR, SYSTEM},
+    UNDOCK: {ADMIN, OPERATOR, SYSTEM},
 }
+TASK_TEXT = {'TO_DOCK': 'đang về trạm sạc', 'DOCKING': 'đang vào dock',
+             'UNDOCKING': 'đang rời dock'}
 OWNER_ONLY = (CHANGE_DESTINATION, CANCEL)  # operators: only their own orders
 
 # voice policy
@@ -172,7 +182,9 @@ class MissionCore:
                  max_queue=10, loading_timeout_s=300.0, unloading_timeout_s=300.0,
                  nav_ack_timeout_s=5.0, stop_on_person=True, stop_distance_m=0.8,
                  stop_bearing_deg=35.0, clear_after_s=2.0, person_stale_s=2.0,
-                 voice_ttl_s=120.0, keep_finished=50, auto_confirm_s=0.0):
+                 voice_ttl_s=120.0, keep_finished=50, auto_confirm_s=0.0,
+                 dock_station=None, low_battery_pct=15.0, resume_battery_pct=30.0,
+                 dock_when_idle_s=0.0, task_timeout_s=90.0):
         if voice_policy not in VOICE_POLICIES:
             raise ValueError(f'voice_policy phải là {VOICE_POLICIES}')
         self.clock = clock
@@ -191,6 +203,12 @@ class MissionCore:
         # > 0: after arriving, wait this long then go on by itself (demo without buttons)
         self.auto_confirm_s = auto_confirm_s
         self.keep_finished = keep_finished
+        # charging: station in front of the dock (None = call Dock where the robot is)
+        self.dock_station = _station(dock_station)
+        self.low_battery_pct = low_battery_pct
+        self.resume_battery_pct = resume_battery_pct
+        self.dock_when_idle_s = dock_when_idle_s
+        self.task_timeout_s = task_timeout_s
 
         self.stations = {}          # id -> has a pose
         self.set_stations(stations)
@@ -210,6 +228,13 @@ class MissionCore:
                     'distance_remaining_m': None, 'eta_s': None}
         self.person = {'blocked': False, 'clear_since': None, 'last_seen': None,
                        'nearest': None}
+        self.speech = []             # sentences for the robot to say (node -> /tts/say)
+        self.spoken = []             # (t, text) last sentences, for the web
+        self.estop = False
+        self.power = {'percent': None, 'charging': False, 'docked': None, 'task': None,
+                      'task_since': None, 'waiting_charge': False, 'undock_failed': False}
+        self.idle_since = self.clock()
+        self._dock_retry_at = 0.0
 
     # ---------- configuration ----------
 
@@ -249,6 +274,8 @@ class MissionCore:
             PAUSE: self._pause, RESUME: self._resume,
             CHANGE_DESTINATION: self._change, CANCEL: self._cancel,
             CONFIRM_LOADED: self._confirm_loaded, CONFIRM_UNLOADED: self._confirm_unloaded,
+            EMERGENCY_STOP: self._estop, RELEASE_STOP: self._release,
+            GO_DOCK: self._go_dock, UNDOCK: self._undock_request,
         }[intent]
         return handler(rid, req, actor, now)
 
@@ -283,9 +310,24 @@ class MissionCore:
         self._start_next()
         if order.state == PENDING:
             reason = f'Đã tạo đơn, xếp hàng thứ {self.queue.index(order.delivery_id) + 1}'
+            why = self._why_waiting()
+            if why:
+                reason += f' ({why})'
+            rest = reason.split(', ', 1)[1]
+            self._say(f'Đã nhận đơn từ trạm {src} tới trạm {dst}. {rest[0].upper()}{rest[1:]}.')
         else:
             reason = f'Đã tạo đơn, robot đi tới trạm {src} lấy hàng'
+            self._say(f'Đã nhận đơn từ trạm {src} tới trạm {dst}. Robot đi tới trạm {src}.')
         return response(rid, ACCEPTED, reason, order.delivery_id)
+
+    def _why_waiting(self):
+        if self.estop:
+            return 'robot đang dừng khẩn'
+        if self.power['waiting_charge']:
+            return 'pin yếu, chờ sạc'
+        if self.power['task']:
+            return f"robot {TASK_TEXT[self.power['task']]}"
+        return ''
 
     def _target(self, req, allow_pending=True):
         """(order, error) for a request about one order: delivery_id or the active one."""
@@ -336,6 +378,7 @@ class MissionCore:
         order.state = PAUSED
         order.navigation_state = NAV_IDLE
         self._event(order, f'Tạm dừng ({actor.label})')
+        self._say('Robot tạm dừng.')
         return response(rid, ACCEPTED, 'Đã tạm dừng robot', order.delivery_id)
 
     def _resume(self, rid, req, actor, now):
@@ -346,7 +389,11 @@ class MissionCore:
         if order.state != PAUSED:
             return response(rid, REJECTED, 'Robot không ở trạng thái tạm dừng',
                             order.delivery_id)
+        if self.estop:
+            return response(rid, REJECTED, 'Đang dừng khẩn: bấm "Bỏ dừng khẩn" trước',
+                            order.delivery_id)
         self._event(order, f'Tiếp tục ({actor.label})')
+        self._say('Robot đi tiếp.')
         self._continue(order, order.resume_state, now)
         return response(rid, ACCEPTED, f'Tiếp tục: {STATE_TEXT[order.state]}',
                         order.delivery_id)
@@ -372,6 +419,7 @@ class MissionCore:
                             order.delivery_id)
         old, order.destination = order.destination, dst
         self._event(order, f'Đổi đích {old} → {dst} ({actor.label})')
+        self._say(f'Đã đổi trạm giao sang trạm {dst}.')
         if order.state in (TO_DROPOFF, WAIT_UNLOADING):
             self._continue(order, TO_DROPOFF, now)  # Navigation Client replaces the goal
         elif order.state in (PAUSED, BLOCKED) and order.resume_state == WAIT_UNLOADING:
@@ -411,12 +459,86 @@ class MissionCore:
         if waiting == WAIT_LOADING:
             order.loaded = True
             self._event(order, f'Đã xác nhận nạp hàng ({actor.label})')
+            self._say(f'Cảm ơn. Robot chở hàng tới trạm {order.destination}.')
             self._continue(order, TO_DROPOFF, now)
             return response(rid, ACCEPTED, f'Robot chở hàng tới trạm {order.destination}',
                             order.delivery_id)
         order.loaded = False
         self._finish(order, COMPLETED, f'Đã giao xong ({actor.label} xác nhận)')
         return response(rid, ACCEPTED, 'Đã giao xong', order.delivery_id)
+
+    def _estop(self, rid, req, actor, now):
+        self.outbox.append({'action': 'STOP_MOTION'})     # zero velocity at once
+        if self.estop:
+            return response(rid, ACCEPTED, 'Robot đang dừng khẩn rồi', self.active)
+        self.estop = True
+        if self.power['task'] == 'TO_DOCK':
+            self._stop_nav()
+            self.power['task'] = None
+        text = f'DỪNG KHẨN ({actor.label})'
+        if self.active:
+            order = self.orders[self.active]
+            if order.state in MOVING:
+                self._stop_nav()
+            if order.state != PAUSED:
+                if order.state != BLOCKED:
+                    order.resume_state = order.state
+                order.state = PAUSED
+                order.navigation_state = NAV_IDLE
+            self._event(order, text)
+        else:
+            self._log(text)
+        self._say('Dừng khẩn cấp.')
+        return response(rid, ACCEPTED, 'Đã dừng khẩn. Bấm "Bỏ dừng khẩn" rồi "Tiếp tục" '
+                        'để chạy lại.', self.active)
+
+    def _release(self, rid, req, actor, now):
+        if not self.estop:
+            return response(rid, REJECTED, 'Robot không ở trạng thái dừng khẩn')
+        self.estop = False
+        self._log(f'Bỏ dừng khẩn ({actor.label})')
+        self._say('Đã bỏ dừng khẩn.')
+        if self.active:
+            return response(rid, ACCEPTED, 'Đã bỏ dừng khẩn; bấm "Tiếp tục" để chạy đơn đang '
+                            'dừng', self.active)
+        self._start_next()
+        return response(rid, ACCEPTED, 'Đã bỏ dừng khẩn')
+
+    def _go_dock(self, rid, req, actor, now):
+        if self.active:
+            return response(rid, REJECTED, 'Robot đang làm đơn; xong đơn mới về sạc được')
+        if self.estop:
+            return response(rid, REJECTED, 'Đang dừng khẩn')
+        if self.power['docked']:
+            return response(rid, ACCEPTED, 'Robot đang ở trên dock rồi')
+        if self.power['task']:
+            return response(rid, ACCEPTED, f"Robot {TASK_TEXT[self.power['task']]}")
+        self._dock_trip(f'{actor.label} cho robot về sạc', now)
+        return response(rid, ACCEPTED, 'Robot về trạm sạc')
+
+    def _undock_request(self, rid, req, actor, now):
+        if self.power['task']:
+            return response(rid, REJECTED, f"Robot {TASK_TEXT[self.power['task']]}")
+        if self.power['docked'] is False:
+            return response(rid, ACCEPTED, 'Robot không ở trên dock')
+        self._undock(now)
+        self._log(f'{actor.label} cho robot rời dock')
+        return response(rid, ACCEPTED, 'Robot rời dock')
+
+    def _dock_trip(self, why, now):
+        self._log(why)
+        self._say('Robot về trạm sạc.')
+        self.power['task_since'] = now
+        if self.dock_station and self.stations.get(self.dock_station):
+            self.power['task'] = 'TO_DOCK'
+            self._nav_to(self.dock_station, now)
+        else:
+            self.power['task'] = 'DOCKING'
+            self.outbox.append({'action': 'DOCK'})
+
+    def _undock(self, now):
+        self.power.update(task='UNDOCKING', task_since=now, undock_failed=False)
+        self.outbox.append({'action': 'UNDOCK'})
 
     # ---------- voice ----------
 
@@ -446,10 +568,14 @@ class MissionCore:
                 'received_at': now,
             }
             self._log(f'Lệnh thoại chờ xác nhận: "{msg.get("text", intent)}"')
+            self._say('Đã nhận lệnh, chờ nhân viên xác nhận.')
             out = response(rid, ACCEPTED, 'Đã nhận lệnh thoại, chờ nhân viên xác nhận trên web',
                            status='NEEDS_CONFIRMATION')
         else:
             out = self._dispatch(rid, msg, actor, now)
+        if intent in INTENTS[:6] and (intent == GET_STATUS or
+                                      out['decision'] in (REJECTED, INVALID)):
+            self._say(out['reason'])
         self._remember(rid, out)
         self.responses.append(out)
         return out
@@ -466,6 +592,7 @@ class MissionCore:
                             'Lệnh thoại không còn (đã xử lý hoặc hết hạn)')
         if not approve:
             self._log(f'{actor.label} bỏ lệnh thoại "{item["text"]}"')
+            self._say('Lệnh thoại không được duyệt.')
             out = response(item['request_id'], REJECTED, f'{actor.label} không duyệt lệnh thoại')
             self._remember(item['request_id'], out)
             self.responses.append(out)
@@ -484,6 +611,10 @@ class MissionCore:
         if not isinstance(msg, dict) or msg.get('request_id') != self.nav['request_id']:
             return
         self.nav['acked'] = True
+        if not msg.get('accepted', False) and self.power['task'] == 'TO_DOCK':
+            self.nav['request_id'] = None
+            self._dock_failed('Không về trạm sạc được: ' + _nav_reason(msg.get('reason')))
+            return
         if not msg.get('accepted', False) and self.active:
             order = self.orders[self.active]
             if order.state in MOVING:
@@ -498,6 +629,17 @@ class MissionCore:
         if mine or self.nav['request_id'] is None:
             self.nav.update({k: msg.get(k) for k in
                              ('state', 'station_id', 'reason', 'distance_remaining_m', 'eta_s')})
+        if mine and self.power['task'] == 'TO_DOCK' and not self.active:
+            self.nav['acked'] = True
+            state = msg.get('state')
+            if state == NAV_SUCCEEDED:
+                self.nav['request_id'] = None
+                self.power.update(task='DOCKING', task_since=self.clock())
+                self.outbox.append({'action': 'DOCK'})
+            elif state in (NAV_FAILED, NAV_CANCELED):
+                self.nav['request_id'] = None
+                self._dock_failed('Không về trạm sạc được: ' + _nav_reason(msg.get('reason')))
+            return
         if not mine or not self.active:
             return
         self.nav['acked'] = True
@@ -513,12 +655,16 @@ class MissionCore:
             self.nav['request_id'] = None
             order.navigation_state = NAV_SUCCEEDED
             order.wait_since = self.clock()
+            later = f' Robot sẽ đi sau {self.auto_confirm_s:.0f} giây.' \
+                if self.auto_confirm_s > 0 else ''
             if order.state == TO_PICKUP:
                 order.state = WAIT_LOADING
                 self._event(order, f'Đã tới trạm {order.source}, chờ bỏ hàng lên')
+                self._say(f'Đã tới trạm {order.source}. Mời bỏ hàng lên robot.{later}')
             else:
                 order.state = WAIT_UNLOADING
                 self._event(order, f'Đã tới trạm {order.destination}, chờ nhận hàng')
+                self._say(f'Đã tới trạm {order.destination}. Mời nhận hàng.{later}')
         elif state in (NAV_FAILED, NAV_CANCELED):
             self.nav['request_id'] = None
             order.navigation_state = state
@@ -558,6 +704,7 @@ class MissionCore:
         order.state = BLOCKED
         order.navigation_state = NAV_IDLE
         self._event(order, f"Có người cách {person['distance_m']:.1f} m phía trước, dừng lại")
+        self._say('Xin nhường đường cho robot.')
 
     def _maybe_clear(self, now):
         if self.person['clear_since'] is None:
@@ -569,6 +716,41 @@ class MissionCore:
             order = self.orders[self.active]
             self._event(order, 'Hết người cản, đi tiếp')
             self._continue(order, order.resume_state, now)
+
+    def on_battery(self, percent, charging=False):
+        """percent 0-100 (sensor_msgs/BatteryState.percentage * 100)."""
+        self.power['percent'] = None if percent is None else round(float(percent), 1)
+        self.power['charging'] = bool(charging)
+
+    def on_dock_status(self, docked):
+        self.power['docked'] = bool(docked)
+
+    def on_dock_result(self, action, ok):
+        """Result of the Dock / Undock action (action = 'DOCK' or 'UNDOCK')."""
+        now = self.clock()
+        self.power.update(task=None, task_since=None)
+        if action == 'DOCK':
+            if ok:
+                self.power['docked'] = True
+                self._log('Đã vào dock sạc')
+                self._say('Đã về trạm sạc.')
+            else:
+                self._dock_failed('Không vào được dock')
+        elif ok:
+            self.power['docked'] = False
+            self._log('Đã rời dock')
+            self._start_next()
+        else:
+            self.power['undock_failed'] = True
+            self._log('Không rời được dock: bấm "Rời dock" để thử lại')
+            self._say('Không rời được dock.')
+        self.idle_since = now
+
+    def _dock_failed(self, text):
+        self.power.update(task=None, task_since=None)
+        self._dock_retry_at = self.clock() + 60.0
+        self._log(text)
+        self._say('Không về được trạm sạc.')
 
     def tick(self):
         """Call a few times per second: timeouts."""
@@ -582,6 +764,7 @@ class MissionCore:
             if now - item['received_at'] > self.voice_ttl_s:
                 del self.voice_requests[vid]
                 self._log(f'Lệnh thoại "{item["text"]}" hết hạn, không ai xác nhận')
+        self._tick_power(now)
         if not self.active:
             return
         order = self.orders[self.active]
@@ -607,6 +790,36 @@ class MissionCore:
                 text += '; hàng vẫn còn trên robot'
             self._finish(order, FAILED, text)
 
+    def _tick_power(self, now):
+        p = self.power
+        if p['task'] and p['task_since'] is not None and \
+                now - p['task_since'] > self.task_timeout_s:
+            if p['task'] == 'TO_DOCK':
+                self._stop_nav()
+            self._dock_failed(f"Quá lâu: robot {TASK_TEXT[p['task']]}")
+        pct = p['percent']
+        if pct is not None:
+            if not p['waiting_charge'] and pct < self.low_battery_pct and not p['charging']:
+                p['waiting_charge'] = True
+                self._log(f'Pin yếu ({pct:.0f}%): không nhận đơn mới tới khi sạc đủ '
+                          f'{self.resume_battery_pct:.0f}%')
+                self._say('Pin yếu. Robot sẽ về trạm sạc.')
+            elif p['waiting_charge'] and pct >= self.resume_battery_pct:
+                p['waiting_charge'] = False
+                self._log(f'Pin đã đủ ({pct:.0f}%), nhận đơn lại')
+        if self.active or p['task'] or self.queue:
+            self.idle_since = now
+        if self.active or p['task'] or self.estop:
+            return
+        if self.queue:
+            self._start_next()
+            return
+        want = p['waiting_charge'] or (self.dock_when_idle_s > 0 and
+                                       now - self.idle_since > self.dock_when_idle_s)
+        if want and self.dock_station and not p['docked'] and now >= self._dock_retry_at:
+            self._dock_trip('Pin yếu, robot về sạc' if p['waiting_charge']
+                            else 'Rảnh lâu, robot về sạc', now)
+
     # ---------- internals ----------
 
     def _continue(self, order, state, now):
@@ -629,12 +842,15 @@ class MissionCore:
         order.state = state
         order.navigation_state = NAV_MOVING
         order.resume_state = None
+        self._nav_to(station, now)
+        self._touch(order)
+
+    def _nav_to(self, station, now):
         self._nav_seq += 1
         rid = f'mm-{self.session}-{self._nav_seq:04d}'
         self.nav.update(request_id=rid, sent_at=now, acked=False, state=NAV_MOVING,
                         station_id=station, reason=None, distance_remaining_m=None, eta_s=None)
         self.outbox.append({'request_id': rid, 'action': 'NAVIGATE_TO', 'station_id': station})
-        self._touch(order)
 
     def _stop_nav(self):
         if self.nav['request_id'] is None:
@@ -645,7 +861,18 @@ class MissionCore:
         self.nav.update(request_id=None, state=NAV_IDLE, distance_remaining_m=None, eta_s=None)
 
     def _start_next(self):
-        if self.active or not self.queue:
+        if self.active or not self.queue or self.estop or self.power['waiting_charge']:
+            return
+        task = self.power['task']
+        if task == 'TO_DOCK':
+            self._stop_nav()
+            self.power.update(task=None, task_since=None)
+            self._log('Có đơn mới: thôi về sạc')
+        elif task in ('DOCKING', 'UNDOCKING'):
+            return                      # wait for the action; tick() starts it after
+        if self.power['docked']:
+            if not self.power['undock_failed']:
+                self._undock(self.clock())
             return
         order = self.orders[self.queue.pop(0)]
         self.active = order.delivery_id
@@ -662,6 +889,10 @@ class MissionCore:
         if state != FAILED or order.navigation_state == NAV_MOVING:
             order.navigation_state = NAV_IDLE
         self._event(order, text)
+        self._say({COMPLETED: 'Giao hàng xong. Cảm ơn bạn.',
+                   CANCELLED: 'Đã hủy đơn.' + (' Hàng vẫn còn trên robot.' if order.loaded
+                                               else ''),
+                   FAILED: f'Không giao được hàng. {text}.'}[state])
         if self.active == order.delivery_id:
             self.active = None
         self._prune()
@@ -682,6 +913,12 @@ class MissionCore:
         order.updated_at = self.clock()
         if order.delivery_id not in self.changed:
             self.changed.append(order.delivery_id)
+
+    def _say(self, text):
+        text = ' '.join(str(text).split())
+        self.speech.append(text)
+        self.spoken.append((self.clock(), text))
+        del self.spoken[:-20]
 
     def _log(self, text):
         self.events.append((self.clock(), text))
@@ -706,6 +943,10 @@ class MissionCore:
         ids, self.changed = self.changed, []
         return [self.orders[i].status() for i in ids if i in self.orders]
 
+    def pop_speech(self):
+        out, self.speech = self.speech, []
+        return out
+
     def pop_responses(self):
         out, self.responses = self.responses, []
         return out
@@ -726,6 +967,12 @@ class MissionCore:
             'events': [{'t': round(t, 3), 'text': text} for t, text in self.events[-40:]],
             'voice_policy': self.voice_policy,
             'auto_confirm_s': self.auto_confirm_s,
+            'estop': self.estop,
+            'power': {k: self.power[k] for k in ('percent', 'charging', 'docked', 'task',
+                                                 'waiting_charge', 'undock_failed')},
+            'power_text': TASK_TEXT.get(self.power['task']),
+            'dock_station': self.dock_station,
+            'spoken': [{'t': round(t, 3), 'text': text} for t, text in self.spoken[-10:]],
         }
 
 

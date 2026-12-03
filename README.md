@@ -301,6 +301,19 @@ mkdir -p ~/maps && ros2 run nav2_map_server map_saver_cli -f ~/maps/lab
 Được `~/maps/lab.yaml` và `lab.pgm`. Các điểm vừa ghi dùng đúng hệ tọa độ của map này. Vẽ map
 mới thì phải đánh dấu lại.
 
+### Robot nói (`tts_node`)
+
+```bash
+sudo apt install mpg123 espeak-ng && pip install gTTS
+ros2 run voice_person_perception tts_node                    # Google (cần mạng lần đầu mỗi câu, rồi lưu cache)
+ros2 run voice_person_perception tts_node --ros-args -p engine:=espeak   # offline
+ros2 topic pub --once /tts/say std_msgs/String "{data: 'Xin chào'}"
+```
+
+Đọc câu trên `/tts/say` (do `mission_manager` gửi) và phát ra loa của máy chạy nó; tắt micro
+(`/asr_mute`) khi đang nói. Muốn tiếng phát từ robot: cắm loa USB/Bluetooth vào Raspberry Pi và
+chạy `tts_node` trên robot. `demo.launch.py` chạy sẵn node này (`tts:=false` để tắt).
+
 ### Bước 2b. Làm sạch map nếu nhiễu (không cần vẽ lại)
 
 Map có tia trắng tỏa ra vùng xám, chấm đen lẻ, hoặc hành lang thiếu tường thì làm sạch là đủ.

@@ -18,6 +18,12 @@ const INTENT_TEXT = {
   CREATE_DELIVERY: 'Tạo đơn', GET_STATUS: 'Hỏi trạng thái', PAUSE: 'Tạm dừng',
   RESUME: 'Tiếp tục', CHANGE_DESTINATION: 'Đổi đích', CANCEL: 'Hủy đơn', UNKNOWN: 'Không hiểu',
   CONFIRM_LOADED: 'Xác nhận nạp hàng', CONFIRM_UNLOADED: 'Xác nhận giao hàng',
+  EMERGENCY_STOP: 'Dừng khẩn', RELEASE_STOP: 'Bỏ dừng khẩn', GO_DOCK: 'Về sạc', UNDOCK: 'Rời dock',
+};
+const ASR_TEXT = {
+  muted: ['Tắt micro', ''], idle: ['Chờ bấm nói', ''], calibrating: ['Đang đo tiếng ồn', 'busy'],
+  listening: ['Đang nghe', 'listen'], speech: ['Có người nói', 'speech'],
+  recognizing: ['Đang nhận dạng', 'busy'],
 };
 const intentText = s => {
   const [base, ...rest] = String(s || '').split(' ');
@@ -117,11 +123,13 @@ async function showApp(user) {
   me = user;
   $('#login-view').hidden = true;
   $('#app-view').hidden = false;
-  $('#me-name').textContent = me.username;
-  $('#me-role').textContent = me.role_name;
+  $('#me-name').textContent = me.login === false ? '' : me.username;
+  $('#me-role').textContent = me.login === false ? '' : me.role_name;
+  $('#me-role').hidden = me.login === false;
   document.body.classList.toggle('is-viewer', !isOperator());
   $$('.operator-only').forEach(n => { n.hidden = !isOperator(); });
   $$('.admin-only').forEach(n => { n.hidden = me.role !== 'admin'; });
+  if (me.login === false) $$('.login-only').forEach(n => { n.hidden = true; });
   Object.keys(keys).forEach(k => delete keys[k]);
   openTab('control');
   await poll();
@@ -166,6 +174,7 @@ function openTab(name) {
   if (name === 'history') loadHistory();
   if (name === 'users') loadUsers();
   if (name === 'audit') loadAudit();
+  if (name === 'stats') loadStats();
   if (name === 'control') requestAnimationFrame(drawMap);
 }
 $$('.tab').forEach(t => t.addEventListener('click', () => openTab(t.dataset.tab)));
@@ -182,6 +191,8 @@ async function poll() {
 
 function render() {
   renderHealth();
+  renderPower();
+  renderVoiceRobot();
   renderActive();
   renderCreate();
   renderVoice();
@@ -371,6 +382,97 @@ function renderEvents() {
   $('#events').replaceChildren(...ev.map(e => el('li', {}, el('time', {}, hhmmss(e.t)), el('span', {}, e.text))));
   if (!ev.length) $('#events').append(el('li', { class: 'muted' }, 'Chưa có gì.'));
 }
+
+/* ---------- emergency stop, battery, dock ---------- */
+
+function renderPower() {
+  const on = !!snap.estop;
+  $('#estop-banner').hidden = !on;
+  const b = $('#btn-estop');
+  b.classList.toggle('on', on);
+  b.textContent = on ? 'ĐANG DỪNG KHẨN' : 'DỪNG KHẨN';
+  const p = snap.power || {};
+  const bat = $('#battery');
+  bat.hidden = p.percent == null && p.docked == null;
+  let text = p.percent == null ? 'Pin ?' : `Pin ${Math.round(p.percent)}%`;
+  if (p.charging) text += ' · đang sạc';
+  else if (p.docked) text += ' · trên dock';
+  if (snap.power_text) text += ` · ${snap.power_text}`;
+  bat.textContent = text;
+  bat.className = `battery ${p.waiting_charge || (p.percent != null && p.percent < 20) ? 'low' : p.charging ? 'charging' : ''}`;
+  bat.title = p.waiting_charge ? 'Pin yếu: robot không nhận đơn mới tới khi sạc đủ' : '';
+  $('#btn-dock').disabled = !!snap.active || !!p.task || p.docked === true;
+  $('#btn-undock').disabled = !!p.task || p.docked === false;
+}
+
+$('#btn-estop').addEventListener('click', () => send({ intent: 'EMERGENCY_STOP' }));
+$('#btn-release').addEventListener('click', () => send({ intent: 'RELEASE_STOP' }));
+$('#btn-dock').addEventListener('click', () => send({ intent: 'GO_DOCK' }));
+$('#btn-undock').addEventListener('click', () => send({ intent: 'UNDOCK' }));
+
+/* ---------- robot microphone and speech ---------- */
+
+function renderVoiceRobot() {
+  const a = snap.asr;
+  const fresh = a && snap.ages?.asr !== undefined && snap.ages.asr < 3;
+  $('#asr-missing').hidden = !!fresh;
+  $('#asr-body').hidden = !fresh;
+  const pill = $('#asr-state');
+  if (fresh) {
+    const [text, cls] = ASR_TEXT[a.state] || [a.state, ''];
+    pill.textContent = text;
+    pill.className = `pill ${cls}`;
+    const top = Math.max(a.threshold * 3, 1);
+    $('#asr-level').style.width = `${Math.min(100, (a.level / top) * 100)}%`;
+    $('#asr-threshold').style.left = `${Math.min(100, (a.threshold / top) * 100)}%`;
+    const btn = $('#btn-listen');
+    if (a.push_to_talk) {
+      const talking = ['speech', 'recognizing'].includes(a.state);
+      const armed = ['listening', 'speech', 'calibrating'].includes(a.state);
+      btn.textContent = talking ? 'Nói xong' : armed ? 'Đang nghe… (bấm để hủy)' : 'Bấm để robot nghe';
+      btn.dataset.on = armed || talking ? 'false' : 'true';
+    } else {
+      btn.textContent = a.state === 'muted' ? 'Bật micro robot' : 'Tắt micro robot';
+      btn.dataset.on = a.state === 'muted' ? 'true' : 'false';
+    }
+    btn.disabled = !snap.listen_available || a.state === 'recognizing';
+    $('#asr-info').textContent = `${a.backend}${a.fallback && a.fallback !== 'none' ? ` (dự phòng ${a.fallback})` : ''}` +
+      `${a.push_to_talk ? ' · bấm-để-nói' : ' · luôn nghe'}`;
+  } else {
+    pill.textContent = 'Không có micro';
+    pill.className = 'pill';
+  }
+
+  const said = (snap.spoken || []).slice(-1)[0];
+  $('#robot-said').hidden = !said;
+  if (said) $('#robot-said').textContent = said.text;
+
+  const log = (snap.voice_log || []).slice(0, 6);
+  const key = log.map(v => v.request_id + v.decision + (v.reason || '')).join();
+  if (keys.vlog === key) return;
+  keys.vlog = key;
+  $('#voice-log').replaceChildren(...log.map(v => {
+    let what = INTENT_TEXT[v.intent] || v.intent;
+    if (v.intent === 'CREATE_DELIVERY') what += ` ${v.source_station || '?'} → ${v.destination_station || '?'}`;
+    if (v.intent === 'CHANGE_DESTINATION') what += ` sang ${v.destination_station || '?'}`;
+    const [label, cls] = v.pending ? ['Chờ duyệt', 'wait']
+      : v.intent === 'UNKNOWN' ? ['Không hiểu', 'bad']
+      : v.decision === 'ACCEPTED' ? ['Đã làm', 'ok'] : ['Không làm', 'bad'];
+    return el('li', {},
+      el('time', {}, hhmmss(v.t)),
+      el('span', { class: 'heard' }, `“${v.text || '…'}”`),
+      el('span', { class: `chip ${cls}` }, label),
+      el('span', { class: 'what' }, v.intent === 'UNKNOWN' ? 'Không phải lệnh' : `${what} · ${v.reason || ''}`));
+  }));
+  if (!log.length) $('#voice-log').append(el('li', { class: 'muted small' }, el('span', {}, 'Chưa nghe lệnh nào.')));
+}
+
+$('#btn-listen').addEventListener('click', async ev => {
+  try {
+    await api('POST', '/api/voice/listen', { on: ev.currentTarget.dataset.on === 'true' });
+    poll();
+  } catch (e) { toast(e.message, 'err'); }
+});
 
 /* ---------- camera ---------- */
 
@@ -562,6 +664,35 @@ function showParsed(r) {
     r.needs_confirm ? el('span', { class: 'muted small' }, '(chưa chắc, kiểm tra lại)') : null,
     sendBtn, el('button', { class: 'btn ghost small', onclick: () => { box.hidden = true; } }, 'Bỏ'));
 }
+
+/* ---------- statistics ---------- */
+
+const fmtDur = s => s == null ? '–' : s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} ph ${Math.round(s % 60)} s`;
+
+async function loadStats() {
+  try {
+    const st = await api('GET', `/api/stats?period=${$('#stats-period').value}`);
+    const voice = st.channels?.VOICE || 0;
+    const tiles = [
+      ['Tổng số đơn', st.total, `${st.finished} đã kết thúc`],
+      ['Giao thành công', st.completed, `${st.failed} thất bại · ${st.cancelled} hủy`],
+      ['Tỉ lệ thành công', st.success_rate == null ? '–' : `${st.success_rate}%`, 'trên số đơn đã kết thúc'],
+      ['Thời gian trung bình', fmtDur(st.avg_duration_s),
+        st.min_duration_s == null ? 'chưa có đơn xong' : `nhanh nhất ${fmtDur(st.min_duration_s)} · lâu nhất ${fmtDur(st.max_duration_s)}`],
+      ['Đơn từ giọng nói', voice, st.total ? `${Math.round(100 * voice / st.total)}% số đơn` : ''],
+    ];
+    $('#kpis').replaceChildren(...tiles.map(([label, value, sub]) => el('div', { class: 'kpi' },
+      el('div', { class: 'label' }, label), el('div', { class: 'value' }, value), el('div', { class: 'sub' }, sub))));
+    $('#stats-routes').replaceChildren(...st.routes.map(r => el('tr', {},
+      el('td', {}, r.route), el('td', { class: 'num' }, r.total), el('td', { class: 'num' }, r.completed),
+      el('td', { class: 'num' }, fmtDur(r.avg_s)))));
+    if (!st.routes.length) $('#stats-routes').append(el('tr', {}, el('td', { colspan: 4, class: 'muted' }, 'Chưa có đơn kết thúc.')));
+    $('#stats-reasons').replaceChildren(...st.fail_reasons.map(r => el('tr', {},
+      el('td', {}, r.reason), el('td', { class: 'num' }, r.count))));
+    if (!st.fail_reasons.length) $('#stats-reasons').append(el('tr', {}, el('td', { colspan: 2, class: 'muted' }, 'Không có.')));
+  } catch (e) { toast(e.message, 'err'); }
+}
+$('#stats-period').addEventListener('change', loadStats);
 
 /* ---------- history, users, audit ---------- */
 

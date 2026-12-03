@@ -1,0 +1,176 @@
+"""Robot speaks: sentences on /tts/say -> Vietnamese speech on the speaker.
+
+    ros2 run voice_person_perception tts_node                      # Google voice, cached
+    ros2 run voice_person_perception tts_node --ros-args -p engine:=espeak   # offline
+    ros2 topic pub --once /tts/say std_msgs/String "{data: 'Xin chào'}"
+
+mission_manager publishes what the robot should say (order taken, arrived, please load,
+make way...). Run this node on the computer that has the speaker: the laptop, or the
+robot's Raspberry Pi with a USB/Bluetooth speaker so the voice comes from the robot.
+
+While speaking it mutes the microphone (/asr_mute), so the robot does not hear itself.
+
+engine: gtts (Google, natural voice, needs internet the first time each sentence is said;
+then it is cached in cache_dir) | espeak (espeak-ng, offline, robotic) | auto (gtts, and
+espeak when gtts fails). Players tried in order: mpg123, ffplay, paplay/aplay (wav).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import queue
+import shutil
+import subprocess
+import threading
+import time
+
+PLAYERS_MP3 = (['mpg123', '-q'], ['ffplay', '-nodisp', '-autoexit', '-loglevel', 'quiet'])
+PLAYERS_WAV = (['paplay'], ['aplay', '-q'],
+               ['ffplay', '-nodisp', '-autoexit', '-loglevel', 'quiet'])
+
+
+def clean_text(text):
+    """Strip JSON wrapper/extra spaces; empty -> ''."""
+    text = (text or '').strip()
+    if text.startswith('{'):
+        try:
+            import json
+            text = str(json.loads(text).get('text', ''))
+        except (ValueError, AttributeError):
+            pass
+    return ' '.join(text.split())
+
+
+def cache_path(cache_dir, text, lang='vi', ext='mp3'):
+    key = hashlib.sha1(f'{lang}|{text}'.encode('utf-8')).hexdigest()[:20]
+    return os.path.join(cache_dir, f'{key}.{ext}')
+
+
+def pick_player(path, which=shutil.which):
+    """Command to play `path`, or None if no player is installed."""
+    players = PLAYERS_MP3 if path.endswith('.mp3') else PLAYERS_WAV
+    for cmd in players:
+        if which(cmd[0]):
+            return cmd + [path]
+    return None
+
+
+def synth_gtts(text, path, lang='vi'):
+    from gtts import gTTS
+    tmp = path + '.part'
+    gTTS(text, lang=lang).save(tmp)
+    os.replace(tmp, path)
+
+
+def synth_espeak(text, path, lang='vi', speed=150):
+    exe = shutil.which('espeak-ng') or shutil.which('espeak')
+    if exe is None:
+        raise RuntimeError('Chưa cài espeak-ng (sudo apt install espeak-ng)')
+    subprocess.run([exe, '-v', lang, '-s', str(speed), '-w', path, text], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+class Speaker:
+    """Turns text into a cached audio file and plays it (no ROS)."""
+
+    def __init__(self, engine='auto', lang='vi', cache_dir='~/.cache/tb4_tts', log=print):
+        if engine not in ('auto', 'gtts', 'espeak'):
+            raise ValueError('engine phải là auto, gtts hoặc espeak')
+        self.engine = engine
+        self.lang = lang
+        self.cache_dir = os.path.expanduser(cache_dir)
+        os.makedirs(self.cache_dir, exist_ok=True)
+        self.log = log
+
+    def audio_file(self, text):
+        """Path of the audio for `text`, making it if needed."""
+        mp3 = cache_path(self.cache_dir, text, self.lang, 'mp3')
+        wav = cache_path(self.cache_dir, text, self.lang, 'wav')
+        for path in (mp3, wav):
+            if os.path.isfile(path) and os.path.getsize(path) > 0:
+                return path
+        if self.engine in ('auto', 'gtts'):
+            try:
+                synth_gtts(text, mp3, self.lang)
+                return mp3
+            except Exception as exc:  # no internet, gtts not installed...
+                if self.engine == 'gtts':
+                    raise
+                self.log(f'gTTS lỗi ({exc}), dùng espeak')
+        synth_espeak(text, wav, self.lang)
+        return wav
+
+    def say(self, text):
+        path = self.audio_file(text)
+        cmd = pick_player(path)
+        if cmd is None:
+            raise RuntimeError('Không có trình phát âm thanh (sudo apt install mpg123)')
+        subprocess.run(cmd, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def main(args=None):
+    import rclpy
+    from rclpy.node import Node
+    from std_msgs.msg import Bool, String
+
+    class TtsNode(Node):
+        def __init__(self):
+            super().__init__('tts_node')
+            self.declare_parameter('engine', 'auto')
+            self.declare_parameter('lang', 'vi')
+            self.declare_parameter('cache_dir', '~/.cache/tb4_tts')
+            self.declare_parameter('mute_asr', True)
+            self.declare_parameter('max_backlog', 3)
+            get = lambda n: self.get_parameter(n).value  # noqa: E731
+            self.speaker = Speaker(get('engine'), get('lang'), get('cache_dir'),
+                                   log=self.get_logger().warn)
+            self.mute = bool(get('mute_asr'))
+            self.max_backlog = int(get('max_backlog'))
+            self.mute_pub = self.create_publisher(Bool, '/asr_mute', 10)
+            self.q = queue.Queue()
+            self.create_subscription(String, '/tts/say', self._on_say, 10)
+            threading.Thread(target=self._worker, daemon=True).start()
+            self.get_logger().info(f"Đọc /tts/say bằng {get('engine')}; "
+                                   f'cache {self.speaker.cache_dir}')
+
+        def _on_say(self, msg):
+            text = clean_text(msg.data)
+            if not text:
+                return
+            while self.q.qsize() >= self.max_backlog:   # old news: drop
+                try:
+                    self.q.get_nowait()
+                except queue.Empty:
+                    break
+            self.q.put(text)
+
+        def _worker(self):
+            while True:
+                text = self.q.get()
+                try:
+                    if self.mute:
+                        self.mute_pub.publish(Bool(data=True))
+                    self.get_logger().info(f'Nói: {text}')
+                    self.speaker.say(text)
+                except Exception as exc:
+                    self.get_logger().error(f'Không nói được "{text}": {exc}')
+                finally:
+                    if self.mute and self.q.empty():
+                        time.sleep(0.3)     # room echo
+                        self.mute_pub.publish(Bool(data=False))
+
+    rclpy.init(args=args)
+    node = TtsNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

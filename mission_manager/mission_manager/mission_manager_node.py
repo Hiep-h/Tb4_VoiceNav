@@ -3,8 +3,11 @@
 In:  /voice/intent (voice_person_perception), /navigation/status + /navigation/response
      (navigation_client), /person_detections, /map, TF map->base_link, camera image,
      /delivery/request (JSON from other ROS nodes, trusted as role `ros_request_role`).
+     /asr_status (microphone), /battery_state, /dock_status (TurtleBot 4).
 Out: /navigation/command, /delivery/status (each change + active order every second),
-     /delivery/response (one per request), and the web page on http://<laptop>:8080.
+     /delivery/response (one per request), /tts/say (sentences for tts_node),
+     /asr_listen (web push-to-talk), /cmd_vel zero on emergency stop, /cmd_audio beeps,
+     Dock/Undock actions, and the web page on http://<laptop>:8080.
 
 All messages are JSON in std_msgs/String until ARCH-01 fixes the message types.
 """
@@ -23,9 +26,9 @@ import yaml
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
-from geometry_msgs.msg import PoseWithCovarianceStamped
-from sensor_msgs.msg import Image
-from std_msgs.msg import String
+from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
+from sensor_msgs.msg import BatteryState, Image
+from std_msgs.msg import Bool, String
 
 from mission_manager.auth import LoginLimiter, Sessions, Store
 from mission_manager.bridge import Bridge
@@ -154,6 +157,13 @@ class MissionManagerNode(Node):
         p('auto_confirm_s', 0.0)
         p('initial_station', 'none')
         p('default_source', 'none')
+        p('require_login', False)
+        p('dock_station', 'none')
+        p('low_battery_pct', 15.0)
+        p('resume_battery_pct', 30.0)
+        p('dock_when_idle_s', 0.0)
+        p('beep', True)
+        p('cmd_vel_topic', '/cmd_vel')
         get = lambda name: self.get_parameter(name).value  # noqa: E731
 
         policy = get('voice_policy')
@@ -168,8 +178,11 @@ class MissionManagerNode(Node):
         self._stations_mtime = None
 
         self.store = Store(get('db_path'))
+        self._require_login = bool(get('require_login'))
         admin_pw = get('admin_password')
-        password = self.store.ensure_admin(None if admin_pw in ('', 'none') else admin_pw)
+        password = None
+        if self._require_login:
+            password = self.store.ensure_admin(None if admin_pw in ('', 'none') else admin_pw)
         if password:
             note = os.path.join(os.path.dirname(os.path.abspath(
                 os.path.expanduser(get('db_path')))), 'admin_password.txt')
@@ -188,7 +201,12 @@ class MissionManagerNode(Node):
             stop_distance_m=float(get('stop_distance_m')),
             stop_bearing_deg=float(get('stop_bearing_deg')),
             clear_after_s=float(get('clear_after_s')),
-            auto_confirm_s=float(get('auto_confirm_s')))
+            auto_confirm_s=float(get('auto_confirm_s')),
+            dock_station=None if str(get('dock_station')).lower() in ('', 'none')
+            else get('dock_station'),
+            low_battery_pct=float(get('low_battery_pct')),
+            resume_battery_pct=float(get('resume_battery_pct')),
+            dock_when_idle_s=float(get('dock_when_idle_s')))
         default_source = str(get('default_source') or '').strip().upper()
         self.bridge = Bridge(core, self.store, parser=make_parser(self._stations_path),
                              publish=self._publish,
@@ -199,6 +217,12 @@ class MissionManagerNode(Node):
         self._nav_pub = self.create_publisher(String, NAV_COMMAND_TOPIC, 10)
         self._status_pub = self.create_publisher(String, DELIVERY_STATUS_TOPIC, 10)
         self._response_pub = self.create_publisher(String, DELIVERY_RESPONSE_TOPIC, 10)
+        self._say_pub = self.create_publisher(String, '/tts/say', 10)
+        self._listen_pub = self.create_publisher(Bool, '/asr_listen', 10)
+        self.bridge.on_listen = lambda on: self._listen_pub.publish(Bool(data=bool(on)))
+        self._cmd_vel_pub = self.create_publisher(Twist, get('cmd_vel_topic'), 10)
+        self._zero_until = 0.0
+        self._setup_create3(bool(get('beep')))
 
         role = get('ros_request_role')
         if role not in ROLES + ('system',):
@@ -219,6 +243,10 @@ class MissionManagerNode(Node):
         map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(OccupancyGrid, get('map_topic'), self._on_map, map_qos)
+        self.create_subscription(String, '/asr_status', self._json(self.bridge.feed_asr_status),
+                                 10)
+        self.create_subscription(BatteryState, '/battery_state', self._on_battery,
+                                 qos_profile_sensor_data)
         self._camera_period = 1.0 / max(float(get('camera_rate_hz')), 0.1)
         self._camera_last = 0.0
         self.create_subscription(Image, get('camera_topic'), self._on_camera,
@@ -236,6 +264,7 @@ class MissionManagerNode(Node):
         self.create_timer(0.2, self._update_robot)
         self.create_timer(1.0, self._publish_active)
         self.create_timer(2.0, self._reload_stations)
+        self.create_timer(0.1, self._zero_velocity)
 
         # where the robot stands at start: /initialpose instead of "2D Pose Estimate" in RViz
         self._initial_pub = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
@@ -258,7 +287,7 @@ class MissionManagerNode(Node):
         keyfile = '' if keyfile in ('', 'none') else keyfile
         secure = bool(certfile and keyfile)
         app = create_app(self.bridge, self.store, static_dir(), Sessions(), LoginLimiter(),
-                         secure_cookie=secure)
+                         secure_cookie=secure, require_login=self._require_login)
         kwargs = {}
         if secure:
             kwargs = {'ssl_certfile': os.path.expanduser(certfile),
@@ -269,7 +298,8 @@ class MissionManagerNode(Node):
         scheme = 'https' if secure else 'http'
         self.get_logger().info(
             f'Web: {scheme}://{lan_address()}:{port} (máy này: {scheme}://localhost:{port}); '
-            f'trạm từ {self._stations_path}; lệnh thoại: {self.bridge.core.voice_policy}')
+            f'trạm từ {self._stations_path}; lệnh thoại: {self.bridge.core.voice_policy}; '
+            f"{'cần đăng nhập' if self._require_login else 'không cần đăng nhập'}")
 
     def stop_web(self):
         if self._server is not None:
@@ -365,15 +395,106 @@ class MissionManagerNode(Node):
 
     # ----- publishing -----
 
-    def _publish(self, commands, statuses, responses):
+    def _publish(self, commands, statuses, responses, speech=()):
         for cmd in commands:
-            self._nav_pub.publish(String(data=dumps(cmd)))
-            self.get_logger().info(f'→ Navigation Client: {cmd}')
+            action = cmd.get('action')
+            if action == 'STOP_MOTION':
+                self._zero_until = self._now() + 1.5   # zero velocity for 1.5 s
+                self._beep('stop')
+            elif action in ('DOCK', 'UNDOCK'):
+                self._dock_action(action)
+            else:
+                self._nav_pub.publish(String(data=dumps(cmd)))
+                self.get_logger().info(f'→ Navigation Client: {cmd}')
+        for text in speech:
+            self._say_pub.publish(String(data=text))
+            self.get_logger().info(f'Robot nói: {text}')
+            if text.startswith('Đã tới trạm'):
+                self._beep('arrive')
+            elif text.startswith('Xin nhường đường'):
+                self._beep('warn')
         for status in statuses:
             self._status_pub.publish(String(data=dumps(status)))
         for resp in responses:
             self._response_pub.publish(String(data=dumps(resp)))
             self.get_logger().info(f"{resp['request_id']}: {resp['decision']} - {resp['reason']}")
+
+    # ----- TurtleBot 4 (Create 3): battery, dock, beeps, stop -----
+
+    def _now(self):
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def _on_battery(self, msg):
+        pct = msg.percentage
+        if pct != pct:       # NaN: unknown
+            return
+        charging = msg.power_supply_status == 1   # POWER_SUPPLY_STATUS_CHARGING
+        self.bridge.feed_battery(pct * 100.0 if pct <= 1.0 else pct, charging)
+
+    def _zero_velocity(self):
+        if self._now() < self._zero_until:
+            self._cmd_vel_pub.publish(Twist())
+
+    def _setup_create3(self, beep):
+        """Dock/Undock actions, /dock_status and /cmd_audio if irobot_create_msgs is there."""
+        self._dock_clients = {}
+        self._audio_pub = None
+        try:
+            from irobot_create_msgs.action import Dock, Undock
+            from irobot_create_msgs.msg import AudioNoteVector, DockStatus
+            from rclpy.action import ActionClient
+        except ImportError:
+            self.get_logger().warn('Không có irobot_create_msgs: tắt dock/undock và tiếng bíp')
+            return
+        self._dock_clients = {'DOCK': (ActionClient(self, Dock, '/dock'), Dock),
+                              'UNDOCK': (ActionClient(self, Undock, '/undock'), Undock)}
+        self.create_subscription(DockStatus, '/dock_status',
+                                 lambda m: self.bridge.feed_dock_status(m.is_docked),
+                                 qos_profile_sensor_data)
+        if beep:
+            self._audio_pub = self.create_publisher(AudioNoteVector, '/cmd_audio', 10)
+
+    def _dock_action(self, action):
+        if action not in self._dock_clients:
+            self.get_logger().warn(f'Không gửi được {action} (thiếu irobot_create_msgs)')
+            self.bridge.feed_dock_result(action, False)
+            return
+        client, kind = self._dock_clients[action]
+        if not client.wait_for_server(timeout_sec=2.0):
+            self.get_logger().warn(f'Action /{action.lower()} chưa sẵn sàng')
+            self.bridge.feed_dock_result(action, False)
+            return
+        self.get_logger().info(f'→ /{action.lower()}')
+        future = client.send_goal_async(kind.Goal())
+
+        def accepted(fut):
+            handle = fut.result()
+            if handle is None or not handle.accepted:
+                self.bridge.feed_dock_result(action, False)
+                return
+            handle.get_result_async().add_done_callback(done)
+
+        def done(fut):
+            result = fut.result().result
+            docked = bool(getattr(result, 'is_docked', action == 'DOCK'))
+            self.bridge.feed_dock_result(action, docked if action == 'DOCK' else not docked)
+        future.add_done_callback(accepted)
+
+    def _beep(self, kind):
+        if self._audio_pub is None:
+            return
+        from builtin_interfaces.msg import Duration
+        from irobot_create_msgs.msg import AudioNote, AudioNoteVector
+        tunes = {'arrive': [(880, 0.15), (1175, 0.25)], 'warn': [(660, 0.2), (660, 0.2)],
+                 'stop': [(440, 0.5)]}
+        msg = AudioNoteVector()
+        msg.append = False
+        for freq, sec in tunes[kind]:
+            note = AudioNote()
+            note.frequency = freq
+            note.max_runtime = Duration(sec=0, nanosec=int(sec * 1e9))
+            msg.notes.append(note)
+        self._audio_pub.publish(msg)
 
     def _publish_active(self):
         with self.bridge.lock:

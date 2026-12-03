@@ -22,6 +22,10 @@ Lệnh này bật luôn: localization trên `~/maps/lab.yaml` (đổi bằng `ma
 
 | Tham số | Tác dụng |
 |---|---|
+| `dock_station:=S` | Trạm đánh dấu **ngay trước dock sạc**: nút "Về sạc", pin yếu và `dock_when_idle_s` dùng nó |
+| `dock_when_idle_s:=120` | Rảnh 120 s thì tự về sạc |
+| `tts:=false`, `tts_engine:=espeak` | Tắt robot nói / nói bằng giọng offline |
+| `require_login:=true` | Bắt đăng nhập 3 vai trò (mặc định: ai mở web cũng điều khiển được) |
 | `initial_station:=A` | Robot bắt đầu đứng ở trạm A: tự gửi `/initialpose`, không cần RViz. Đặt lại được trên web bằng ô "Robot đang đứng ở" |
 | `auto_confirm_s:=5` | Tới trạm chờ 5 s rồi tự đi tiếp, không cần bấm "Đã bỏ hàng lên" / "Đã nhận hàng". `0` = phải bấm |
 | `voice_policy` | Mặc định `trust` ở launch này: nói "mang từ A đến B" hoặc "giao tới B" là robot chạy luôn. Câu robot chưa chắc vẫn chờ duyệt. `confirm` = mọi lệnh thoại chờ duyệt |
@@ -31,6 +35,26 @@ Lệnh này bật luôn: localization trên `~/maps/lab.yaml` (đổi bằng `ma
 | `sim:=true` | Không có robot: Nav2 giả trên laptop (thêm `person:=false`) |
 
 Lúc chạy chỉ cần nói lệnh (hoặc bấm trên web) rồi xem robot đi trên bản đồ web.
+
+## Trên trang web có gì
+
+- **DỪNG KHẨN** (góc phải, ai cũng bấm được): hủy goal, gửi vận tốc 0 trong 1,5 s, robot bíp và
+  nói "Dừng khẩn cấp". Robot **khóa** tới khi bấm "Bỏ dừng khẩn" rồi "Tiếp tục".
+- **Pin**: % pin, đang sạc / trên dock (từ `/battery_state`, `/dock_status`). Pin dưới
+  `low_battery_pct` (15%): làm xong đơn đang chạy rồi về sạc, không nhận đơn mới tới khi đủ
+  `resume_battery_pct` (30%). Nút **Về sạc** / **Rời dock**; có đơn mới khi robot đang trên dock
+  thì tự rời dock rồi đi.
+- **Giọng nói**: trạng thái micro robot (đang nghe, có người nói, đang nhận dạng) và mức âm
+  lượng; nút **Bấm để robot nghe** (bấm-để-nói) hoặc bật/tắt micro; câu robot vừa nghe được →
+  hiểu thành lệnh gì → đã làm / chờ duyệt / không hiểu; câu robot vừa nói.
+- **Robot nói** (`tts_node`, loa của máy chạy nó): nhận đơn, tới trạm "mời bỏ hàng lên",
+  chở hàng, "mời nhận hàng", giao xong, "xin nhường đường", pin yếu, lỗi; trả lời câu hỏi trạng
+  thái và lệnh sai. Tắt micro khi đang nói để robot không tự nghe mình. Robot còn **bíp** (loa
+  Create 3) khi tới trạm, khi gặp người và khi dừng khẩn.
+- **Thống kê**: tổng đơn, giao thành công, tỉ lệ thành công, thời gian trung bình / nhanh nhất /
+  lâu nhất, đơn từ giọng nói, theo tuyến, lý do thất bại; **Tải CSV** để đưa vào báo cáo.
+- Đơn đang chạy, tạo đơn, lệnh thoại chờ duyệt, hàng đợi, bản đồ (robot, trạm, người), camera
+  (khung người), lịch sử, nhật ký.
 
 ## Cách các phần nối với nhau
 
@@ -72,6 +96,10 @@ PENDING → TO_PICKUP → WAIT_LOADING → TO_DROPOFF → WAIT_UNLOADING → COM
 | Hủy khi hàng đang trên robot | Hủy được, kèm cảnh báo "hàng vẫn còn trên robot" |
 
 ## Phân quyền
+
+Mặc định **không cần đăng nhập** (`require_login:=false`): ai mở web cũng điều khiển được, mọi
+thao tác ghi là "Web" trong nhật ký. Bật `require_login:=true` để dùng 3 vai trò dưới đây (đúng
+interfaces.md mục 3).
 
 | Vai trò | Được làm |
 |---|---|

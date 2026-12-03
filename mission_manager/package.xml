@@ -14,6 +14,7 @@
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>builtin_interfaces</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>launch</exec_depend>
@@ -22,7 +23,8 @@
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>python3-pil</exec_depend>
   <!-- pip: fastapi, uvicorn (requirements.txt) -->
-  <!-- optional: voice_person_perception (typed/spoken commands on the web page, stations file);
+  <!-- optional: irobot_create_msgs (dock, beeps; comes with TurtleBot 4 packages);
+       voice_person_perception (typed/spoken commands on the web page, stations file);
        navigation_client (sim:=true in the launch file) -->
 
   <test_depend>python3-pytest</test_depend>

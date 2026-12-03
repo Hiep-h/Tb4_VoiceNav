@@ -29,16 +29,24 @@
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="control">Điều khiển</button>
       <button class="tab" data-tab="history">Lịch sử</button>
-      <button class="tab admin-only" data-tab="users">Tài khoản</button>
+      <button class="tab" data-tab="stats">Thống kê</button>
+      <button class="tab admin-only login-only" data-tab="users">Tài khoản</button>
       <button class="tab admin-only" data-tab="audit">Nhật ký</button>
     </nav>
     <div class="who">
+      <span id="battery" class="battery" hidden></span>
       <span id="health" class="health" title="Tình trạng kết nối"></span>
       <span id="me-name"></span><span id="me-role" class="chip"></span>
-      <button id="btn-password" class="btn ghost small">Đổi mật khẩu</button>
-      <button id="btn-logout" class="btn ghost small">Đăng xuất</button>
+      <button id="btn-password" class="btn ghost small login-only">Đổi mật khẩu</button>
+      <button id="btn-logout" class="btn ghost small login-only">Đăng xuất</button>
+      <button id="btn-estop" class="btn estop" title="Dừng robot ngay (ai cũng bấm được)">DỪNG KHẨN</button>
     </div>
   </header>
+  <div id="estop-banner" class="estop-banner" role="alert" hidden>
+    <strong>ROBOT ĐANG DỪNG KHẨN</strong>
+    <span>Kiểm tra an toàn rồi bấm “Bỏ dừng khẩn”, sau đó “Tiếp tục” ở đơn đang chạy.</span>
+    <button id="btn-release" class="btn small operator-only">Bỏ dừng khẩn</button>
+  </div>
 
   <!-- control -->
   <section id="tab-control" class="tab-page grid">
@@ -65,6 +73,20 @@
             <button id="btn-cancel" class="btn danger">Hủy đơn</button>
           </div>
         </div>
+      </article>
+
+      <article class="card" id="card-voice-robot">
+        <div class="card-head"><h2>Giọng nói</h2><span id="asr-state" class="pill"></span></div>
+        <div id="asr-missing" class="empty small">Chưa thấy micro robot (asr_node chưa chạy).</div>
+        <div id="asr-body" hidden>
+          <div class="meter" aria-hidden="true"><i id="asr-level"></i><b id="asr-threshold"></b></div>
+          <div class="asr-row">
+            <button id="btn-listen" class="btn primary operator-only" type="button"></button>
+            <span id="asr-info" class="muted small"></span>
+          </div>
+        </div>
+        <div id="robot-said" class="said" hidden></div>
+        <ul id="voice-log" class="vlog"></ul>
       </article>
 
       <article class="card operator-only" id="card-create">
@@ -112,6 +134,10 @@
           <label class="small">Robot đang đứng ở<select id="sel-pose" aria-label="Trạm robot đang đứng"></select></label>
           <button class="btn small" type="submit">Đặt vị trí robot</button>
           <span class="muted small">thay cho 2D Pose Estimate trên RViz</span>
+          <span class="dock-btns">
+            <button id="btn-dock" class="btn small" type="button">Về sạc</button>
+            <button id="btn-undock" class="btn small" type="button">Rời dock</button>
+          </span>
         </form>
       </article>
 
@@ -136,6 +162,29 @@
         <thead><tr><th>Mã đơn</th><th>Tuyến</th><th>Trạng thái</th><th>Người tạo</th><th>Kênh</th><th>Sự kiện cuối</th><th>Cập nhật</th></tr></thead>
         <tbody id="history-body"></tbody>
       </table></div>
+    </article>
+  </section>
+
+  <!-- stats -->
+  <section id="tab-stats" class="tab-page" hidden>
+    <article class="card">
+      <div class="card-head"><h2>Thống kê giao hàng</h2>
+        <span class="inline">
+          <select id="stats-period" aria-label="Khoảng thời gian">
+            <option value="today">Hôm nay</option><option value="all">Tất cả</option>
+          </select>
+          <a class="btn small" href="/api/history.csv" download>Tải CSV</a>
+        </span></div>
+      <div id="kpis" class="kpis"></div>
+      <div class="grid2">
+        <div><h3>Theo tuyến</h3><div class="table-wrap"><table>
+          <thead><tr><th>Tuyến</th><th class="num">Số đơn</th><th class="num">Hoàn thành</th><th class="num">Thời gian TB</th></tr></thead>
+          <tbody id="stats-routes"></tbody></table></div></div>
+        <div><h3>Lý do thất bại</h3><div class="table-wrap"><table>
+          <thead><tr><th>Lý do</th><th class="num">Số lần</th></tr></thead>
+          <tbody id="stats-reasons"></tbody></table></div></div>
+      </div>
+      <p class="muted small">Thời gian một đơn = từ lúc tạo tới lúc giao xong (gồm cả thời gian chờ ở trạm). CSV dùng được cho báo cáo (mở bằng Excel).</p>
     </article>
   </section>
 

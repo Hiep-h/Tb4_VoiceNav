@@ -46,6 +46,7 @@ h2 { font-size: 15px; letter-spacing: .01em; }
 .btn.danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 40%, var(--line)); }
 .btn.danger.armed { background: var(--red); color: #fff; }
 .btn.ghost { background: transparent; border-color: transparent; }
+a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .btn.small { padding: 4px 10px; min-height: 30px; font-size: 13px; }
 .btn.wide { width: 100%; }
 input, select { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line);
@@ -171,7 +172,56 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .toast.ok { border-color: var(--green); } .toast.warn { border-color: var(--amber); }
 .toast.err { border-color: var(--red); }
 
+/* emergency stop */
+.btn.estop { background: #c0261b; border-color: #c0261b; color: #fff; font-weight: 800;
+  letter-spacing: .04em; padding: 8px 16px; box-shadow: 0 0 0 3px rgba(192, 38, 27, .18); }
+.btn.estop:hover { background: #a01e15; }
+.btn.estop.on { background: var(--card); color: #c0261b; }
+.estop-banner { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 10px 20px;
+  background: #c0261b; color: #fff; }
+.estop-banner .btn { background: #fff; color: #c0261b; border-color: #fff; }
+.battery { font-size: 13px; font-weight: 650; padding: 2px 8px; border-radius: 99px;
+  background: var(--grey-soft); color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.battery.low { background: var(--red-soft); color: var(--red); }
+.battery.charging { background: var(--green-soft); color: var(--green); }
+
+/* voice */
+.pill { font-size: 12.5px; font-weight: 650; padding: 2px 10px; border-radius: 99px;
+  background: var(--grey-soft); color: var(--muted); }
+.pill.listen { background: var(--blue-soft); color: var(--blue); }
+.pill.speech { background: var(--red-soft); color: var(--red); }
+.pill.busy { background: var(--amber-soft); color: var(--amber); }
+.meter { position: relative; height: 8px; border-radius: 99px; background: var(--grey-soft); overflow: hidden; }
+.meter i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--blue); border-radius: 99px;
+  transition: width .2s; }
+.meter b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink); opacity: .5; }
+.asr-row { display: flex; gap: 10px; align-items: center; margin: 10px 0 4px; flex-wrap: wrap; }
+.said { margin: 10px 0 4px; padding: 8px 12px; border-radius: 8px; background: var(--grey-soft); }
+.said::before { content: 'Robot nói: '; color: var(--muted); }
+.vlog { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.vlog li { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 10px; align-items: baseline;
+  padding: 6px 0; border-top: 1px dashed var(--line); font-size: 14px; }
+.vlog time { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.vlog .heard { font-style: italic; }
+.vlog .what { grid-column: 2 / 4; color: var(--muted); font-size: 13px; }
+.chip.ok { background: var(--green-soft); color: var(--green); }
+.chip.wait { background: var(--amber-soft); color: var(--amber); }
+.chip.bad { background: var(--red-soft); color: var(--red); }
+.dock-btns { display: inline-flex; gap: 6px; margin-left: auto; }
+
+/* stats */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.kpi { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.kpi .label { font-size: 13px; color: var(--muted); }
+.kpi .value { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; margin-top: 2px; }
+.kpi .sub { font-size: 12.5px; color: var(--muted); }
+.grid2 { display: grid; grid-template-columns: 3fr 2fr; gap: 20px; }
+.grid2 h3 { font-size: 14px; margin: 0 0 6px; }
+th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
 @media (max-width: 900px) {
+  .grid2 { grid-template-columns: 1fr; }
+  .btn.estop { padding: 6px 10px; }
   .grid { grid-template-columns: minmax(0, 1fr); }
   .topbar { padding: 8px 16px; gap: 8px; }
   .tab-page { padding: 16px; }

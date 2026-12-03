@@ -478,3 +478,179 @@ def test_auto_confirm_waits_while_paused(clock):
     clock.t += 10
     mm.tick()
     assert active(mm).state == c.PAUSED
+
+
+# ----- emergency stop -----
+
+def test_emergency_stop_latches_until_released(mm):
+    create(mm)
+    mm.pop_outbox()
+    r = mm.handle({'intent': 'EMERGENCY_STOP'}, XEM)          # anyone may stop
+    assert r['decision'] == c.ACCEPTED and mm.estop
+    out = mm.pop_outbox()
+    assert {'action': 'STOP_MOTION'} in out and any(o['action'] == 'CANCEL' for o in out)
+    assert active(mm).state == c.PAUSED and active(mm).resume_state == c.TO_PICKUP
+    assert mm.handle({'intent': 'RESUME'}, AN)['decision'] == c.REJECTED
+    assert mm.handle({'intent': 'RELEASE_STOP'}, XEM)['decision'] == c.REJECTED  # viewer
+    assert mm.handle({'intent': 'RELEASE_STOP'}, AN)['decision'] == c.ACCEPTED
+    assert active(mm).state == c.PAUSED                       # still needs RESUME
+    assert mm.handle({'intent': 'RESUME'}, AN)['decision'] == c.ACCEPTED
+    assert active(mm).state == c.TO_PICKUP
+
+
+def test_emergency_stop_holds_the_queue(mm):
+    mm.handle({'intent': 'EMERGENCY_STOP'}, AN)
+    r = create(mm)
+    assert 'dừng khẩn' in r['reason'] and mm.active is None
+    mm.handle({'intent': 'RELEASE_STOP'}, AN)
+    assert active(mm).state == c.TO_PICKUP
+
+
+def test_voice_can_trigger_emergency_stop_only_through_pause(mm):
+    create(mm)
+    assert mm.handle_voice(voice('PAUSE'))['decision'] == c.ACCEPTED
+
+
+# ----- speech -----
+
+def test_robot_says_what_happens(mm):
+    create(mm)
+    nav_done(mm)
+    mm.handle({'intent': 'CONFIRM_LOADED'}, AN)
+    nav_done(mm)
+    mm.handle({'intent': 'CONFIRM_UNLOADED'}, AN)
+    said = mm.pop_speech()
+    assert said[0].startswith('Đã nhận đơn từ trạm A tới trạm B')
+    assert 'Mời bỏ hàng lên robot' in said[1] and 'Mời nhận hàng' in said[3]
+    assert said[-1].startswith('Giao hàng xong')
+    assert mm.pop_speech() == []
+    assert mm.snapshot()['spoken'][-1]['text'].startswith('Giao hàng xong')
+
+
+def test_robot_answers_voice_status_and_errors_but_not_chatter(mm):
+    mm.handle_voice(voice('GET_STATUS'))
+    mm.handle_voice(voice('UNKNOWN', rid='voice-2', text='hôm nay trời đẹp'))
+    assert mm.pop_speech() == ['Robot đang rảnh']
+
+
+def test_auto_confirm_is_announced(clock):
+    mm = MissionCore(['A', 'B'], clock=clock, auto_confirm_s=5)
+    create(mm)
+    nav_done(mm)
+    assert 'sẽ đi sau 5 giây' in mm.pop_speech()[-1]
+
+
+# ----- battery and dock -----
+
+def dock_mm(clock, **kw):
+    return MissionCore({'A': True, 'B': True, 'S': True}, clock=clock, session='t',
+                       dock_station='S', **kw)
+
+
+def test_order_while_docked_undocks_first(clock):
+    mm = dock_mm(clock)
+    mm.on_dock_status(True)
+    r = create(mm)
+    assert 'rời dock' in r['reason'] and mm.active is None
+    assert mm.pop_outbox() == [{'action': 'UNDOCK'}]
+    mm.on_dock_result('UNDOCK', True)
+    assert active(mm).state == c.TO_PICKUP and nav_last(mm)['station_id'] == 'A'
+
+
+def test_failed_undock_waits_for_the_button(clock):
+    mm = dock_mm(clock)
+    mm.on_dock_status(True)
+    create(mm)
+    mm.pop_outbox()
+    mm.on_dock_result('UNDOCK', False)
+    mm.tick()
+    assert mm.pop_outbox() == [] and mm.active is None
+    assert mm.handle({'intent': 'UNDOCK'}, AN)['decision'] == c.ACCEPTED
+    assert mm.pop_outbox() == [{'action': 'UNDOCK'}]
+
+
+def test_go_dock_drives_to_dock_station_then_docks(clock):
+    mm = dock_mm(clock)
+    mm.on_dock_status(False)
+    assert mm.handle({'intent': 'GO_DOCK'}, AN)['decision'] == c.ACCEPTED
+    assert nav_last(mm)['station_id'] == 'S' and mm.power['task'] == 'TO_DOCK'
+    nav_done(mm)
+    assert mm.pop_outbox() == [{'action': 'DOCK'}] and mm.power['task'] == 'DOCKING'
+    mm.on_dock_result('DOCK', True)
+    assert mm.power['docked'] and mm.power['task'] is None
+
+
+def test_go_dock_without_dock_station_calls_dock_directly(mm):
+    mm.handle({'intent': 'GO_DOCK'}, AN)
+    assert mm.pop_outbox() == [{'action': 'DOCK'}]
+
+
+def test_go_dock_refused_while_delivering(clock):
+    mm = dock_mm(clock)
+    create(mm)
+    assert mm.handle({'intent': 'GO_DOCK'}, AN)['decision'] == c.REJECTED
+
+
+def test_new_order_cancels_trip_to_dock(clock):
+    mm = dock_mm(clock)
+    mm.on_dock_status(False)
+    mm.handle({'intent': 'GO_DOCK'}, AN)
+    mm.pop_outbox()
+    create(mm)
+    out = mm.pop_outbox()
+    assert out[0]['action'] == 'CANCEL' and out[-1]['station_id'] == 'A'
+    assert mm.power['task'] is None
+
+
+def test_low_battery_goes_charging_and_holds_orders(clock):
+    mm = dock_mm(clock, low_battery_pct=15, resume_battery_pct=30)
+    mm.on_dock_status(False)
+    mm.on_battery(12)
+    mm.tick()
+    assert mm.power['waiting_charge'] and mm.power['task'] == 'TO_DOCK'
+    assert 'Pin yếu' in ' '.join(mm.pop_speech())
+    nav_done(mm)
+    mm.on_dock_result('DOCK', True)
+    r = create(mm)
+    assert 'pin yếu' in r['reason'] and mm.active is None
+    mm.on_battery(20, charging=True)
+    mm.tick()
+    assert mm.active is None
+    mm.pop_outbox()
+    mm.on_battery(31, charging=True)
+    mm.tick()
+    assert mm.pop_outbox() == [{'action': 'UNDOCK'}]
+
+
+def test_low_battery_during_order_finishes_it_first(clock):
+    mm = dock_mm(clock)
+    mm.on_dock_status(False)
+    create(mm)
+    mm.on_battery(10)
+    mm.tick()
+    assert active(mm).state == c.TO_PICKUP and mm.power['task'] is None
+
+
+def test_dock_when_idle(clock):
+    mm = dock_mm(clock, dock_when_idle_s=60)
+    mm.on_dock_status(False)
+    clock.t += 30
+    mm.tick()
+    assert mm.power['task'] is None
+    clock.t += 31
+    mm.tick()
+    assert mm.power['task'] == 'TO_DOCK'
+
+
+def test_dock_failure_backs_off(clock):
+    mm = dock_mm(clock, dock_when_idle_s=1)
+    mm.on_dock_status(False)
+    clock.t += 2
+    mm.tick()
+    nav_done(mm, 'FAILED', 'NAV2_ABORTED')
+    clock.t += 2
+    mm.tick()
+    assert mm.power['task'] is None              # waits 60 s before trying again
+    clock.t += 60
+    mm.tick()
+    assert mm.power['task'] == 'TO_DOCK'

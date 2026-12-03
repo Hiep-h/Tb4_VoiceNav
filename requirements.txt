@@ -13,3 +13,4 @@ webrtcvad-wheels    # vad:=webrtc (tùy chọn)
 # mission_manager (web)
 fastapi>=0.100
 uvicorn>=0.23
+gTTS               # tts_node: robot nói tiếng Việt (apt: mpg123; offline: espeak-ng)

@@ -201,3 +201,65 @@ def test_voice_order_without_pickup_uses_station_robot_stands_at(setup):
     bridge.feed_voice({'request_id': 'v2', 'intent': 'CREATE_DELIVERY',
                        'destination_station': 'C', 'text': 'giao tới C'})
     assert bridge.core.voice_requests['v2']['source_station'] == 'A'
+
+
+def test_without_login_everyone_controls_the_robot(setup):
+    _, bridge, store, _ = setup
+    app = create_app(bridge, store, STATIC, require_login=False)
+    c = TestClient(app)
+    assert c.get('/api/me').json()['login'] is False
+    r = c.post('/api/request', headers=H, json={'intent': 'CREATE_DELIVERY',
+                                                'source_station': 'A', 'destination_station': 'B'})
+    assert r.json()['decision'] == 'ACCEPTED'
+    assert c.get('/api/state').json()['active']['created_by'] == 'Web'
+    # still protected against other web sites
+    assert c.post('/api/request', json={'intent': 'PAUSE'}).status_code == 403
+
+
+def test_emergency_stop_from_web_reaches_the_robot(setup):
+    app, bridge, _, published = setup
+    c = client(app, 'xem')                       # even a viewer
+    c2 = client(app, 'an')
+    c2.post('/api/request', headers=H, json={'intent': 'CREATE_DELIVERY',
+                                             'source_station': 'A', 'destination_station': 'B'})
+    r = c.post('/api/request', headers=H, json={'intent': 'EMERGENCY_STOP'})
+    assert r.json()['decision'] == 'ACCEPTED'
+    commands = [cmd['action'] for p in published for cmd in p[0]]
+    assert 'STOP_MOTION' in commands and commands[-1] in ('CANCEL', 'STOP_MOTION')
+    assert c.get('/api/state').json()['estop'] is True
+    speech = [t for p in published for t in p[3]]
+    assert 'Dừng khẩn cấp.' in speech
+
+
+def test_listen_button_and_voice_log(setup):
+    app, bridge, _, _ = setup
+    heard = []
+    bridge.on_listen = heard.append
+    c = client(app, 'an')
+    assert c.post('/api/voice/listen', headers=H, json={'on': True}).status_code == 200
+    assert heard == [True]
+    bridge.feed_asr_status({'state': 'listening', 'level': 10, 'threshold': 50})
+    bridge.feed_voice({'request_id': 'v9', 'intent': 'PAUSE', 'text': 'dừng lại'})
+    st = c.get('/api/state').json()
+    assert st['asr']['state'] == 'listening'
+    assert st['voice_log'][0]['text'] == 'dừng lại'
+    assert client(app, 'xem').post('/api/voice/listen', headers=H, json={}).status_code == 403
+
+
+def test_stats_and_csv(setup):
+    app, bridge, store, _ = setup
+    store.save_order({'delivery_id': 'o1', 'source_station': 'A', 'destination_station': 'B',
+                      'state': 'COMPLETED', 'created_at': 100.0, 'updated_at': 160.0,
+                      'input_channel': 'VOICE', 'last_event': 'Đã giao xong'})
+    store.save_order({'delivery_id': 'o2', 'source_station': 'A', 'destination_station': 'B',
+                      'state': 'FAILED', 'created_at': 200.0, 'updated_at': 230.0,
+                      'input_channel': 'WEB', 'last_event': 'Điều hướng thất bại: Nav2 chưa chạy'})
+    c = client(app, 'an')
+    st = c.get('/api/stats?period=all').json()
+    assert st['total'] == 2 and st['success_rate'] == 50.0 and st['avg_duration_s'] == 60.0
+    assert st['routes'][0] == {'route': 'A → B', 'total': 2, 'completed': 1, 'avg_s': 60.0}
+    assert st['fail_reasons'][0]['reason'] == 'Điều hướng thất bại'
+    assert st['channels'] == {'VOICE': 1, 'WEB': 1}
+    assert c.get('/api/stats?period=today').json()['total'] == 0
+    csv_text = c.get('/api/history.csv').text
+    assert 'o1,A,B,COMPLETED' in csv_text and '60.0' in csv_text

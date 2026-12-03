@@ -13,7 +13,10 @@ Security:
 
 from __future__ import annotations
 
+import csv
+import io
 import os
+import time
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
@@ -29,7 +32,9 @@ REQUEST_FIELDS = ('request_id', 'intent', 'delivery_id', 'source_station',
                   'destination_station')
 
 
-def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_cookie=False):
+def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_cookie=False,
+               require_login=True):
+    """require_login=False: no accounts, everyone on the page may do everything (team demo)."""
     sessions = sessions or Sessions()
     limiter = limiter or LoginLimiter()
     app = FastAPI(title='TB4 Mission', docs_url=None, redoc_url=None, openapi_url=None)
@@ -37,12 +42,14 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
     # ----- helpers -----
 
     def current(request: Request):
-        user = sessions.get(request.cookies.get(COOKIE))
-        if user is None:
-            raise HTTPException(401, 'Chưa đăng nhập')
         if request.method in ('POST', 'PATCH', 'DELETE', 'PUT') and \
                 request.headers.get(CSRF_HEADER) != '1':
             raise HTTPException(403, 'Thiếu header X-TB4')
+        if not require_login:
+            return Actor('Web', ADMIN, 'WEB')
+        user = sessions.get(request.cookies.get(COOKIE))
+        if user is None:
+            raise HTTPException(401, 'Chưa đăng nhập')
         return Actor(user[0], user[1], 'WEB')
 
     def operator(actor: Actor = Depends(current)):
@@ -106,7 +113,8 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
 
     @app.get('/api/me')
     def me(actor: Actor = Depends(current)):
-        return {'username': actor.user, 'role': actor.role, 'role_name': ROLE_NAMES[actor.role]}
+        return {'username': actor.user, 'role': actor.role, 'role_name': ROLE_NAMES[actor.role],
+                'login': require_login}
 
     @app.post('/api/me/password')
     async def my_password(request: Request, actor: Actor = Depends(current)):
@@ -155,6 +163,39 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
         if not out['ok']:
             raise HTTPException(400, out['reason'])
         return out
+
+    @app.post('/api/voice/listen')
+    async def voice_listen(request: Request, actor: Actor = Depends(operator)):
+        """Push-to-talk on the robot's microphone: on=true listen, on=false send/cancel."""
+        data = await body(request)
+        if not bridge.listen(bool(data.get('on', True))):
+            raise HTTPException(503, 'Không gửi được /asr_listen')
+        return {'ok': True}
+
+    @app.get('/api/stats')
+    def stats(period: str = 'all', actor: Actor = Depends(current)):
+        since = None
+        if period == 'today':
+            t = time.localtime()
+            since = time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
+        return bridge.stats(since)
+
+    @app.get('/api/history.csv')
+    def history_csv(actor: Actor = Depends(current)):
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(['delivery_id', 'source', 'destination', 'state', 'created_by', 'channel',
+                    'created_at', 'finished_at', 'duration_s', 'last_event'])
+        for o in reversed(store.orders(5000)):
+            created, updated = o.get('created_at'), o.get('updated_at')
+            final = o['state'] in ('COMPLETED', 'FAILED', 'CANCELLED')
+            w.writerow([o['delivery_id'], o['source_station'], o['destination_station'],
+                        o['state'], o.get('created_by', ''), o.get('input_channel', ''),
+                        _iso(created), _iso(updated) if final else '',
+                        round(updated - created, 1) if final and created and updated else '',
+                        o.get('last_event', '')])
+        return Response('\ufeff' + buf.getvalue(), media_type='text/csv; charset=utf-8',
+                        headers={'Content-Disposition': 'attachment; filename="don_giao.csv"'})
 
     @app.get('/api/map.png')
     def map_png(actor: Actor = Depends(current)):
@@ -217,3 +258,7 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
         return [{'role': r, 'name': ROLE_NAMES[r]} for r in ROLES]
 
     return app
+
+
+def _iso(t):
+    return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(t)) if t else ''

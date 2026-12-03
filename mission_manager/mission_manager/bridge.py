@@ -12,6 +12,7 @@ import io
 import math
 import threading
 import time
+from collections import deque
 
 import numpy as np
 from PIL import Image
@@ -47,7 +48,7 @@ class Bridge:
         self.core = core
         self.store = store
         self.parser = parser          # text -> dict, or None
-        self.publish = publish        # callback(nav_commands, statuses, responses)
+        self.publish = publish        # callback(commands, statuses, responses, speech)
         self.clock = clock
         self.lock = threading.RLock()
         self.robot = None             # {'x', 'y', 'yaw'} in the map frame
@@ -62,6 +63,9 @@ class Bridge:
         # "giao tới B" without a pickup station: the station the robot stands at, else this one
         self.default_source = default_source
         self.near_station_m = near_station_m
+        self.asr = None               # last /asr_status message
+        self.voice_log = deque(maxlen=15)   # what the robot heard and what it did
+        self.on_listen = None         # callback(bool): push-to-talk on the robot's microphone
 
     # ----- from the web -----
 
@@ -77,6 +81,11 @@ class Bridge:
         with self.lock:
             item = self.core.voice_requests.get(voice_id)
             out = self.core.decide_voice(voice_id, approve, actor, overrides)
+            for entry in self.voice_log:
+                if entry['request_id'] == voice_id:
+                    entry['decision'] = out['decision']
+                    entry['reason'] = ('Đã duyệt: ' if approve else 'Không duyệt: ') + \
+                        str(out.get('reason', ''))
             self.store.audit(actor, {'intent': (item or {}).get('intent', 'VOICE') +
                                      (' (duyệt)' if approve else ' (bỏ)')}, out)
             self._flush()
@@ -132,6 +141,42 @@ class Bridge:
             out = self.core.handle_voice(msg)
             if not out.get('duplicate'):
                 self.store.audit(Actor('voice', VOICE, 'VOICE'), msg, out)
+                if isinstance(msg, dict):
+                    self.voice_log.appendleft({
+                        't': self.clock(), 'request_id': out['request_id'],
+                        'text': msg.get('text', ''), 'intent': msg.get('intent'),
+                        'source_station': msg.get('source_station'),
+                        'destination_station': msg.get('destination_station'),
+                        'confidence': msg.get('confidence'),
+                        'decision': out['decision'], 'reason': out['reason'],
+                        'pending': out.get('status') == 'NEEDS_CONFIRMATION'})
+            self._flush()
+
+    def feed_asr_status(self, msg):
+        with self.lock:
+            self.seen['asr'] = self.clock()
+            self.asr = msg
+
+    def listen(self, on):
+        """Web push-to-talk button for the robot's microphone (/asr_listen)."""
+        if self.on_listen is None:
+            return False
+        self.on_listen(bool(on))
+        return True
+
+    def feed_battery(self, percent, charging):
+        with self.lock:
+            self.seen['battery'] = self.clock()
+            self.core.on_battery(percent, charging)
+
+    def feed_dock_status(self, docked):
+        with self.lock:
+            self.seen['dock'] = self.clock()
+            self.core.on_dock_status(docked)
+
+    def feed_dock_result(self, action, ok):
+        with self.lock:
+            self.core.on_dock_result(action, ok)
             self._flush()
 
     def feed_ros_request(self, msg, actor):
@@ -221,6 +266,9 @@ class Bridge:
                 'camera': self._frame is not None,
                 'ages': {k: round(now - t, 1) for k, t in self.seen.items()},
                 'parser': self.parser is not None,
+                'asr': self.asr,
+                'voice_log': list(self.voice_log),
+                'listen_available': self.on_listen is not None,
                 'time': now,
             })
             return snap
@@ -231,7 +279,61 @@ class Bridge:
         commands = self.core.pop_outbox()
         statuses = self.core.pop_changed()
         responses = self.core.pop_responses()
+        speech = self.core.pop_speech()
         for status in statuses:
             self.store.save_order(status)
-        if self.publish and (commands or statuses or responses):
-            self.publish(commands, statuses, responses)
+        if self.publish and (commands or statuses or responses or speech):
+            self.publish(commands, statuses, responses, speech)
+
+    # ----- statistics for the report -----
+
+    def stats(self, since=None):
+        return order_stats(self.store.orders(5000), since)
+
+
+def order_stats(orders, since=None):
+    """Numbers for the web statistics tab, from saved order statuses."""
+    if since is not None:
+        orders = [o for o in orders if o.get('created_at', 0) >= since]
+    final = [o for o in orders if o['state'] in ('COMPLETED', 'FAILED', 'CANCELLED')]
+    done = [o for o in final if o['state'] == 'COMPLETED']
+    durations = [o['updated_at'] - o['created_at'] for o in done
+                 if o.get('updated_at') and o.get('created_at')]
+    routes = {}
+    for o in final:
+        key = f"{o['source_station']} → {o['destination_station']}"
+        r = routes.setdefault(key, {'route': key, 'total': 0, 'completed': 0, 'durations': []})
+        r['total'] += 1
+        if o['state'] == 'COMPLETED':
+            r['completed'] += 1
+            if o.get('updated_at') and o.get('created_at'):
+                r['durations'].append(o['updated_at'] - o['created_at'])
+    route_rows = []
+    for r in sorted(routes.values(), key=lambda r: -r['total']):
+        d = r.pop('durations')
+        r['avg_s'] = round(sum(d) / len(d), 1) if d else None
+        route_rows.append(r)
+    reasons = {}
+    for o in final:
+        if o['state'] == 'FAILED':
+            key = (o.get('last_event') or '?').split(':')[0]
+            reasons[key] = reasons.get(key, 0) + 1
+    channels = {}
+    for o in orders:
+        ch = o.get('input_channel') or '?'
+        channels[ch] = channels.get(ch, 0) + 1
+    return {
+        'total': len(orders),
+        'finished': len(final),
+        'completed': len(done),
+        'failed': sum(o['state'] == 'FAILED' for o in final),
+        'cancelled': sum(o['state'] == 'CANCELLED' for o in final),
+        'success_rate': round(100.0 * len(done) / len(final), 1) if final else None,
+        'avg_duration_s': round(sum(durations) / len(durations), 1) if durations else None,
+        'min_duration_s': round(min(durations), 1) if durations else None,
+        'max_duration_s': round(max(durations), 1) if durations else None,
+        'routes': route_rows,
+        'fail_reasons': sorted(({'reason': k, 'count': v} for k, v in reasons.items()),
+                               key=lambda r: -r['count']),
+        'channels': channels,
+    }

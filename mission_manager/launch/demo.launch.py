@@ -17,6 +17,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition, UnlessCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution
+from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -60,6 +61,16 @@ def generate_launch_description():
         DeclareLaunchArgument('camera_info_topic',
                               default_value='/oakd/rgb/preview/camera_info'),
         DeclareLaunchArgument('port', default_value='8080'),
+        DeclareLaunchArgument('tts', default_value='true',
+                              description='Robot nói (tts_node, loa của máy chạy lệnh này)'),
+        DeclareLaunchArgument('tts_engine', default_value='auto',
+                              description='auto | gtts (cần mạng lần đầu) | espeak (offline)'),
+        DeclareLaunchArgument('require_login', default_value='false',
+                              description='true: phải đăng nhập web'),
+        DeclareLaunchArgument('dock_station', default_value='none',
+                              description='Trạm ngay trước dock sạc, để tự về sạc'),
+        DeclareLaunchArgument('dock_when_idle_s', default_value='0.0',
+                              description='> 0: rảnh ngần ấy giây thì tự về sạc'),
         DeclareLaunchArgument('sim', default_value='false',
                               description='Nav2 giả trên laptop, không cần robot/map'),
         DeclareLaunchArgument('rviz', default_value='false', description='Mở RViz'),
@@ -87,5 +98,11 @@ def generate_launch_description():
             'auto_confirm_s': arg('auto_confirm_s'),
             'initial_station': arg('initial_station'),
             'default_source': arg('default_source'),
+            'require_login': arg('require_login'),
+            'dock_station': arg('dock_station'),
+            'dock_when_idle_s': arg('dock_when_idle_s'),
         }),
+        Node(package='voice_person_perception', executable='tts_node', name='tts_node',
+             output='screen', condition=IfCondition(arg('tts')),
+             parameters=[{'engine': arg('tts_engine')}]),
     ])
