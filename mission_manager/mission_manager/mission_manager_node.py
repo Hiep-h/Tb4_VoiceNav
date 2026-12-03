@@ -24,6 +24,7 @@ import numpy as np
 import rclpy
 import yaml
 from nav_msgs.msg import OccupancyGrid
+from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
@@ -42,6 +43,12 @@ PERSON_TOPIC = '/person_detections'
 DELIVERY_REQUEST_TOPIC = '/delivery/request'
 DELIVERY_STATUS_TOPIC = '/delivery/status'
 DELIVERY_RESPONSE_TOPIC = '/delivery/response'
+
+
+def _bool(value):
+    if isinstance(value, str):
+        return value.strip().lower() in ('1', 'true', 'yes', 'on')
+    return bool(value)
 
 
 def dumps(payload):
@@ -131,7 +138,11 @@ def make_parser(stations_path):
 class MissionManagerNode(Node):
     def __init__(self):
         super().__init__('mission_manager')
-        p = self.declare_parameter
+        # any type: `auto_confirm_s:=5` (int) and `:=5.0` (float) both work; values are cast below
+        any_type = ParameterDescriptor(dynamic_typing=True)
+
+        def p(name, default):
+            self.declare_parameter(name, default, any_type)
         p('stations_file', 'auto')
         p('db_path', '~/.tb4_mission/mission.db')
         p('host', '0.0.0.0')
@@ -178,7 +189,7 @@ class MissionManagerNode(Node):
         self._stations_mtime = None
 
         self.store = Store(get('db_path'))
-        self._require_login = bool(get('require_login'))
+        self._require_login = _bool(get('require_login'))
         admin_pw = get('admin_password')
         password = None
         if self._require_login:
@@ -197,7 +208,7 @@ class MissionManagerNode(Node):
             loading_timeout_s=float(get('loading_timeout_s')),
             unloading_timeout_s=float(get('unloading_timeout_s')),
             nav_ack_timeout_s=float(get('nav_ack_timeout_s')),
-            stop_on_person=bool(get('stop_on_person')),
+            stop_on_person=_bool(get('stop_on_person')),
             stop_distance_m=float(get('stop_distance_m')),
             stop_bearing_deg=float(get('stop_bearing_deg')),
             clear_after_s=float(get('clear_after_s')),
@@ -222,7 +233,7 @@ class MissionManagerNode(Node):
         self.bridge.on_listen = lambda on: self._listen_pub.publish(Bool(data=bool(on)))
         self._cmd_vel_pub = self.create_publisher(Twist, get('cmd_vel_topic'), 10)
         self._zero_until = 0.0
-        self._setup_create3(bool(get('beep')))
+        self._setup_create3(_bool(get('beep')))
 
         role = get('ros_request_role')
         if role not in ROLES + ('system',):
