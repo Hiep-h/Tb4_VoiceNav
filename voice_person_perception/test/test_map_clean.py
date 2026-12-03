@@ -71,3 +71,15 @@ def test_swirls_behind_a_wall_are_removed_but_the_wall_face_stays():
     assert stats['deep_cells_removed'] > 0
     out, _ = mc.clean(img, RES, wall_depth_m=0)
     assert (out[40:45, 40:60] == mc.OCCUPIED).all()
+
+
+def test_nav2_free_thresh_does_not_turn_unknown_into_free(tmp_path):
+    cv2.imwrite(str(tmp_path / 'lab.pgm'), room())
+    meta = {'image': 'lab.pgm', 'mode': 'trinary', 'resolution': RES, 'origin': [0, 0, 0],
+            'negate': 0, 'occupied_thresh': 0.65, 'free_thresh': 0.25}   # Nav2 map_saver
+    (tmp_path / 'lab.yaml').write_text(yaml.safe_dump(meta))
+    assert mc.main([str(tmp_path / 'lab.yaml')]) == 0
+    out = cv2.imread(str(tmp_path / 'lab_clean.pgm'), 0)
+    assert (out[100:110, 20:60] == mc.UNKNOWN).all()          # grey stays grey
+    new = yaml.safe_load((tmp_path / 'lab_clean.yaml').read_text())
+    assert new['free_thresh'] <= 0.196 and new['mode'] == 'trinary'

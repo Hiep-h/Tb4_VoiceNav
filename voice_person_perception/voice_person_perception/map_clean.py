@@ -32,10 +32,16 @@ FREE, UNKNOWN, OCCUPIED = 254, 205, 0
 
 
 def classify(img, negate=0, occupied_thresh=0.65, free_thresh=0.196):
-    """Grey image -> (free mask, occupied mask) using map_server's rule."""
+    """Grey image -> (free mask, occupied mask) using map_server's rule.
+
+    map_saver writes unknown as grey 205 (occ = 0.196). Nav2's map_saver puts
+    free_thresh: 0.25 in the yaml, which would count that grey as free, so the
+    grey band around 205 is always unknown here.
+    """
     p = img.astype(np.float32) / 255.0
     occ = p if negate else 1.0 - p
-    return occ < free_thresh, occ > occupied_thresh
+    grey = np.abs(img.astype(np.int16) - (50 if negate else 205)) <= 10
+    return (occ < free_thresh) & ~grey, (occ > occupied_thresh) & ~grey
 
 
 def _disc(radius_px):
@@ -172,6 +178,8 @@ def main(argv=None):
     new_meta = dict(meta)
     new_meta['image'] = os.path.basename(base + '.pgm')
     new_meta['negate'] = 0
+    # make sure grey 205 is read back as unknown (see classify)
+    new_meta['free_thresh'] = min(float(meta.get('free_thresh', 0.196)), 0.196)
     with open(base + '.yaml', 'w', encoding='utf-8') as f:
         yaml.safe_dump(new_meta, f, sort_keys=False)
 
