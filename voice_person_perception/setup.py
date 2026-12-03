@@ -36,6 +36,7 @@ setup(
             'webcam_node = voice_person_perception.webcam_node:main',
             'camera_check = voice_person_perception.camera_check:main',
             'station_marker_gui = voice_person_perception.station_marker_gui:main',
+            'map_clean = voice_person_perception.map_clean:main',
         ],
     },
 )

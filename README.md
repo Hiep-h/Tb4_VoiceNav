@@ -301,6 +301,23 @@ mkdir -p ~/maps && ros2 run nav2_map_server map_saver_cli -f ~/maps/lab
 Được `~/maps/lab.yaml` và `lab.pgm`. Các điểm vừa ghi dùng đúng hệ tọa độ của map này. Vẽ map
 mới thì phải đánh dấu lại.
 
+### Bước 2b. Làm sạch map nếu nhiễu (không cần vẽ lại)
+
+Map có tia trắng tỏa ra vùng xám, chấm đen lẻ, hoặc hành lang thiếu tường thì làm sạch là đủ.
+Chỉ phải vẽ lại khi **tường bị đúp, góc lệch, méo** (SLAM tính sai vị trí).
+
+```bash
+ros2 run voice_person_perception map_clean ~/maps/lab.yaml
+# -> ~/maps/lab_clean.pgm, lab_clean.yaml, lab_clean_compare.png (trước | sau)
+```
+
+Tool xóa chấm đen nhỏ trong lối đi, xóa vùng trắng hẹp hơn 0,3 m (tia lidar qua khe cửa, kính),
+xóa vùng trắng rời và vệt đen lạc trong vùng xám, rồi **bít vùng xám sát lối đi thành tường** để
+Nav2 không vẽ đường xuyên qua chỗ chưa quét. Kích thước ảnh và gốc tọa độ giữ nguyên nên **tọa độ
+trạm vẫn đúng**; chạy với `map:=~/maps/lab_clean.yaml`. Mở `lab_clean_compare.png` xem trước khi
+dùng; chỉnh `--min-width` (lỡ xóa cửa hẹp thì giảm), `--speck`, `--seal 0` (không bít),
+`--keep-islands`, `--keep-stray`.
+
 ### Bước 3. Chạy trên map đã lưu và kiểm tra điểm
 
 Tắt T1 (SLAM), rồi:

@@ -32,7 +32,7 @@ def generate_launch_description():
     args = [
         DeclareLaunchArgument('map', default_value=PathJoinSubstitution(
             [EnvironmentVariable('HOME'), 'maps', 'lab.yaml']),
-            description='Map đã lưu (map_saver / nút Lưu map)'),
+            description='Map đã lưu (nút Lưu map), hoặc bản lab_clean.yaml của map_clean'),
         DeclareLaunchArgument('stations_file', default_value='auto',
                               description='destinations.yaml đã đánh dấu trạm trên map này'),
         DeclareLaunchArgument('initial_station', default_value='none',
