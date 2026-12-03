@@ -10,7 +10,9 @@ Steps (sizes in metres, so they follow the map resolution):
      and glass; the robot cannot drive there anyway);
   3. islands: free areas not connected to the biggest one -> unknown;
   4. stray: black blobs out in the grey that do not touch the free area -> unknown;
-  5. seal: unknown cells within --seal of free space -> wall, so Nav2 never plans
+  5. behind walls: black further than --wall-depth from free space -> unknown (swirls
+     and smears from turning while mapping; only the face of a wall is useful);
+  6. seal: unknown cells within --seal of free space -> wall, so Nav2 never plans
      through grey areas where a wall was not seen.
 The image keeps its size and origin, so the stations in destinations.yaml stay valid.
 Use the cleaned map with  map:=~/maps/lab_clean.yaml.
@@ -42,7 +44,8 @@ def _disc(radius_px):
 
 
 def clean(img, resolution, speck_m=0.15, min_width_m=0.3, seal_m=0.1, keep_largest=True,
-          negate=0, occupied_thresh=0.65, free_thresh=0.196, drop_stray=True):
+          negate=0, occupied_thresh=0.65, free_thresh=0.196, drop_stray=True,
+          wall_depth_m=0.15):
     """Return (clean image as uint8 with 254/205/0, stats dict)."""
     free, occ = classify(img, negate, occupied_thresh, free_thresh)
     free = free.astype(np.uint8)
@@ -93,7 +96,16 @@ def clean(img, resolution, speck_m=0.15, min_width_m=0.3, seal_m=0.1, keep_large
         occ[stray] = 0
         stats['stray_removed'] = int(len(np.unique(labels[stray])))
 
-    # 5. seal: unknown right next to free space -> wall
+    # 5. only the face of a wall matters (it is what the lidar sees and what stops the
+    #    robot): black further than wall_depth from free space -> unknown. Removes the
+    #    swirls and smears behind walls left by turning while mapping.
+    if wall_depth_m and wall_depth_m > 0 and free.any():
+        dist = cv2.distanceTransform((free == 0).astype(np.uint8), cv2.DIST_L2, 5)
+        deep = occ.astype(bool) & (dist > wall_depth_m / resolution)
+        occ[deep] = 0
+        stats['deep_cells_removed'] = int(deep.sum())
+
+    # 6. seal: unknown right next to free space -> wall
     out = np.full(img.shape, UNKNOWN, dtype=np.uint8)
     out[occ.astype(bool)] = OCCUPIED
     out[free.astype(bool)] = FREE
@@ -135,6 +147,9 @@ def main(argv=None):
                     help='xóa vùng trắng hẹp hơn (m): tia lidar; robot TB4 rộng 0.34 m')
     ap.add_argument('--seal', type=float, default=0.1,
                     help='bít vùng xám sát chỗ trống thành tường (m), 0 = không bít')
+    ap.add_argument('--wall-depth', type=float, default=0.15,
+                    help='chỉ giữ phần tường dày tới đây (m) tính từ lối đi; '
+                         'xóa vệt xoay sau tường. 0 = giữ hết')
     ap.add_argument('--keep-stray', action='store_true',
                     help='giữ vệt đen nằm ngoài vùng xám (mặc định xóa)')
     ap.add_argument('--keep-islands', action='store_true',
@@ -147,7 +162,8 @@ def main(argv=None):
     out, stats = clean(img, res, args.speck, args.min_width, args.seal,
                        not args.keep_islands, int(meta.get('negate', 0)),
                        float(meta.get('occupied_thresh', 0.65)),
-                       float(meta.get('free_thresh', 0.196)), not args.keep_stray)
+                       float(meta.get('free_thresh', 0.196)), not args.keep_stray,
+                       args.wall_depth)
 
     base = args.out or os.path.splitext(path)[0] + '_clean'
     base = os.path.splitext(os.path.expanduser(base))[0]
@@ -164,6 +180,7 @@ def main(argv=None):
     print(f"  tia/vùng trắng hẹp đã xóa: {stats['thin_free_removed_m2']} m²")
     print(f"  vùng trắng rời đã xóa: {stats.get('islands_removed', 0)}")
     print(f"  vệt đen lạc ngoài vùng xám đã xóa: {stats.get('stray_removed', 0)}")
+    print(f"  ô đen sau tường (vệt xoay) đã xóa: {stats.get('deep_cells_removed', 0)}")
     print(f"  ô xám sát lối đi đã bít thành tường: {stats['sealed_cells']}")
     print(f'Đã ghi {base}.pgm, {base}.yaml và {base}_compare.png (trước | sau)')
     print(f'Dùng: map:={base}.yaml  (tọa độ trạm giữ nguyên)')

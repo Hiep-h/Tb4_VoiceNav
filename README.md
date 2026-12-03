@@ -312,10 +312,12 @@ ros2 run voice_person_perception map_clean ~/maps/lab.yaml
 ```
 
 Tool xóa chấm đen nhỏ trong lối đi, xóa vùng trắng hẹp hơn 0,3 m (tia lidar qua khe cửa, kính),
-xóa vùng trắng rời và vệt đen lạc trong vùng xám, rồi **bít vùng xám sát lối đi thành tường** để
+xóa vùng trắng rời và vệt đen lạc trong vùng xám, xóa vệt xoay/nhòe phía sau tường (chỉ giữ mặt
+tường dày 0,15 m sát lối đi), rồi **bít vùng xám sát lối đi thành tường** để
 Nav2 không vẽ đường xuyên qua chỗ chưa quét. Kích thước ảnh và gốc tọa độ giữ nguyên nên **tọa độ
 trạm vẫn đúng**; chạy với `map:=~/maps/lab_clean.yaml`. Mở `lab_clean_compare.png` xem trước khi
-dùng; chỉnh `--min-width` (lỡ xóa cửa hẹp thì giảm), `--speck`, `--seal 0` (không bít),
+dùng; chỉnh `--min-width` (lỡ xóa cửa hẹp thì giảm), `--speck`, `--wall-depth 0` (giữ nguyên
+tường), `--seal 0` (không bít),
 `--keep-islands`, `--keep-stray`.
 
 ### Bước 3. Chạy trên map đã lưu và kiểm tra điểm

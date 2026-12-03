@@ -60,3 +60,14 @@ def test_main_writes_clean_map_with_same_geometry(tmp_path):
     assert new['image'] == 'lab_clean.pgm' and new['origin'] == meta['origin']
     assert cv2.imread(str(tmp_path / 'lab_clean.pgm'), 0).shape == (120, 200)
     assert (tmp_path / 'lab_clean_compare.png').exists()
+
+
+def test_swirls_behind_a_wall_are_removed_but_the_wall_face_stays():
+    img = room()
+    img[40:49, 40:60] = 0              # thick smear stuck behind the top wall
+    out, stats = mc.clean(img, RES)
+    assert (out[48:50, 40:60] == mc.OCCUPIED).any(axis=0).all()   # face kept
+    assert (out[40:45, 40:60] == mc.UNKNOWN).all()                # smear gone
+    assert stats['deep_cells_removed'] > 0
+    out, _ = mc.clean(img, RES, wall_depth_m=0)
+    assert (out[40:45, 40:60] == mc.OCCUPIED).all()
