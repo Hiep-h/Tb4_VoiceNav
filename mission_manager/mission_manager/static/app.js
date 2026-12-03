@@ -516,6 +516,10 @@ function drawMap() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
 
+  // labels follow the page theme (dark mode); on a real map the image is light, keep dark ink
+  const css = getComputedStyle(document.documentElement);
+  const theme = snap.map ? { ink: '#18202b', halo: 'rgba(255,255,255,.9)' }
+    : { ink: css.getPropertyValue('--ink').trim() || '#18202b', halo: css.getPropertyValue('--card').trim() || '#fff' };
   const b = mapBounds();
   const scale = Math.min(W / (b.x1 - b.x0), H / (b.y1 - b.y0)) * 0.96;
   const ox = (W - (b.x1 - b.x0) * scale) / 2; const oy = (H - (b.y1 - b.y0) * scale) / 2;
@@ -564,8 +568,8 @@ function drawMap() {
     ctx.beginPath(); ctx.arc(x, y, isTarget ? 9 : 7, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
     ctx.font = '700 14px system-ui, sans-serif';
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)';
-    ctx.strokeText(s.id, x + 11, y - 8); ctx.fillStyle = '#18202b'; ctx.fillText(s.id, x + 11, y - 8);
+    ctx.lineWidth = 3; ctx.strokeStyle = theme.halo;
+    ctx.strokeText(s.id, x + 11, y - 8); ctx.fillStyle = theme.ink; ctx.fillText(s.id, x + 11, y - 8);
   }
 
   for (const p of snap.persons || []) {
