@@ -1,0 +1,157 @@
+# mission_manager — điều phối, phân quyền, web
+
+Package này có 3 phần:
+- **Điều phối (Mission Manager):** nhận lệnh từ giọng nói, web và các node ROS khác; xếp hàng các đơn giao; ra lệnh cho Navigation Client đi lấy hàng rồi đi giao.
+- **Phân quyền:** đăng nhập với 3 vai trò.
+- **Trang web:** điều khiển robot bằng máy tính hoặc điện thoại trong cùng mạng.
+
+Code theo `docs/interfaces.md` 0.1 của nhóm. Các message tạm dùng JSON trong `std_msgs/String`, chờ ARCH-01 chốt kiểu message.
+
+![web](docs/web.png)
+
+## Cách các phần nối với nhau
+
+```
+ Giọng nói ── /voice/intent ──┐
+ Web (đăng nhập) ── HTTP ─────┼──> mission_manager ── /navigation/command ──> navigation_client ──> Nav2
+ Node ROS khác ── /delivery/request ┘       │  ^                                     │
+                                            │  └──── /navigation/status, /response ──┘
+ /person_detections, /map, TF, camera ─────>│
+                                            ├──> /delivery/status   (đổi trạng thái + đơn đang chạy mỗi 1 s)
+                                            └──> /delivery/response (1 tin / yêu cầu)
+```
+
+- Robot chỉ di chuyển qua Navigation Client, sau khi Mission Manager đã chấp nhận lệnh (interfaces.md, mục 1).
+- Người dùng và vai trò lấy từ **phiên đăng nhập** ở máy chủ. Server bỏ qua `user_id` hoặc `role` do trình duyệt gửi lên (mục 3).
+- Mỗi yêu cầu được trả lời bằng `decision` là `ACCEPTED`, `REJECTED`, `INVALID` hoặc `FAILED` (mục 4).
+- Gửi lại cùng một `request_id` thì nhận lại đúng câu trả lời cũ, lệnh không bị chạy lần hai (mục 8).
+
+## Một đơn giao chạy thế nào
+
+```
+PENDING → TO_PICKUP → WAIT_LOADING → TO_DROPOFF → WAIT_UNLOADING → COMPLETED
+ (chờ)   (đi tới trạm lấy) (bấm "Đã bỏ hàng lên") (đi tới trạm giao) (bấm "Đã nhận hàng")
+                 ↕ PAUSED (tạm dừng / tiếp tục)    ↕ BLOCKED (có người phía trước)
+          bất kỳ lúc nào: CANCELLED (hủy) / FAILED (Nav2 lỗi, quá giờ chờ xác nhận)
+```
+
+| Tình huống | Robot làm gì |
+|---|---|
+| Đang có đơn chạy | Đơn mới vào hàng đợi (tối đa `max_queue`); hàng đợi đầy thì trả `REJECTED` |
+| Trạm không có hoặc chưa đánh dấu tọa độ | `INVALID` |
+| Tạm dừng khi đang đi | Hủy goal Nav2; khi tiếp tục thì gửi lại goal |
+| Tạm dừng khi đang chờ hàng | Đồng hồ chờ dừng lại; khi tiếp tục thì đếm lại từ đầu |
+| Đổi đích khi đang chở hàng | Gửi goal mới (Navigation Client thay goal cũ) |
+| Có người gần hơn `stop_distance_m`, trong khoảng ±`stop_bearing_deg` phía trước | `BLOCKED`, hủy goal; người đi khỏi được 2 s thì đi tiếp |
+| Nhận diện người không gửi tin nữa | Không chặn mãi; Nav2 vẫn tự tránh vật cản |
+| Navigation Client không trả lời sau 5 s, hoặc Nav2 báo lỗi | `FAILED`, ghi rõ lý do; robot chuyển sang đơn tiếp theo |
+| Quá `loading_timeout_s` / `unloading_timeout_s` mà không ai xác nhận | `FAILED`; nếu hàng còn trên robot thì báo kèm |
+| Hủy khi hàng đang trên robot | Hủy được, kèm cảnh báo "hàng vẫn còn trên robot" |
+
+## Phân quyền
+
+| Vai trò | Được làm |
+|---|---|
+| **Quản trị** (`admin`) | Mọi việc; quản lý tài khoản; xem nhật ký yêu cầu |
+| **Nhân viên** (`operator`) | Tạo đơn; duyệt lệnh thoại; tạm dừng và tiếp tục; xác nhận nạp và giao hàng. Chỉ đổi đích hoặc hủy đơn **của mình** hoặc đơn tạo từ giọng nói |
+| **Người xem** (`viewer`) | Chỉ xem |
+| Giọng nói (không đăng nhập) | Ra lệnh **tạm dừng** và hỏi trạng thái ngay. Tạo đơn, đổi đích, hủy, tiếp tục thì **chờ nhân viên duyệt** trên web (`voice_policy:=confirm`) |
+
+- Lần chạy đầu tiên, node tự tạo tài khoản `admin` với mật khẩu ngẫu nhiên. Mật khẩu in trong log và lưu ở `~/.tb4_mission/admin_password.txt`. Đăng nhập xong nên đổi mật khẩu ngay.
+- Mật khẩu được mã hóa (PBKDF2-SHA256, có salt).
+- Sai mật khẩu 5 lần thì tài khoản đó bị khóa đăng nhập 5 phút.
+- Cookie phiên là `HttpOnly` và `SameSite=Strict`. Mọi lệnh POST phải có header `X-TB4`, nên trang web khác không giả lệnh được.
+- Mọi yêu cầu và quyết định được ghi vào tab **Nhật ký**.
+
+Theo interfaces.md, `confidence` của giọng nói không phải là xác thực người nói. Vì vậy mặc định lệnh thoại phải qua một người đã đăng nhập duyệt. `voice_policy:=trust` cho giọng nói tự chạy lệnh (trừ câu robot chưa chắc) và **chỉ nên dùng khi demo**.
+
+## Cài và chạy
+
+```bash
+pip install -r src/tb4_voicenav/mission_manager/requirements.txt   # fastapi, uvicorn
+cd ~/ros2_ws && colcon build --symlink-install && source install/setup.bash
+```
+
+**Laptop, chưa có robot** (dùng Nav2 giả, robot giả đi trên sơ đồ trạm):
+```bash
+ros2 launch mission_manager mission.launch.py sim:=true stations_file:=$HOME/stations_test.yaml
+# mở http://localhost:8080 , đăng nhập admin (mật khẩu ở log)
+ros2 launch voice_person_perception perception.launch.py person:=false push_to_talk:=true gui:=true   # thêm giọng nói
+```
+Nhận diện người bằng webcam để thử `BLOCKED`: `ros2 launch voice_person_perception webcam_person.launch.py`.
+
+**Robot thật** (Nav2 đã chạy theo README chính, trạm đã đánh dấu bằng `station_marker_gui`):
+```bash
+ros2 launch mission_manager mission.launch.py stations_file:=$DEST
+```
+Điện thoại hoặc máy khác trong cùng wifi mở `http://<IP laptop>:8080` (IP có trong log). Nếu không vào được thì mở cổng: `sudo ufw allow 8080`.
+
+**Nói lệnh trên web.** Nút "Nói lệnh" dùng nhận dạng giọng của trình duyệt (Chrome hoặc Edge, tiếng Việt), nên nói ngay trên điện thoại được.
+- Trên `localhost` thì micro chạy luôn.
+- Từ máy khác thì trình duyệt bắt buộc HTTPS. Tạo chứng chỉ tự ký:
+  ```bash
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=tb4" \
+      -keyout ~/.tb4_mission/key.pem -out ~/.tb4_mission/cert.pem
+  ros2 launch mission_manager mission.launch.py stations_file:=$DEST \
+      ssl_certfile:=$HOME/.tb4_mission/cert.pem ssl_keyfile:=$HOME/.tb4_mission/key.pem
+  ```
+  Rồi mở `https://<IP>:8080` và chấp nhận cảnh báo chứng chỉ.
+- Không dùng micro thì gõ câu vào ô bên cạnh. Câu được hiểu bằng chính bộ hiểu lệnh của `voice_person_perception`.
+
+**Tài khoản từ terminal** (ví dụ khi quên mật khẩu admin):
+```bash
+ros2 run mission_manager mission_users list
+ros2 run mission_manager mission_users add an operator     # hỏi mật khẩu
+ros2 run mission_manager mission_users passwd admin
+ros2 run mission_manager mission_users role an viewer
+ros2 run mission_manager mission_users del an
+```
+
+**Gửi lệnh từ node ROS khác** (tin cậy với vai trò `ros_request_role`):
+```bash
+ros2 topic pub --once /delivery/request std_msgs/String \
+  "{data: '{\"request_id\":\"req-001\",\"intent\":\"CREATE_DELIVERY\",\"source_station\":\"A\",\"destination_station\":\"B\"}'}"
+ros2 topic echo /delivery/response
+ros2 topic echo /delivery/status
+```
+
+## Tham số (`mission_manager`)
+
+| Tham số | Mặc định | Ý nghĩa |
+|---|---|---|
+| `stations_file` | `auto` | `destinations.yaml` (bản do `station_marker_gui` ghi). Tự nạp lại khi file đổi |
+| `port`, `host` | `8080`, `0.0.0.0` | Địa chỉ web |
+| `ssl_certfile`, `ssl_keyfile` | `none` | Bật HTTPS |
+| `db_path` | `~/.tb4_mission/mission.db` | Tài khoản, lịch sử đơn, nhật ký (SQLite) |
+| `admin_password` | `none` | Mật khẩu admin cho lần chạy đầu (mặc định: ngẫu nhiên) |
+| `voice_policy` | `confirm` | `confirm` hoặc `trust` |
+| `max_queue` | `10` | Số đơn chờ tối đa |
+| `loading_timeout_s`, `unloading_timeout_s` | `300` | Chờ xác nhận nạp/giao quá lâu thì `FAILED`; `0` = không giới hạn |
+| `nav_ack_timeout_s` | `5` | Navigation Client không trả lời thì `FAILED` |
+| `stop_on_person`, `stop_distance_m`, `stop_bearing_deg`, `clear_after_s` | `true`, `0.8`, `35`, `2` | Dừng khi có người phía trước |
+| `camera_topic`, `camera_rate_hz` | `/person_detections/image`, `5` | Ảnh camera cho web. Cần `debug_image:=true` ở `person_detector_node`, hoặc trỏ thẳng tới ảnh camera |
+| `map_topic`, `map_frame`, `base_frame` | `/map`, `map`, `base_link` | Bản đồ và vị trí robot |
+| `ros_request_role` | `operator` | Quyền của lệnh gửi qua `/delivery/request` (`admin`, `operator`, `viewer`, `system`) |
+
+Launch có thêm `nav_client:=true` (chạy luôn navigation_client), `sim:=false` (Nav2 giả) và `speed` (tốc độ robot giả).
+
+## Phần thêm ngoài interfaces.md (cần nhóm chốt ở ARCH-01)
+
+- Intent `CONFIRM_LOADED` và `CONFIRM_UNLOADED`: nhân viên xác nhận đã bỏ hàng lên và đã nhận hàng (mục 6 có trạng thái chờ nhưng chưa có lệnh xác nhận).
+- Lệnh thoại chờ duyệt được trả `decision: ACCEPTED` kèm `status: NEEDS_CONFIRMATION`. Khi được duyệt, lệnh chạy với `request_id` là `<id gốc>-ok`.
+- `/delivery/request` tạm là topic JSON; contract ghi là service hoặc action.
+- `/delivery/status` có thêm các trường `state_text`, `resume_state`, `loaded`, `created_by`, `input_channel` và `history`.
+
+## File
+
+| File | Việc |
+|---|---|
+| `core.py` | Trạng thái đơn, hàng đợi, quyền, xử lý tin Nav và người (không ROS, có test) |
+| `auth.py` | Tài khoản, mật khẩu, phiên đăng nhập, lịch sử, nhật ký (SQLite) |
+| `bridge.py` | Nối core với web và ROS (khóa luồng, ảnh map, ảnh camera) |
+| `web.py` | API FastAPI |
+| `static/` | Trang web (HTML, CSS, JS; không cần build) |
+| `mission_manager_node.py` | Node ROS 2 |
+| `mission_users.py` | Quản lý tài khoản từ terminal |
+
+Test: `cd mission_manager && python3 -m pytest -q -p no:anyio test` (74 test; test web cần `pip install httpx`).

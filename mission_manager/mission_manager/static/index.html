@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TB4 Giao hàng</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%231f5fbf'/><circle cx='16' cy='16' r='6' fill='white'/></svg>">
+</head>
+<body>
+
+<!-- ===== login ===== -->
+<main id="login-view" class="login" hidden>
+  <form id="login-form" class="login-card">
+    <div class="brand-mark" aria-hidden="true"></div>
+    <h1>Robot giao hàng TB4</h1>
+    <p class="muted">Đăng nhập để điều khiển robot</p>
+    <label>Tên đăng nhập<input name="username" autocomplete="username" required autofocus></label>
+    <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary wide" type="submit">Đăng nhập</button>
+    <p id="login-error" class="error" role="alert"></p>
+  </form>
+</main>
+
+<!-- ===== app ===== -->
+<div id="app-view" hidden>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark small" aria-hidden="true"></span>TB4 Giao hàng</div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="control">Điều khiển</button>
+      <button class="tab" data-tab="history">Lịch sử</button>
+      <button class="tab admin-only" data-tab="users">Tài khoản</button>
+      <button class="tab admin-only" data-tab="audit">Nhật ký</button>
+    </nav>
+    <div class="who">
+      <span id="health" class="health" title="Tình trạng kết nối"></span>
+      <span id="me-name"></span><span id="me-role" class="chip"></span>
+      <button id="btn-password" class="btn ghost small">Đổi mật khẩu</button>
+      <button id="btn-logout" class="btn ghost small">Đăng xuất</button>
+    </div>
+  </header>
+
+  <!-- control -->
+  <section id="tab-control" class="tab-page grid">
+    <div class="col">
+      <article class="card" id="card-active">
+        <div class="card-head"><h2>Đơn đang chạy</h2><span id="active-id" class="muted mono"></span></div>
+        <div id="active-empty" class="empty">Robot đang rảnh. Tạo đơn mới ở bên dưới.</div>
+        <div id="active-body" hidden>
+          <div class="state-row">
+            <span id="active-state" class="state"></span>
+            <span id="active-route" class="route"></span>
+          </div>
+          <ol id="active-steps" class="steps"></ol>
+          <div id="active-nav" class="nav-line muted"></div>
+          <div id="person-warn" class="warn" hidden></div>
+          <div id="active-event" class="event"></div>
+          <div class="actions operator-only">
+            <button id="btn-main" class="btn primary"></button>
+            <button id="btn-pause" class="btn"></button>
+            <span class="inline">
+              <select id="sel-change" aria-label="Trạm đích mới"></select>
+              <button id="btn-change" class="btn">Đổi đích</button>
+            </span>
+            <button id="btn-cancel" class="btn danger">Hủy đơn</button>
+          </div>
+        </div>
+      </article>
+
+      <article class="card operator-only" id="card-create">
+        <div class="card-head"><h2>Tạo đơn giao</h2></div>
+        <form id="create-form" class="create">
+          <label>Lấy hàng ở<select id="sel-src" required></select></label>
+          <span class="arrow" aria-hidden="true">→</span>
+          <label>Giao tới<select id="sel-dst" required></select></label>
+          <button class="btn primary" type="submit">Tạo đơn</button>
+        </form>
+        <div class="speak">
+          <button id="btn-mic" class="btn mic" type="button" title="Nói lệnh bằng tiếng Việt">
+            <span class="mic-dot" aria-hidden="true"></span><span id="mic-label">Nói lệnh</span>
+          </button>
+          <form id="text-form" class="text-cmd">
+            <input id="text-cmd" placeholder="hoặc gõ: mang từ trạm A đến trạm B" autocomplete="off">
+            <button class="btn" type="submit">Hiểu</button>
+          </form>
+        </div>
+        <div id="parsed" class="parsed" hidden></div>
+      </article>
+
+      <article class="card" id="card-voice" hidden>
+        <div class="card-head"><h2>Lệnh thoại chờ xác nhận</h2><span id="voice-count" class="badge"></span></div>
+        <p class="muted small">Người nói với robot chưa đăng nhập, nên lệnh cần nhân viên duyệt.</p>
+        <ul id="voice-list" class="list"></ul>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><h2>Hàng đợi</h2><span id="queue-count" class="badge"></span></div>
+        <ul id="queue-list" class="list"></ul>
+        <div id="queue-empty" class="empty small">Không có đơn nào chờ.</div>
+      </article>
+    </div>
+
+    <div class="col">
+      <article class="card">
+        <div class="card-head"><h2>Bản đồ</h2><span id="map-note" class="muted small"></span></div>
+        <div class="map-wrap"><canvas id="map" aria-label="Bản đồ robot và các trạm"></canvas></div>
+        <div class="legend">
+          <span><i class="dot robot"></i>Robot</span><span><i class="dot station"></i>Trạm</span>
+          <span><i class="dot target"></i>Đích hiện tại</span><span><i class="dot person"></i>Người</span>
+        </div>
+      </article>
+
+      <article class="card" id="card-camera" hidden>
+        <div class="card-head"><h2>Camera</h2>
+          <label class="switch small"><input type="checkbox" id="cam-on"> Hiện</label></div>
+        <img id="cam" alt="Ảnh camera robot" hidden>
+      </article>
+
+      <article class="card">
+        <div class="card-head"><h2>Hoạt động</h2></div>
+        <ul id="events" class="events"></ul>
+      </article>
+    </div>
+  </section>
+
+  <!-- history -->
+  <section id="tab-history" class="tab-page" hidden>
+    <article class="card">
+      <div class="card-head"><h2>Lịch sử đơn</h2><button id="btn-history" class="btn small">Tải lại</button></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Mã đơn</th><th>Tuyến</th><th>Trạng thái</th><th>Người tạo</th><th>Kênh</th><th>Sự kiện cuối</th><th>Cập nhật</th></tr></thead>
+        <tbody id="history-body"></tbody>
+      </table></div>
+    </article>
+  </section>
+
+  <!-- users -->
+  <section id="tab-users" class="tab-page" hidden>
+    <article class="card">
+      <div class="card-head"><h2>Tài khoản</h2></div>
+      <form id="user-form" class="user-form">
+        <input name="username" placeholder="tên đăng nhập" required>
+        <input name="password" type="password" placeholder="mật khẩu (≥ 6 ký tự)" required>
+        <select name="role"></select>
+        <button class="btn primary" type="submit">Thêm</button>
+      </form>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Tên</th><th>Vai trò</th><th>Tạo lúc</th><th></th></tr></thead>
+        <tbody id="users-body"></tbody>
+      </table></div>
+      <p class="muted small">Quản trị: mọi quyền. Nhân viên: tạo đơn, duyệt lệnh thoại, tạm dừng, xác nhận nạp/giao; chỉ sửa/hủy đơn của mình hoặc đơn từ giọng nói. Người xem: chỉ xem.</p>
+    </article>
+  </section>
+
+  <!-- audit -->
+  <section id="tab-audit" class="tab-page" hidden>
+    <article class="card">
+      <div class="card-head"><h2>Nhật ký yêu cầu</h2><button id="btn-audit" class="btn small">Tải lại</button></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Lúc</th><th>Người</th><th>Kênh</th><th>Lệnh</th><th>Quyết định</th><th>Lý do</th><th>Đơn</th></tr></thead>
+        <tbody id="audit-body"></tbody>
+      </table></div>
+    </article>
+  </section>
+</div>
+
+<dialog id="pw-dialog">
+  <form id="pw-form" method="dialog" class="dialog-form">
+    <h2>Đổi mật khẩu</h2>
+    <label>Mật khẩu cũ<input name="old" type="password" required autocomplete="current-password"></label>
+    <label>Mật khẩu mới<input name="new" type="password" required minlength="6" autocomplete="new-password"></label>
+    <div class="actions"><button class="btn primary" value="ok">Lưu</button><button class="btn ghost" value="cancel" formnovalidate>Thôi</button></div>
+  </form>
+</dialog>
+
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

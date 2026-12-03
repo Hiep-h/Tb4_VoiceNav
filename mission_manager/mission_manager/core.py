@@ -1,0 +1,726 @@
+"""Mission Manager logic (no ROS): orders, queue, permissions, robot commands.
+
+Follows docs/interfaces.md 0.1:
+  - requests {request_id, intent, delivery_id?, source_station?, destination_station?,
+    input_channel} -> response {request_id, decision, reason, delivery_id}
+    decision: ACCEPTED | REJECTED | INVALID | FAILED
+  - order status {delivery_id, source_station, destination_station, state,
+    navigation_state, last_event}; state: PENDING, TO_PICKUP, WAIT_LOADING, TO_DROPOFF,
+    WAIT_UNLOADING, PAUSED, BLOCKED, COMPLETED, FAILED, CANCELLED
+  - the robot only moves through the Navigation Client, after this class accepts.
+
+The ROS node feeds it messages (voice intents, navigation status, people) and the web
+feeds it requests with the user taken from the login session; it answers with
+responses and puts navigation commands in `outbox` for the node to publish.
+Not thread safe: the caller holds one lock around every call.
+"""
+
+from __future__ import annotations
+
+import time
+from collections import OrderedDict
+from dataclasses import dataclass, field
+
+# order states (interfaces.md section 6)
+PENDING = 'PENDING'
+TO_PICKUP = 'TO_PICKUP'
+WAIT_LOADING = 'WAIT_LOADING'
+TO_DROPOFF = 'TO_DROPOFF'
+WAIT_UNLOADING = 'WAIT_UNLOADING'
+PAUSED = 'PAUSED'
+BLOCKED = 'BLOCKED'
+COMPLETED = 'COMPLETED'
+FAILED = 'FAILED'
+CANCELLED = 'CANCELLED'
+FINAL = (COMPLETED, FAILED, CANCELLED)
+MOVING = (TO_PICKUP, TO_DROPOFF)
+
+# decisions (interfaces.md section 4)
+ACCEPTED = 'ACCEPTED'
+REJECTED = 'REJECTED'
+INVALID = 'INVALID'
+FAILED_DECISION = 'FAILED'
+
+# intents: the six of the contract plus the two confirmations the web needs
+CREATE_DELIVERY = 'CREATE_DELIVERY'
+GET_STATUS = 'GET_STATUS'
+PAUSE = 'PAUSE'
+RESUME = 'RESUME'
+CHANGE_DESTINATION = 'CHANGE_DESTINATION'
+CANCEL = 'CANCEL'
+CONFIRM_LOADED = 'CONFIRM_LOADED'
+CONFIRM_UNLOADED = 'CONFIRM_UNLOADED'
+INTENTS = (CREATE_DELIVERY, GET_STATUS, PAUSE, RESUME, CHANGE_DESTINATION, CANCEL,
+           CONFIRM_LOADED, CONFIRM_UNLOADED)
+
+# roles
+ADMIN = 'admin'
+OPERATOR = 'operator'
+VIEWER = 'viewer'
+VOICE = 'voice'      # someone talking to the robot: not logged in
+SYSTEM = 'system'    # trusted ROS node on /delivery/request
+ROLES = (ADMIN, OPERATOR, VIEWER)
+ROLE_NAMES = {ADMIN: 'Quản trị', OPERATOR: 'Nhân viên', VIEWER: 'Người xem',
+              VOICE: 'Giọng nói', SYSTEM: 'Hệ thống'}
+
+# who may ask for what; owner rules are checked separately
+PERMISSIONS = {
+    GET_STATUS: {ADMIN, OPERATOR, VIEWER, VOICE, SYSTEM},
+    PAUSE: {ADMIN, OPERATOR, VOICE, SYSTEM},  # stopping is always allowed
+    CREATE_DELIVERY: {ADMIN, OPERATOR, SYSTEM},
+    RESUME: {ADMIN, OPERATOR, SYSTEM},
+    CHANGE_DESTINATION: {ADMIN, OPERATOR, SYSTEM},
+    CANCEL: {ADMIN, OPERATOR, SYSTEM},
+    CONFIRM_LOADED: {ADMIN, OPERATOR, SYSTEM},
+    CONFIRM_UNLOADED: {ADMIN, OPERATOR, SYSTEM},
+}
+OWNER_ONLY = (CHANGE_DESTINATION, CANCEL)  # operators: only their own orders
+
+# voice policy
+VOICE_CONFIRM = 'confirm'  # voice orders wait until a logged-in user approves them
+VOICE_TRUST = 'trust'      # voice acts like an operator (demo only)
+VOICE_POLICIES = (VOICE_CONFIRM, VOICE_TRUST)
+VOICE_NEEDS_APPROVAL = (CREATE_DELIVERY, CHANGE_DESTINATION, CANCEL, RESUME)
+
+# navigation (navigation_client/protocol.py)
+NAV_IDLE, NAV_MOVING = 'IDLE', 'MOVING'
+NAV_SUCCEEDED, NAV_FAILED, NAV_CANCELED = 'SUCCEEDED', 'FAILED', 'CANCELED'
+
+STATE_TEXT = {
+    PENDING: 'Chờ tới lượt', TO_PICKUP: 'Đang tới trạm lấy hàng',
+    WAIT_LOADING: 'Chờ bỏ hàng lên', TO_DROPOFF: 'Đang chở hàng tới trạm giao',
+    WAIT_UNLOADING: 'Chờ nhận hàng', PAUSED: 'Tạm dừng', BLOCKED: 'Dừng vì có người',
+    COMPLETED: 'Hoàn thành', FAILED: 'Thất bại', CANCELLED: 'Đã hủy',
+}
+NAV_REASON_TEXT = {
+    'UNKNOWN_STATION': 'trạm không có trong cấu hình điều hướng',
+    'NO_POSE': 'trạm chưa được đánh dấu tọa độ',
+    'NAV2_UNAVAILABLE': 'Nav2 chưa chạy',
+    'GOAL_REJECTED': 'Nav2 từ chối đích',
+    'NAV2_ABORTED': 'Nav2 không tìm được đường hoặc bị kẹt',
+    'TIMEOUT': 'đi quá lâu chưa tới',
+    'PREEMPTED': 'bị thay bằng đích khác',
+    'BAD_REQUEST': 'lệnh điều hướng sai',
+}
+
+
+@dataclass
+class Actor:
+    user: str
+    role: str
+    channel: str = 'WEB'   # WEB | VOICE | ROS
+
+    @property
+    def label(self):
+        if self.channel == 'VOICE' and self.role in (VOICE, SYSTEM):
+            return ROLE_NAMES[VOICE]
+        if self.role in (VOICE, SYSTEM):
+            return ROLE_NAMES[self.role]
+        return self.user
+
+
+@dataclass
+class Order:
+    delivery_id: str
+    source: str
+    destination: str
+    created_by: str
+    channel: str
+    created_at: float
+    state: str = PENDING
+    navigation_state: str = NAV_IDLE
+    last_event: str = ''
+    resume_state: str | None = None   # where to go back to after PAUSED/BLOCKED
+    loaded: bool = False              # goods on the robot
+    wait_since: float | None = None
+    updated_at: float = 0.0
+    history: list = field(default_factory=list)
+
+    def status(self):
+        """Message on /delivery/status: the contract keys first, then extras."""
+        return {
+            'delivery_id': self.delivery_id,
+            'source_station': self.source,
+            'destination_station': self.destination,
+            'state': self.state,
+            'navigation_state': self.navigation_state,
+            'last_event': self.last_event,
+            # extra (not in the contract)
+            'state_text': STATE_TEXT[self.state],
+            'resume_state': self.resume_state,
+            'loaded': self.loaded,
+            'created_by': self.created_by,
+            'input_channel': self.channel,
+            'created_at': round(self.created_at, 3),
+            'updated_at': round(self.updated_at, 3),
+            'history': [{'t': round(t, 3), 'text': text} for t, text in self.history[-30:]],
+        }
+
+
+def response(request_id, decision, reason, delivery_id=None, **extra):
+    out = {'request_id': request_id, 'decision': decision, 'reason': reason,
+           'delivery_id': delivery_id}
+    out.update(extra)
+    return out
+
+
+class MissionCore:
+    def __init__(self, stations, *, clock=time.time, session=None, voice_policy=VOICE_CONFIRM,
+                 max_queue=10, loading_timeout_s=300.0, unloading_timeout_s=300.0,
+                 nav_ack_timeout_s=5.0, stop_on_person=True, stop_distance_m=0.8,
+                 stop_bearing_deg=35.0, clear_after_s=2.0, person_stale_s=2.0,
+                 voice_ttl_s=120.0, keep_finished=50):
+        if voice_policy not in VOICE_POLICIES:
+            raise ValueError(f'voice_policy phải là {VOICE_POLICIES}')
+        self.clock = clock
+        self.session = session or time.strftime('%H%M%S')
+        self.voice_policy = voice_policy
+        self.max_queue = max_queue
+        self.loading_timeout_s = loading_timeout_s
+        self.unloading_timeout_s = unloading_timeout_s
+        self.nav_ack_timeout_s = nav_ack_timeout_s
+        self.stop_on_person = stop_on_person
+        self.stop_distance_m = stop_distance_m
+        self.stop_bearing_deg = stop_bearing_deg
+        self.clear_after_s = clear_after_s
+        self.person_stale_s = person_stale_s
+        self.voice_ttl_s = voice_ttl_s
+        self.keep_finished = keep_finished
+
+        self.stations = {}          # id -> has a pose
+        self.set_stations(stations)
+        self.orders = OrderedDict()  # every order still shown, oldest first
+        self.queue = []              # PENDING ids in order
+        self.active = None           # id of the order the robot is working on
+        self.voice_requests = OrderedDict()  # voice requests waiting for approval
+        self.outbox = []             # navigation commands for the node to publish
+        self.changed = []            # order ids whose status changed
+        self.responses = []          # responses for the node to publish
+        self.events = []             # (t, text) robot-wide log
+        self._done = OrderedDict()   # request_id -> response, to answer repeats the same way
+        self._seq = 0
+        self._nav_seq = 0
+        self.nav = {'request_id': None, 'sent_at': None, 'acked': False,
+                    'state': NAV_IDLE, 'station_id': None, 'reason': None,
+                    'distance_remaining_m': None, 'eta_s': None}
+        self.person = {'blocked': False, 'clear_since': None, 'last_seen': None,
+                       'nearest': None}
+
+    # ---------- configuration ----------
+
+    def set_stations(self, stations):
+        """stations: {id: has_pose} or an iterable of ids (all with a pose)."""
+        if isinstance(stations, dict):
+            self.stations = {str(k): bool(v) for k, v in stations.items()}
+        else:
+            self.stations = {str(k): True for k in stations}
+
+    # ---------- requests ----------
+
+    def handle(self, request, actor):
+        """A request from the web, voice (after approval) or a ROS node."""
+        now = self.clock()
+        request = request if isinstance(request, dict) else {}
+        rid = str(request.get('request_id') or self._new_request_id(actor))
+        if rid in self._done:
+            out = dict(self._done[rid])
+            out['duplicate'] = True
+            return out
+        out = self._dispatch(rid, request, actor, now)
+        self._remember(rid, out)
+        self.responses.append(out)
+        return out
+
+    def _dispatch(self, rid, req, actor, now):
+        intent = str(req.get('intent', '')).upper()
+        if intent not in INTENTS:
+            return response(rid, INVALID, f'Lệnh không hợp lệ: {intent or "(trống)"}')
+        if actor.role not in PERMISSIONS[intent]:
+            return response(rid, REJECTED,
+                            f'{ROLE_NAMES.get(actor.role, actor.role)} không có quyền {intent}',
+                            req.get('delivery_id'))
+        handler = {
+            CREATE_DELIVERY: self._create, GET_STATUS: self._get_status,
+            PAUSE: self._pause, RESUME: self._resume,
+            CHANGE_DESTINATION: self._change, CANCEL: self._cancel,
+            CONFIRM_LOADED: self._confirm_loaded, CONFIRM_UNLOADED: self._confirm_unloaded,
+        }[intent]
+        return handler(rid, req, actor, now)
+
+    def _check_station(self, sid, what):
+        if not sid:
+            return f'Thiếu {what}'
+        if sid not in self.stations:
+            return f'Trạm {sid} không tồn tại'
+        if not self.stations[sid]:
+            return f'Trạm {sid} chưa được đánh dấu tọa độ trên map'
+        return None
+
+    def _create(self, rid, req, actor, now):
+        src = _station(req.get('source_station'))
+        dst = _station(req.get('destination_station'))
+        error = self._check_station(src, 'trạm lấy hàng') or \
+            self._check_station(dst, 'trạm giao hàng')
+        if error:
+            return response(rid, INVALID, error)
+        if src == dst:
+            return response(rid, INVALID, 'Trạm lấy và trạm giao trùng nhau')
+        if len(self.queue) >= self.max_queue:
+            return response(rid, REJECTED,
+                            f'Robot đang bận, hàng đợi đã đầy ({self.max_queue} đơn)')
+        self._seq += 1
+        order = Order(f'order-{self.session}-{self._seq:03d}', src, dst, actor.label,
+                      actor.channel, now, updated_at=now)
+        self.orders[order.delivery_id] = order
+        self.queue.append(order.delivery_id)
+        via = ' từ lệnh thoại' if actor.channel == 'VOICE' else ''
+        self._event(order, f'{actor.label} tạo đơn {src} → {dst}{via}')
+        self._start_next()
+        if order.state == PENDING:
+            reason = f'Đã tạo đơn, xếp hàng thứ {self.queue.index(order.delivery_id) + 1}'
+        else:
+            reason = f'Đã tạo đơn, robot đi tới trạm {src} lấy hàng'
+        return response(rid, ACCEPTED, reason, order.delivery_id)
+
+    def _target(self, req, allow_pending=True):
+        """(order, error) for a request about one order: delivery_id or the active one."""
+        did = req.get('delivery_id')
+        if did:
+            order = self.orders.get(str(did))
+            if order is None:
+                return None, f'Không có đơn {did}'
+            if order.state == PENDING and not allow_pending:
+                return None, f'Đơn {did} chưa bắt đầu'
+            return order, None
+        if self.active:
+            return self.orders[self.active], None
+        if allow_pending and self.queue:
+            return self.orders[self.queue[0]], None
+        return None, 'Không có đơn nào đang chạy'
+
+    def _owner_ok(self, order, actor):
+        if actor.role in (ADMIN, SYSTEM):
+            return True
+        if actor.role == VOICE:
+            return order.channel == 'VOICE'
+        return order.created_by == actor.label or order.channel == 'VOICE'
+
+    def _get_status(self, rid, req, actor, now):
+        order, error = self._target(req)
+        if order is None:
+            if req.get('delivery_id'):
+                return response(rid, INVALID, error, req.get('delivery_id'))
+            return response(rid, ACCEPTED, 'Robot đang rảnh', status=None)
+        text = f'Đơn {order.delivery_id} ({order.source} → {order.destination}): ' \
+               f'{STATE_TEXT[order.state]}'
+        if order.state in MOVING and self.nav['distance_remaining_m'] is not None:
+            text += f", còn {self.nav['distance_remaining_m']:.1f} m"
+        return response(rid, ACCEPTED, text, order.delivery_id, status=order.status())
+
+    def _pause(self, rid, req, actor, now):
+        order, error = self._target(req, allow_pending=False)
+        if order is None or order.delivery_id != self.active:
+            return response(rid, REJECTED, error or 'Đơn này không phải đơn đang chạy',
+                            req.get('delivery_id'))
+        if order.state == PAUSED:
+            return response(rid, ACCEPTED, 'Robot đã đang tạm dừng', order.delivery_id)
+        if order.state in MOVING:
+            self._stop_nav()
+        if order.state != BLOCKED:
+            order.resume_state = order.state
+        order.state = PAUSED
+        order.navigation_state = NAV_IDLE
+        self._event(order, f'Tạm dừng ({actor.label})')
+        return response(rid, ACCEPTED, 'Đã tạm dừng robot', order.delivery_id)
+
+    def _resume(self, rid, req, actor, now):
+        order, error = self._target(req, allow_pending=False)
+        if order is None or order.delivery_id != self.active:
+            return response(rid, REJECTED, error or 'Đơn này không phải đơn đang chạy',
+                            req.get('delivery_id'))
+        if order.state != PAUSED:
+            return response(rid, REJECTED, 'Robot không ở trạng thái tạm dừng',
+                            order.delivery_id)
+        self._event(order, f'Tiếp tục ({actor.label})')
+        self._continue(order, order.resume_state, now)
+        return response(rid, ACCEPTED, f'Tiếp tục: {STATE_TEXT[order.state]}',
+                        order.delivery_id)
+
+    def _change(self, rid, req, actor, now):
+        order, error = self._target(req)
+        if order is None:
+            return response(rid, REJECTED, error, req.get('delivery_id'))
+        if order.state in FINAL:
+            return response(rid, REJECTED, f'Đơn {order.delivery_id} đã kết thúc',
+                            order.delivery_id)
+        if not self._owner_ok(order, actor):
+            return response(rid, REJECTED, f'{actor.label} không có quyền sửa đơn của '
+                            f'{order.created_by}', order.delivery_id)
+        dst = _station(req.get('destination_station'))
+        error = self._check_station(dst, 'trạm đích mới')
+        if error:
+            return response(rid, INVALID, error, order.delivery_id)
+        if dst == order.destination:
+            return response(rid, ACCEPTED, f'Đích vẫn là trạm {dst}', order.delivery_id)
+        if dst == order.source and not order.loaded:
+            return response(rid, INVALID, 'Trạm đích mới trùng trạm lấy hàng',
+                            order.delivery_id)
+        old, order.destination = order.destination, dst
+        self._event(order, f'Đổi đích {old} → {dst} ({actor.label})')
+        if order.state in (TO_DROPOFF, WAIT_UNLOADING):
+            self._continue(order, TO_DROPOFF, now)  # Navigation Client replaces the goal
+        elif order.state in (PAUSED, BLOCKED) and order.resume_state == WAIT_UNLOADING:
+            order.resume_state = TO_DROPOFF
+        return response(rid, ACCEPTED, f'Đã đổi trạm đích sang {dst}', order.delivery_id)
+
+    def _cancel(self, rid, req, actor, now):
+        order, error = self._target(req)
+        if order is None:
+            return response(rid, REJECTED, error, req.get('delivery_id'))
+        if order.state in FINAL:
+            return response(rid, REJECTED, f'Đơn {order.delivery_id} đã kết thúc',
+                            order.delivery_id)
+        if not self._owner_ok(order, actor):
+            return response(rid, REJECTED, f'{actor.label} không có quyền hủy đơn của '
+                            f'{order.created_by}', order.delivery_id)
+        text = f'Đã hủy ({actor.label})'
+        if order.loaded:
+            text += '; hàng vẫn còn trên robot, cần lấy ra'
+        self._finish(order, CANCELLED, text)
+        return response(rid, ACCEPTED, text, order.delivery_id)
+
+    def _confirm_loaded(self, rid, req, actor, now):
+        return self._confirm(rid, req, actor, now, WAIT_LOADING, 'bỏ hàng lên')
+
+    def _confirm_unloaded(self, rid, req, actor, now):
+        return self._confirm(rid, req, actor, now, WAIT_UNLOADING, 'nhận hàng')
+
+    def _confirm(self, rid, req, actor, now, waiting, what):
+        order, error = self._target(req, allow_pending=False)
+        if order is None or order.delivery_id != self.active:
+            return response(rid, REJECTED, error or 'Đơn này không phải đơn đang chạy',
+                            req.get('delivery_id'))
+        if order.state != waiting:
+            return response(rid, REJECTED, f'Robot chưa chờ {what} '
+                            f'(đang: {STATE_TEXT[order.state]})', order.delivery_id)
+        if waiting == WAIT_LOADING:
+            order.loaded = True
+            self._event(order, f'Đã xác nhận nạp hàng ({actor.label})')
+            self._continue(order, TO_DROPOFF, now)
+            return response(rid, ACCEPTED, f'Robot chở hàng tới trạm {order.destination}',
+                            order.delivery_id)
+        order.loaded = False
+        self._finish(order, COMPLETED, f'Đã giao xong ({actor.label} xác nhận)')
+        return response(rid, ACCEPTED, 'Đã giao xong', order.delivery_id)
+
+    # ---------- voice ----------
+
+    def handle_voice(self, msg):
+        """A message from /voice/intent. With the 'confirm' policy, orders that move or
+        change goods wait for a logged-in user to approve them on the web."""
+        now = self.clock()
+        msg = msg if isinstance(msg, dict) else {}
+        rid = str(msg.get('request_id') or self._new_request_id(Actor('voice', VOICE)))
+        if rid in self._done:
+            out = dict(self._done[rid])
+            out['duplicate'] = True
+            return out
+        intent = str(msg.get('intent', '')).upper()
+        actor = Actor('voice', VOICE, 'VOICE')
+        if intent not in INTENTS[:6]:
+            out = response(rid, INVALID, f'Không hiểu lệnh: "{msg.get("text", "")}"')
+        elif self.voice_policy == VOICE_TRUST and intent not in (PAUSE, GET_STATUS) \
+                and not msg.get('needs_confirm'):
+            out = self._dispatch(rid, msg, Actor('voice', SYSTEM, 'VOICE'), now)
+        elif intent in VOICE_NEEDS_APPROVAL:
+            self.voice_requests[rid] = {
+                'request_id': rid, 'intent': intent,
+                'source_station': _station(msg.get('source_station')),
+                'destination_station': _station(msg.get('destination_station')),
+                'text': msg.get('text', ''), 'confidence': msg.get('confidence'),
+                'received_at': now,
+            }
+            self._log(f'Lệnh thoại chờ xác nhận: "{msg.get("text", intent)}"')
+            out = response(rid, ACCEPTED, 'Đã nhận lệnh thoại, chờ nhân viên xác nhận trên web',
+                           status='NEEDS_CONFIRMATION')
+        else:
+            out = self._dispatch(rid, msg, actor, now)
+        self._remember(rid, out)
+        self.responses.append(out)
+        return out
+
+    def decide_voice(self, voice_id, approve, actor, overrides=None):
+        """A logged-in user approves (optionally fixing the stations) or rejects."""
+        if actor.role not in (ADMIN, OPERATOR, SYSTEM):
+            return response(f'{voice_id}-decide', REJECTED,
+                            f'{ROLE_NAMES.get(actor.role, actor.role)} '
+                            'không được duyệt lệnh thoại')
+        item = self.voice_requests.pop(voice_id, None)
+        if item is None:
+            return response(f'{voice_id}-decide', REJECTED,
+                            'Lệnh thoại không còn (đã xử lý hoặc hết hạn)')
+        if not approve:
+            self._log(f'{actor.label} bỏ lệnh thoại "{item["text"]}"')
+            out = response(item['request_id'], REJECTED, f'{actor.label} không duyệt lệnh thoại')
+            self._remember(item['request_id'], out)
+            self.responses.append(out)
+            return out
+        req = dict(item)
+        for key in ('source_station', 'destination_station', 'delivery_id'):
+            if overrides and overrides.get(key):
+                req[key] = overrides[key]
+        req['request_id'] = f"{item['request_id']}-ok"
+        approver = Actor(actor.user, actor.role, 'VOICE')
+        return self.handle(req, approver)
+
+    # ---------- robot feedback ----------
+
+    def on_nav_response(self, msg):
+        if not isinstance(msg, dict) or msg.get('request_id') != self.nav['request_id']:
+            return
+        self.nav['acked'] = True
+        if not msg.get('accepted', False) and self.active:
+            order = self.orders[self.active]
+            if order.state in MOVING:
+                self.nav['request_id'] = None
+                self._finish(order, FAILED, 'Không đi được: ' + _nav_reason(msg.get('reason')))
+
+    def on_nav_status(self, msg):
+        if not isinstance(msg, dict):
+            return
+        mine = msg.get('request_id') is not None and msg.get('request_id') == \
+            self.nav['request_id']
+        if mine or self.nav['request_id'] is None:
+            self.nav.update({k: msg.get(k) for k in
+                             ('state', 'station_id', 'reason', 'distance_remaining_m', 'eta_s')})
+        if not mine or not self.active:
+            return
+        self.nav['acked'] = True
+        order = self.orders[self.active]
+        state = msg.get('state')
+        if order.state not in MOVING:
+            return
+        if state == NAV_MOVING:
+            if order.navigation_state != NAV_MOVING:
+                order.navigation_state = NAV_MOVING
+                self._touch(order)
+        elif state == NAV_SUCCEEDED:
+            self.nav['request_id'] = None
+            order.navigation_state = NAV_SUCCEEDED
+            order.wait_since = self.clock()
+            if order.state == TO_PICKUP:
+                order.state = WAIT_LOADING
+                self._event(order, f'Đã tới trạm {order.source}, chờ bỏ hàng lên')
+            else:
+                order.state = WAIT_UNLOADING
+                self._event(order, f'Đã tới trạm {order.destination}, chờ nhận hàng')
+        elif state in (NAV_FAILED, NAV_CANCELED):
+            self.nav['request_id'] = None
+            order.navigation_state = state
+            self._finish(order, FAILED, 'Điều hướng thất bại: ' + _nav_reason(msg.get('reason')))
+
+    def on_persons(self, msg):
+        """/person_detections: stop while someone is close in front of the robot."""
+        now = self.clock()
+        if not isinstance(msg, dict):
+            return
+        self.person['last_seen'] = now
+        close = None
+        if msg.get('healthy', True):
+            for p in msg.get('persons') or []:
+                d = p.get('distance_m')
+                if d is None or abs(p.get('bearing_deg') or 0.0) > self.stop_bearing_deg:
+                    continue
+                if d < self.stop_distance_m and (close is None or d < close['distance_m']):
+                    close = p
+        self.person['nearest'] = close
+        if close is not None:
+            self.person['clear_since'] = None
+            if not self.person['blocked']:
+                self.person['blocked'] = True
+                self._block(close)
+        elif self.person['blocked']:
+            self._maybe_clear(now)
+
+    def _block(self, person):
+        if not self.stop_on_person or not self.active:
+            return
+        order = self.orders[self.active]
+        if order.state not in MOVING:
+            return
+        self._stop_nav()
+        order.resume_state = order.state
+        order.state = BLOCKED
+        order.navigation_state = NAV_IDLE
+        self._event(order, f"Có người cách {person['distance_m']:.1f} m phía trước, dừng lại")
+
+    def _maybe_clear(self, now):
+        if self.person['clear_since'] is None:
+            self.person['clear_since'] = now
+        if now - self.person['clear_since'] < self.clear_after_s:
+            return
+        self.person.update(blocked=False, clear_since=None, nearest=None)
+        if self.active and self.orders[self.active].state == BLOCKED:
+            order = self.orders[self.active]
+            self._event(order, 'Hết người cản, đi tiếp')
+            self._continue(order, order.resume_state, now)
+
+    def tick(self):
+        """Call a few times per second: timeouts."""
+        now = self.clock()
+        if self.person['blocked'] and (self.person['last_seen'] is None or
+                                       now - self.person['last_seen'] > self.person_stale_s):
+            # detector stopped: do not stay blocked forever (Nav2 still avoids obstacles)
+            self.person['clear_since'] = now - self.clear_after_s
+            self._maybe_clear(now)
+        for vid, item in list(self.voice_requests.items()):
+            if now - item['received_at'] > self.voice_ttl_s:
+                del self.voice_requests[vid]
+                self._log(f'Lệnh thoại "{item["text"]}" hết hạn, không ai xác nhận')
+        if not self.active:
+            return
+        order = self.orders[self.active]
+        if order.state in MOVING and self.nav['request_id'] and not self.nav['acked'] and \
+                now - self.nav['sent_at'] > self.nav_ack_timeout_s:
+            self.nav['request_id'] = None
+            self._finish(order, FAILED, 'Navigation Client không trả lời (chưa chạy?)')
+            return
+        limit = {WAIT_LOADING: self.loading_timeout_s,
+                 WAIT_UNLOADING: self.unloading_timeout_s}.get(order.state)
+        if limit and order.wait_since is not None and now - order.wait_since > limit:
+            what = 'nạp hàng' if order.state == WAIT_LOADING else 'giao hàng'
+            text = f'Không nhận được xác nhận {what} sau {limit:.0f} s'
+            if order.loaded:
+                text += '; hàng vẫn còn trên robot'
+            self._finish(order, FAILED, text)
+
+    # ---------- internals ----------
+
+    def _continue(self, order, state, now):
+        """Go back to `state` after PAUSED/BLOCKED."""
+        order.resume_state = None
+        if state in MOVING:
+            if self.person['blocked'] and self.stop_on_person:
+                order.resume_state = state
+                order.state = BLOCKED
+                self._touch(order)
+            else:
+                self._go(order, state, now)
+        else:
+            order.state = state
+            order.wait_since = now          # the waiting time starts again
+            self._touch(order)
+
+    def _go(self, order, state, now):
+        station = order.source if state == TO_PICKUP else order.destination
+        order.state = state
+        order.navigation_state = NAV_MOVING
+        order.resume_state = None
+        self._nav_seq += 1
+        rid = f'mm-{self.session}-{self._nav_seq:04d}'
+        self.nav.update(request_id=rid, sent_at=now, acked=False, state=NAV_MOVING,
+                        station_id=station, reason=None, distance_remaining_m=None, eta_s=None)
+        self.outbox.append({'request_id': rid, 'action': 'NAVIGATE_TO', 'station_id': station})
+        self._touch(order)
+
+    def _stop_nav(self):
+        if self.nav['request_id'] is None:
+            return
+        self._nav_seq += 1
+        self.outbox.append({'request_id': f'mm-{self.session}-{self._nav_seq:04d}',
+                            'action': 'CANCEL'})
+        self.nav.update(request_id=None, state=NAV_IDLE, distance_remaining_m=None, eta_s=None)
+
+    def _start_next(self):
+        if self.active or not self.queue:
+            return
+        order = self.orders[self.queue.pop(0)]
+        self.active = order.delivery_id
+        self._continue(order, TO_PICKUP, self.clock())
+        self._event(order, f'Bắt đầu: đi tới trạm {order.source}')
+
+    def _finish(self, order, state, text):
+        if order.state in MOVING:
+            self._stop_nav()
+        if order.delivery_id in self.queue:
+            self.queue.remove(order.delivery_id)
+        order.state = state
+        order.resume_state = None
+        if state != FAILED or order.navigation_state == NAV_MOVING:
+            order.navigation_state = NAV_IDLE
+        self._event(order, text)
+        if self.active == order.delivery_id:
+            self.active = None
+        self._prune()
+        self._start_next()
+
+    def _prune(self):
+        finished = [k for k, o in self.orders.items() if o.state in FINAL]
+        for k in finished[:-self.keep_finished] if self.keep_finished else finished:
+            del self.orders[k]
+
+    def _event(self, order, text):
+        order.last_event = text
+        order.history.append((self.clock(), text))
+        self._touch(order)
+        self._log(f'{order.delivery_id}: {text}')
+
+    def _touch(self, order):
+        order.updated_at = self.clock()
+        if order.delivery_id not in self.changed:
+            self.changed.append(order.delivery_id)
+
+    def _log(self, text):
+        self.events.append((self.clock(), text))
+        del self.events[:-200]
+
+    def _remember(self, rid, out):
+        self._done[rid] = out
+        while len(self._done) > 1000:
+            self._done.popitem(last=False)
+
+    def _new_request_id(self, actor):
+        self._nav_seq += 1
+        return f'{actor.channel.lower()}-{self.session}-{self._nav_seq:04d}'
+
+    # ---------- output ----------
+
+    def pop_outbox(self):
+        out, self.outbox = self.outbox, []
+        return out
+
+    def pop_changed(self):
+        ids, self.changed = self.changed, []
+        return [self.orders[i].status() for i in ids if i in self.orders]
+
+    def pop_responses(self):
+        out, self.responses = self.responses, []
+        return out
+
+    def snapshot(self):
+        """Everything the web page shows."""
+        active = self.orders.get(self.active) if self.active else None
+        return {
+            'active': active.status() if active else None,
+            'queue': [self.orders[i].status() for i in self.queue],
+            'finished': [o.status() for o in reversed(self.orders.values())
+                         if o.state in FINAL][:20],
+            'voice_requests': list(self.voice_requests.values()),
+            'nav': {k: self.nav[k] for k in ('state', 'station_id', 'reason',
+                                             'distance_remaining_m', 'eta_s')},
+            'person': {'blocked': self.person['blocked'], 'nearest': self.person['nearest']},
+            'stations': dict(self.stations),
+            'events': [{'t': round(t, 3), 'text': text} for t, text in self.events[-40:]],
+            'voice_policy': self.voice_policy,
+        }
+
+
+def _station(value):
+    if value is None:
+        return None
+    text = str(value).strip().upper()
+    return text or None
+
+
+def _nav_reason(reason):
+    return NAV_REASON_TEXT.get(reason, reason or 'không rõ lý do')

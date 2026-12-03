@@ -1,0 +1,211 @@
+"""Web server: login, roles, delivery requests, live state (FastAPI, no ROS).
+
+`bridge` is the ROS side (mission_manager_node.Bridge) or a fake in tests. It must
+provide: request(req, actor), decide_voice(voice_id, approve, actor, overrides),
+snapshot(), map_png(), camera_jpeg(), parse_text(text).
+
+Security:
+  - the user and role come from the server-side session, never from the request body;
+  - session cookie: HttpOnly, SameSite=Strict (+ Secure with HTTPS);
+  - every POST/PATCH/DELETE needs the header X-TB4: 1, which another site cannot set;
+  - wrong passwords are rate limited per user name.
+"""
+
+from __future__ import annotations
+
+import os
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from mission_manager.auth import AuthError, LoginLimiter, Sessions
+from mission_manager.core import ADMIN, OPERATOR, ROLE_NAMES, ROLES, Actor
+
+COOKIE = 'tb4_session'
+CSRF_HEADER = 'x-tb4'
+# fields a browser may send in a delivery request; user/role are never taken from it
+REQUEST_FIELDS = ('request_id', 'intent', 'delivery_id', 'source_station',
+                  'destination_station')
+
+
+def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_cookie=False):
+    sessions = sessions or Sessions()
+    limiter = limiter or LoginLimiter()
+    app = FastAPI(title='TB4 Mission', docs_url=None, redoc_url=None, openapi_url=None)
+
+    # ----- helpers -----
+
+    def current(request: Request):
+        user = sessions.get(request.cookies.get(COOKIE))
+        if user is None:
+            raise HTTPException(401, 'Chưa đăng nhập')
+        if request.method in ('POST', 'PATCH', 'DELETE', 'PUT') and \
+                request.headers.get(CSRF_HEADER) != '1':
+            raise HTTPException(403, 'Thiếu header X-TB4')
+        return Actor(user[0], user[1], 'WEB')
+
+    def operator(actor: Actor = Depends(current)):
+        if actor.role not in (ADMIN, OPERATOR):
+            raise HTTPException(403, f'{ROLE_NAMES[actor.role]} chỉ được xem')
+        return actor
+
+    def admin(actor: Actor = Depends(current)):
+        if actor.role != ADMIN:
+            raise HTTPException(403, 'Chỉ quản trị được làm việc này')
+        return actor
+
+    async def body(request: Request):
+        try:
+            data = await request.json()
+        except ValueError:
+            raise HTTPException(400, 'Cần JSON') from None
+        if not isinstance(data, dict):
+            raise HTTPException(400, 'Cần một object JSON')
+        return data
+
+    @app.exception_handler(AuthError)
+    async def _auth_error(request, exc):
+        return JSONResponse({'detail': str(exc)}, status_code=400)
+
+    # ----- pages -----
+
+    @app.get('/')
+    def index():
+        return FileResponse(os.path.join(static_dir, 'index.html'),
+                            headers={'Cache-Control': 'no-cache'})
+
+    app.mount('/static', StaticFiles(directory=static_dir), name='static')
+
+    # ----- login -----
+
+    @app.post('/api/login')
+    async def login(request: Request, response: Response):
+        if request.headers.get(CSRF_HEADER) != '1':
+            raise HTTPException(403, 'Thiếu header X-TB4')
+        data = await body(request)
+        name = str(data.get('username', '')).strip().lower()
+        wait = limiter.blocked_for(name)
+        if wait:
+            raise HTTPException(429, f'Sai mật khẩu nhiều lần, thử lại sau {wait} s')
+        role = store.check_login(name, str(data.get('password', '')))
+        if role is None:
+            limiter.failed(name)
+            raise HTTPException(401, 'Sai tên đăng nhập hoặc mật khẩu')
+        limiter.ok(name)
+        token = sessions.create(name, role)
+        response.set_cookie(COOKIE, token, httponly=True, samesite='strict',
+                            secure=secure_cookie, max_age=sessions.ttl_s, path='/')
+        return {'username': name, 'role': role, 'role_name': ROLE_NAMES[role]}
+
+    @app.post('/api/logout')
+    def logout(request: Request, response: Response, actor: Actor = Depends(current)):
+        sessions.drop(request.cookies.get(COOKIE))
+        response.delete_cookie(COOKIE, path='/')
+        return {'ok': True}
+
+    @app.get('/api/me')
+    def me(actor: Actor = Depends(current)):
+        return {'username': actor.user, 'role': actor.role, 'role_name': ROLE_NAMES[actor.role]}
+
+    @app.post('/api/me/password')
+    async def my_password(request: Request, actor: Actor = Depends(current)):
+        data = await body(request)
+        if store.check_login(actor.user, str(data.get('old', ''))) is None:
+            raise HTTPException(400, 'Mật khẩu cũ không đúng')
+        store.set_password(actor.user, str(data.get('new', '')))
+        sessions.drop_user(actor.user, keep=request.cookies.get(COOKIE))
+        return {'ok': True}
+
+    # ----- robot -----
+
+    @app.get('/api/state')
+    def state(actor: Actor = Depends(current)):
+        return bridge.snapshot()
+
+    @app.post('/api/request')
+    async def delivery_request(request: Request, actor: Actor = Depends(current)):
+        data = await body(request)
+        req = {k: data[k] for k in REQUEST_FIELDS if data.get(k) not in (None, '')}
+        req['input_channel'] = 'WEB'
+        return bridge.request(req, actor)
+
+    @app.post('/api/voice/{voice_id}/{decision}')
+    async def voice_decision(voice_id: str, decision: str, request: Request,
+                             actor: Actor = Depends(operator)):
+        if decision not in ('approve', 'reject'):
+            raise HTTPException(404, 'approve hoặc reject')
+        data = await body(request)
+        overrides = {k: data.get(k) for k in ('source_station', 'destination_station')}
+        return bridge.decide_voice(voice_id, decision == 'approve', actor, overrides)
+
+    @app.post('/api/parse')
+    async def parse(request: Request, actor: Actor = Depends(current)):
+        """Text heard by the browser (Web Speech API) -> intent, shown before sending."""
+        data = await body(request)
+        result = bridge.parse_text(str(data.get('text', ''))[:300])
+        if result is None:
+            raise HTTPException(503, 'Không có bộ hiểu lệnh (voice_person_perception)')
+        return result
+
+    @app.get('/api/map.png')
+    def map_png(actor: Actor = Depends(current)):
+        png = bridge.map_png()
+        if png is None:
+            raise HTTPException(404, 'Chưa có map')
+        return Response(png, media_type='image/png', headers={'Cache-Control': 'no-cache'})
+
+    @app.get('/api/camera.jpg')
+    def camera(actor: Actor = Depends(current)):
+        jpg = bridge.camera_jpeg()
+        if jpg is None:
+            raise HTTPException(404, 'Chưa có ảnh camera')
+        return Response(jpg, media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
+
+    @app.get('/api/history')
+    def history(limit: int = 50, actor: Actor = Depends(current)):
+        return store.orders(min(max(limit, 1), 500))
+
+    @app.get('/api/audit')
+    def audit(limit: int = 100, actor: Actor = Depends(admin)):
+        return store.audit_log(min(max(limit, 1), 1000))
+
+    # ----- accounts (admin) -----
+
+    @app.get('/api/users')
+    def users(actor: Actor = Depends(admin)):
+        return store.list_users()
+
+    @app.post('/api/users')
+    async def add_user(request: Request, actor: Actor = Depends(admin)):
+        data = await body(request)
+        name = store.add_user(str(data.get('username', '')), str(data.get('password', '')),
+                              str(data.get('role', '')))
+        return store.get_user(name)
+
+    @app.patch('/api/users/{username}')
+    async def edit_user(username: str, request: Request, actor: Actor = Depends(admin)):
+        data = await body(request)
+        if store.get_user(username) is None:
+            raise HTTPException(404, f'Không có tài khoản {username}')
+        if data.get('role'):
+            store.set_role(username, str(data['role']))
+            sessions.drop_user(username)        # log in again with the new role
+        if data.get('password'):
+            store.set_password(username, str(data['password']))
+            sessions.drop_user(username)
+        return store.get_user(username)
+
+    @app.delete('/api/users/{username}')
+    def delete_user(username: str, actor: Actor = Depends(admin)):
+        if username == actor.user:
+            raise HTTPException(400, 'Không tự xóa tài khoản đang dùng')
+        store.delete_user(username)
+        sessions.drop_user(username)
+        return {'ok': True}
+
+    @app.get('/api/roles')
+    def roles(actor: Actor = Depends(current)):
+        return [{'role': r, 'name': ROLE_NAMES[r]} for r in ROLES]
+
+    return app

@@ -1,0 +1,353 @@
+"""Mission Manager node: orders + permissions + web server, on top of ROS 2.
+
+In:  /voice/intent (voice_person_perception), /navigation/status + /navigation/response
+     (navigation_client), /person_detections, /map, TF map->base_link, camera image,
+     /delivery/request (JSON from other ROS nodes, trusted as role `ros_request_role`).
+Out: /navigation/command, /delivery/status (each change + active order every second),
+     /delivery/response (one per request), and the web page on http://<laptop>:8080.
+
+All messages are JSON in std_msgs/String until ARCH-01 fixes the message types.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import socket
+import threading
+
+import numpy as np
+import rclpy
+import yaml
+from nav_msgs.msg import OccupancyGrid
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+from sensor_msgs.msg import Image
+from std_msgs.msg import String
+
+from mission_manager.auth import LoginLimiter, Sessions, Store
+from mission_manager.bridge import Bridge
+from mission_manager.core import ROLES, SYSTEM, VOICE_POLICIES, Actor, MissionCore
+
+VOICE_INTENT_TOPIC = '/voice/intent'
+NAV_COMMAND_TOPIC = '/navigation/command'
+NAV_RESPONSE_TOPIC = '/navigation/response'
+NAV_STATUS_TOPIC = '/navigation/status'
+PERSON_TOPIC = '/person_detections'
+DELIVERY_REQUEST_TOPIC = '/delivery/request'
+DELIVERY_STATUS_TOPIC = '/delivery/status'
+DELIVERY_RESPONSE_TOPIC = '/delivery/response'
+
+
+def dumps(payload):
+    return json.dumps(payload, ensure_ascii=False, separators=(',', ':'))
+
+
+def default_stations_file():
+    try:
+        from ament_index_python.packages import get_package_share_directory
+        path = os.path.join(get_package_share_directory('voice_person_perception'),
+                            'config', 'destinations.yaml')
+        if os.path.isfile(path):
+            return path
+    except Exception:
+        pass
+    return None
+
+
+def static_dir():
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
+    if os.path.isfile(os.path.join(here, 'index.html')):
+        return here
+    from ament_index_python.packages import get_package_share_directory
+    return os.path.join(get_package_share_directory('mission_manager'), 'static')
+
+
+def read_stations(data):
+    """destinations.yaml -> [{'id', 'name', 'aliases', 'pose'}] (pose None if not marked)."""
+    out = []
+    for item in (data or {}).get('destinations', []):
+        pose = item.get('pose')
+        out.append({
+            'id': str(item['id']).upper(),
+            'name': item.get('name', str(item['id'])),
+            'aliases': list(item.get('aliases', [])),
+            'pose': None if not pose else {'x': float(pose['x']), 'y': float(pose['y']),
+                                           'yaw': float(pose.get('yaw', 0.0))},
+        })
+    return out
+
+
+def image_to_rgb(msg):
+    """sensor_msgs/Image (bgr8, rgb8, mono8, bgra8, rgba8) -> HxWx3 uint8, or None."""
+    channels = {'bgr8': 3, 'rgb8': 3, 'mono8': 1, 'bgra8': 4, 'rgba8': 4}.get(msg.encoding)
+    if channels is None:
+        return None
+    arr = np.frombuffer(bytes(msg.data), dtype=np.uint8)
+    arr = arr.reshape(msg.height, msg.step)[:, :msg.width * channels]
+    arr = arr.reshape(msg.height, msg.width, channels)
+    if channels == 1:
+        return np.repeat(arr, 3, axis=2)
+    if msg.encoding.startswith('bgr'):
+        return np.ascontiguousarray(arr[:, :, 2::-1])
+    return np.ascontiguousarray(arr[:, :, :3])
+
+
+def lan_address():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(('10.255.255.255', 1))
+            return s.getsockname()[0]
+    except OSError:
+        return '127.0.0.1'
+
+
+def make_parser(stations_path):
+    """Text -> intent with the voice package's parser, or None if it is not installed."""
+    try:
+        from voice_person_perception.intent import load_destinations, parse_utterance
+    except ImportError:
+        return None
+    state = {'mtime': None, 'dest': None}
+
+    def parse(text):
+        mtime = os.path.getmtime(stations_path)
+        if state['mtime'] != mtime:
+            with open(stations_path, encoding='utf-8') as f:
+                state['dest'] = load_destinations(yaml.safe_load(f))
+            state['mtime'] = mtime
+        r = parse_utterance(text, state['dest'])
+        return {'text': text, 'intent': r.intent, 'source_station': r.source,
+                'destination_station': r.destination, 'confidence': round(r.confidence, 3),
+                'needs_confirm': r.needs_confirm, 'candidates': r.candidates}
+    return parse
+
+
+class MissionManagerNode(Node):
+    def __init__(self):
+        super().__init__('mission_manager')
+        p = self.declare_parameter
+        p('stations_file', 'auto')
+        p('db_path', '~/.tb4_mission/mission.db')
+        p('host', '0.0.0.0')
+        p('port', 8080)
+        p('ssl_certfile', 'none')
+        p('ssl_keyfile', 'none')
+        p('admin_password', 'none')
+        p('voice_policy', 'confirm')
+        p('max_queue', 10)
+        p('loading_timeout_s', 300.0)
+        p('unloading_timeout_s', 300.0)
+        p('nav_ack_timeout_s', 5.0)
+        p('stop_on_person', True)
+        p('stop_distance_m', 0.8)
+        p('stop_bearing_deg', 35.0)
+        p('clear_after_s', 2.0)
+        p('camera_topic', '/person_detections/image')
+        p('camera_rate_hz', 5.0)
+        p('map_topic', '/map')
+        p('map_frame', 'map')
+        p('base_frame', 'base_link')
+        p('ros_request_role', 'operator')
+        get = lambda name: self.get_parameter(name).value  # noqa: E731
+
+        policy = get('voice_policy')
+        if policy not in VOICE_POLICIES:
+            raise ValueError(f'voice_policy phải là {VOICE_POLICIES}, không phải {policy}')
+        path = get('stations_file')
+        if path in ('', 'auto'):
+            path = default_stations_file()
+        if not path or not os.path.isfile(os.path.expanduser(path)):
+            raise FileNotFoundError(f'Không thấy file trạm: {path} (đặt stations_file:=...)')
+        self._stations_path = os.path.abspath(os.path.expanduser(path))
+        self._stations_mtime = None
+
+        self.store = Store(get('db_path'))
+        admin_pw = get('admin_password')
+        password = self.store.ensure_admin(None if admin_pw in ('', 'none') else admin_pw)
+        if password:
+            note = os.path.join(os.path.dirname(os.path.abspath(
+                os.path.expanduser(get('db_path')))), 'admin_password.txt')
+            with open(os.open(note, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f:
+                f.write(password + '\n')
+            self.get_logger().warn(
+                f'Tạo tài khoản đầu tiên: admin / {password} (lưu ở {note}); '
+                'đăng nhập rồi đổi mật khẩu.')
+
+        core = MissionCore(
+            [], voice_policy=policy, max_queue=int(get('max_queue')),
+            loading_timeout_s=float(get('loading_timeout_s')),
+            unloading_timeout_s=float(get('unloading_timeout_s')),
+            nav_ack_timeout_s=float(get('nav_ack_timeout_s')),
+            stop_on_person=bool(get('stop_on_person')),
+            stop_distance_m=float(get('stop_distance_m')),
+            stop_bearing_deg=float(get('stop_bearing_deg')),
+            clear_after_s=float(get('clear_after_s')))
+        self.bridge = Bridge(core, self.store, parser=make_parser(self._stations_path),
+                             publish=self._publish)
+        self._reload_stations()
+
+        self._nav_pub = self.create_publisher(String, NAV_COMMAND_TOPIC, 10)
+        self._status_pub = self.create_publisher(String, DELIVERY_STATUS_TOPIC, 10)
+        self._response_pub = self.create_publisher(String, DELIVERY_RESPONSE_TOPIC, 10)
+
+        role = get('ros_request_role')
+        if role not in ROLES + ('system',):
+            raise ValueError(f'ros_request_role phải là {ROLES} hoặc system')
+        self._ros_actor = Actor('ros', SYSTEM if role == 'system' else role, 'ROS')
+
+        self.create_subscription(String, VOICE_INTENT_TOPIC,
+                                 self._json(self.bridge.feed_voice), 10)
+        self.create_subscription(String, NAV_STATUS_TOPIC,
+                                 self._json(self.bridge.feed_nav_status), 10)
+        self.create_subscription(String, NAV_RESPONSE_TOPIC,
+                                 self._json(self.bridge.feed_nav_response), 10)
+        self.create_subscription(String, PERSON_TOPIC,
+                                 self._json(self.bridge.feed_persons), 10)
+        self.create_subscription(
+            String, DELIVERY_REQUEST_TOPIC,
+            self._json(lambda m: self.bridge.feed_ros_request(m, self._ros_actor)), 10)
+        map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                             reliability=ReliabilityPolicy.RELIABLE)
+        self.create_subscription(OccupancyGrid, get('map_topic'), self._on_map, map_qos)
+        self._camera_period = 1.0 / max(float(get('camera_rate_hz')), 0.1)
+        self._camera_last = 0.0
+        self.create_subscription(Image, get('camera_topic'), self._on_camera,
+                                 qos_profile_sensor_data)
+
+        self._tf = None
+        try:
+            from tf2_ros import Buffer, TransformListener
+            self._tf = Buffer()
+            self._tf_listener = TransformListener(self._tf, self)
+        except ImportError:
+            self.get_logger().warn('Không có tf2_ros: web không hiện vị trí robot')
+
+        self.create_timer(0.5, self.bridge.tick)
+        self.create_timer(0.2, self._update_robot)
+        self.create_timer(1.0, self._publish_active)
+        self.create_timer(2.0, self._reload_stations)
+
+        self._server = None
+        self._start_web(get('host'), int(get('port')), get('ssl_certfile'), get('ssl_keyfile'))
+
+    # ----- web -----
+
+    def _start_web(self, host, port, certfile, keyfile):
+        import uvicorn
+        from mission_manager.web import create_app
+        certfile = '' if certfile in ('', 'none') else certfile
+        keyfile = '' if keyfile in ('', 'none') else keyfile
+        secure = bool(certfile and keyfile)
+        app = create_app(self.bridge, self.store, static_dir(), Sessions(), LoginLimiter(),
+                         secure_cookie=secure)
+        kwargs = {}
+        if secure:
+            kwargs = {'ssl_certfile': os.path.expanduser(certfile),
+                      'ssl_keyfile': os.path.expanduser(keyfile)}
+        config = uvicorn.Config(app, host=host, port=port, log_level='warning', **kwargs)
+        self._server = uvicorn.Server(config)
+        threading.Thread(target=self._server.run, daemon=True, name='web').start()
+        scheme = 'https' if secure else 'http'
+        self.get_logger().info(
+            f'Web: {scheme}://{lan_address()}:{port} (máy này: {scheme}://localhost:{port}); '
+            f'trạm từ {self._stations_path}; lệnh thoại: {self.bridge.core.voice_policy}')
+
+    def stop_web(self):
+        if self._server is not None:
+            self._server.should_exit = True
+
+    # ----- ROS callbacks -----
+
+    def _json(self, handler):
+        def callback(msg):
+            try:
+                payload = json.loads(msg.data)
+            except (TypeError, ValueError):
+                self.get_logger().warn(f'Bỏ tin không phải JSON: {msg.data[:80]!r}')
+                return
+            handler(payload)
+        return callback
+
+    def _on_map(self, msg):
+        info = msg.info
+        self.bridge.set_map(msg.data, info.width, info.height, info.resolution,
+                            info.origin.position.x, info.origin.position.y)
+
+    def _on_camera(self, msg):
+        now = self.get_clock().now().nanoseconds * 1e-9
+        if now - self._camera_last < self._camera_period:
+            return
+        self._camera_last = now
+        rgb = image_to_rgb(msg)
+        if rgb is not None:
+            self.bridge.set_camera(rgb)
+
+    def _update_robot(self):
+        if self._tf is None:
+            return
+        try:
+            from rclpy.time import Time
+            t = self._tf.lookup_transform(self.get_parameter('map_frame').value,
+                                          self.get_parameter('base_frame').value, Time())
+        except Exception:
+            return
+        q = t.transform.rotation
+        yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
+        self.bridge.set_robot(t.transform.translation.x, t.transform.translation.y, yaw)
+
+    def _reload_stations(self):
+        try:
+            mtime = os.path.getmtime(self._stations_path)
+            if mtime == self._stations_mtime:
+                return
+            with open(self._stations_path, encoding='utf-8') as f:
+                items = read_stations(yaml.safe_load(f))
+        except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as exc:
+            self.get_logger().warn(f'Không đọc được {self._stations_path}: {exc}')
+            return
+        first = self._stations_mtime is None
+        self._stations_mtime = mtime
+        self.bridge.set_stations(items)
+        missing = [s['id'] for s in items if s['pose'] is None]
+        self.get_logger().info(
+            f"{'Nạp' if first else 'Nạp lại'} {len(items)} trạm"
+            + (f"; chưa đánh dấu: {', '.join(missing)}" if missing else ''))
+
+    # ----- publishing -----
+
+    def _publish(self, commands, statuses, responses):
+        for cmd in commands:
+            self._nav_pub.publish(String(data=dumps(cmd)))
+            self.get_logger().info(f'→ Navigation Client: {cmd}')
+        for status in statuses:
+            self._status_pub.publish(String(data=dumps(status)))
+        for resp in responses:
+            self._response_pub.publish(String(data=dumps(resp)))
+            self.get_logger().info(f"{resp['request_id']}: {resp['decision']} - {resp['reason']}")
+
+    def _publish_active(self):
+        with self.bridge.lock:
+            core = self.bridge.core
+            status = core.orders[core.active].status() if core.active else None
+        if status:
+            self._status_pub.publish(String(data=dumps(status)))
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = MissionManagerNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.stop_web()
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

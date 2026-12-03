@@ -1,0 +1,177 @@
+import os
+
+import pytest
+
+fastapi = pytest.importorskip('fastapi')
+from fastapi.testclient import TestClient  # noqa: E402
+
+from mission_manager.auth import Store  # noqa: E402
+from mission_manager.bridge import Bridge  # noqa: E402
+from mission_manager.core import MissionCore  # noqa: E402
+from mission_manager.web import create_app  # noqa: E402
+
+STATIC = os.path.join(os.path.dirname(__file__), '..', 'mission_manager', 'static')
+H = {'X-TB4': '1'}
+
+
+@pytest.fixture
+def setup():
+    store = Store(':memory:')
+    store.add_user('admin', 'admin123', 'admin')
+    store.add_user('an', 'matkhau1', 'operator')
+    store.add_user('xem', 'matkhau1', 'viewer')
+    published = []
+    core = MissionCore({'A': True, 'B': True, 'C': True}, session='w')
+    bridge = Bridge(core, store, parser=lambda text: {'text': text, 'intent': 'PAUSE'},
+                    publish=lambda *a: published.append(a))
+    bridge.set_stations([{'id': s, 'name': f'trạm {s}', 'pose': {'x': i, 'y': 0, 'yaw': 0}}
+                         for i, s in enumerate('ABC')])
+    app = create_app(bridge, store, STATIC)
+    return app, bridge, store, published
+
+
+def client(app, user=None, password='matkhau1'):
+    c = TestClient(app)
+    if user:
+        r = c.post('/api/login', json={'username': user, 'password': password}, headers=H)
+        assert r.status_code == 200, r.text
+    return c
+
+
+def test_page_and_static_files_are_served(setup):
+    c = client(setup[0])
+    assert 'TB4 Giao hàng' in c.get('/').text
+    assert c.get('/static/app.js').status_code == 200
+
+
+def test_everything_needs_login(setup):
+    c = client(setup[0])
+    for path in ('/api/state', '/api/me', '/api/history', '/api/map.png'):
+        assert c.get(path).status_code == 401
+    assert c.post('/api/request', json={'intent': 'PAUSE'}, headers=H).status_code == 401
+
+
+def test_wrong_password_and_rate_limit(setup):
+    c = client(setup[0])
+    for _ in range(5):
+        r = c.post('/api/login', json={'username': 'an', 'password': 'sai'}, headers=H)
+        assert r.status_code == 401
+    r = c.post('/api/login', json={'username': 'an', 'password': 'matkhau1'}, headers=H)
+    assert r.status_code == 429
+
+
+def test_login_cookie_is_httponly_and_strict(setup):
+    c = TestClient(setup[0])
+    r = c.post('/api/login', json={'username': 'an', 'password': 'matkhau1'}, headers=H)
+    cookie = r.headers['set-cookie'].lower()
+    assert 'httponly' in cookie and 'samesite=strict' in cookie
+    assert r.json()['role'] == 'operator'
+
+
+def test_post_without_csrf_header_is_refused(setup):
+    c = client(setup[0], 'an')
+    r = c.post('/api/request', json={'intent': 'CREATE_DELIVERY', 'source_station': 'A',
+                                     'destination_station': 'B'})
+    assert r.status_code == 403
+    r = c.post('/api/login', json={'username': 'an', 'password': 'matkhau1'})
+    assert r.status_code == 403
+
+
+def test_operator_creates_order_and_robot_is_commanded(setup):
+    app, bridge, store, published = setup
+    c = client(app, 'an')
+    r = c.post('/api/request', headers=H, json={
+        'intent': 'CREATE_DELIVERY', 'source_station': 'A', 'destination_station': 'B',
+        'role': 'admin', 'user_id': 'admin'})          # ignored: comes from the session
+    body = r.json()
+    assert body['decision'] == 'ACCEPTED'
+    commands = [cmd for p in published for cmd in p[0]]
+    assert commands[-1] == {'request_id': commands[-1]['request_id'],
+                            'action': 'NAVIGATE_TO', 'station_id': 'A'}
+    state = c.get('/api/state').json()
+    assert state['active']['created_by'] == 'an' and state['active']['input_channel'] == 'WEB'
+    assert store.audit_log()[0]['username'] == 'an'
+    assert c.get('/api/history').json()[0]['delivery_id'] == body['delivery_id']
+
+
+def test_viewer_sees_but_cannot_act(setup):
+    c = client(setup[0], 'xem')
+    assert c.get('/api/state').status_code == 200
+    r = c.post('/api/request', headers=H, json={'intent': 'CREATE_DELIVERY',
+                                                'source_station': 'A', 'destination_station': 'B'})
+    assert r.json()['decision'] == 'REJECTED'
+    assert c.post('/api/voice/x/approve', headers=H, json={}).status_code == 403
+    assert c.get('/api/users').status_code == 403
+
+
+def test_voice_request_is_approved_on_the_web(setup):
+    app, bridge, _, _ = setup
+    bridge.feed_voice({'request_id': 'voice-1', 'intent': 'CREATE_DELIVERY',
+                       'source_station': None, 'destination_station': 'B', 'text': 'mang đến B'})
+    c = client(app, 'an')
+    assert c.get('/api/state').json()['voice_requests'][0]['request_id'] == 'voice-1'
+    r = c.post('/api/voice/voice-1/approve', headers=H, json={'source_station': 'C'})
+    assert r.json()['decision'] == 'ACCEPTED'
+    active = c.get('/api/state').json()['active']
+    assert active['source_station'] == 'C' and active['input_channel'] == 'VOICE'
+
+
+def test_parse_endpoint(setup):
+    c = client(setup[0], 'xem')
+    assert c.post('/api/parse', headers=H, json={'text': 'dừng lại'}).json()['intent'] == 'PAUSE'
+
+
+def test_map_and_camera(setup):
+    app, bridge, _, _ = setup
+    c = client(app, 'an')
+    assert c.get('/api/map.png').status_code == 404
+    bridge.set_map([0, 100, -1, 50], 2, 2, 0.05, -1.0, -2.0)
+    r = c.get('/api/map.png')
+    assert r.status_code == 200 and r.content[:4] == b'\x89PNG'
+    assert c.get('/api/state').json()['map']['resolution'] == 0.05
+    import numpy as np
+    bridge.set_camera(np.zeros((4, 6, 3), dtype=np.uint8))
+    r = c.get('/api/camera.jpg')
+    assert r.status_code == 200 and r.content[:2] == b'\xff\xd8'
+
+
+def test_persons_get_map_positions(setup):
+    app, bridge, _, _ = setup
+    bridge.set_robot(1.0, 2.0, 0.0)
+    bridge.feed_persons({'healthy': True, 'persons': [
+        {'distance_m': 2.0, 'bearing_deg': 90.0}, {'distance_m': None, 'bearing_deg': 0.0}]})
+    persons = client(app, 'an').get('/api/state').json()['persons']
+    assert persons[0]['world'] == {'x': 1.0, 'y': 4.0} and persons[1]['world'] is None
+
+
+def test_admin_manages_accounts(setup):
+    app = setup[0]
+    a = client(app, 'admin', 'admin123')
+    new = {'username': 'binh', 'password': 'matkhau1', 'role': 'viewer'}
+    r = a.post('/api/users', headers=H, json=new)
+    assert r.status_code == 200 and r.json()['role'] == 'viewer'
+    b = client(app, 'binh')
+    a.patch('/api/users/binh', headers=H, json={'role': 'operator'})
+    assert b.get('/api/me').status_code == 401          # role changed: log in again
+    assert client(app, 'binh').get('/api/me').json()['role'] == 'operator'
+    r = a.post('/api/users', headers=H, json=dict(new, password='x'))
+    assert r.status_code == 400
+    assert a.delete('/api/users/admin', headers=H).status_code == 400   # self
+    assert a.delete('/api/users/binh', headers=H).status_code == 200
+    assert a.get('/api/audit').status_code == 200
+
+
+def test_change_own_password(setup):
+    c = client(setup[0], 'an')
+    r = c.post('/api/me/password', headers=H, json={'old': 'sai', 'new': 'moimoi12'})
+    assert r.status_code == 400
+    r = c.post('/api/me/password', headers=H, json={'old': 'matkhau1', 'new': 'moimoi12'})
+    assert r.status_code == 200
+    assert c.get('/api/me').status_code == 200            # this session stays
+    client(setup[0], 'an', 'moimoi12')
+
+
+def test_logout(setup):
+    c = client(setup[0], 'an')
+    assert c.post('/api/logout', headers=H).status_code == 200
+    assert c.get('/api/me').status_code == 401

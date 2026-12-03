@@ -1,0 +1,625 @@
+'use strict';
+/* TB4 delivery web: polls /api/state every second and draws it. No build step. */
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+const STATE_CLASS = {
+  PENDING: 's-idle', TO_PICKUP: 's-move', TO_DROPOFF: 's-move', WAIT_LOADING: 's-wait',
+  WAIT_UNLOADING: 's-wait', PAUSED: 's-stop', BLOCKED: 's-stop', FAILED: 's-stop',
+  CANCELLED: 's-idle', COMPLETED: 's-done',
+};
+const STATE_TEXT = {
+  PENDING: 'Chờ tới lượt', TO_PICKUP: 'Đang tới trạm lấy', WAIT_LOADING: 'Chờ bỏ hàng lên',
+  TO_DROPOFF: 'Đang chở hàng', WAIT_UNLOADING: 'Chờ nhận hàng', PAUSED: 'Tạm dừng',
+  BLOCKED: 'Dừng vì có người', COMPLETED: 'Hoàn thành', FAILED: 'Thất bại', CANCELLED: 'Đã hủy',
+};
+const INTENT_TEXT = {
+  CREATE_DELIVERY: 'Tạo đơn', GET_STATUS: 'Hỏi trạng thái', PAUSE: 'Tạm dừng',
+  RESUME: 'Tiếp tục', CHANGE_DESTINATION: 'Đổi đích', CANCEL: 'Hủy đơn', UNKNOWN: 'Không hiểu',
+  CONFIRM_LOADED: 'Xác nhận nạp hàng', CONFIRM_UNLOADED: 'Xác nhận giao hàng',
+};
+const intentText = s => {
+  const [base, ...rest] = String(s || '').split(' ');
+  return [INTENT_TEXT[base] || base, ...rest].join(' ');
+};
+const STEPS = [
+  ['TO_PICKUP', 'Tới trạm lấy'], ['WAIT_LOADING', 'Bỏ hàng lên'],
+  ['TO_DROPOFF', 'Chở tới trạm giao'], ['WAIT_UNLOADING', 'Nhận hàng'],
+];
+
+let me = null;
+let snap = null;
+let pollTimer = null;
+let camTimer = null;
+const keys = {};          // last rendered key per list, to keep user edits in selects
+const mapImg = { version: null, img: null };
+
+/* ---------- helpers ---------- */
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') node.className = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined && v !== false) node.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) {
+    if (c !== null && c !== undefined && c !== false) node.append(c.nodeType ? c : String(c));
+  }
+  return node;
+}
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method, credentials: 'same-origin',
+    headers: { 'X-TB4': '1', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401 && path !== '/api/login') { showLogin(); throw new Error('Chưa đăng nhập'); }
+  const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
+  if (!res.ok) throw new Error(data?.detail || `Lỗi ${res.status}`);
+  return data;
+}
+
+function toast(text, kind = '') {
+  const t = el('div', { class: `toast ${kind}` }, text);
+  $('#toasts').append(t);
+  setTimeout(() => t.remove(), 5000);
+}
+
+function showDecision(r) {
+  const kind = { ACCEPTED: 'ok', REJECTED: 'warn' }[r.decision] || 'err';
+  toast(r.reason || r.decision, kind);
+}
+
+async function send(req) {
+  try {
+    const r = await api('POST', '/api/request', req);
+    showDecision(r);
+    poll();
+    return r;
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+const hhmmss = t => new Date(t * 1000).toLocaleTimeString('vi-VN', { hour12: false });
+const when = t => new Date(t * 1000).toLocaleString('vi-VN', { hour12: false });
+const isOperator = () => me && (me.role === 'admin' || me.role === 'operator');
+
+function stationList() {
+  if (!snap) return [];
+  if (snap.station_info?.length) return snap.station_info;
+  return Object.entries(snap.stations).map(([id, ok]) => ({ id, name: `trạm ${id}`, pose: ok ? {} : null }));
+}
+
+function fillStations(select, { blank = null, except = null, keep = true } = {}) {
+  const old = select.value;
+  select.replaceChildren();
+  if (blank) select.append(el('option', { value: '' }, blank));
+  for (const s of stationList()) {
+    if (s.id === except) continue;
+    const label = s.name && s.name.toLowerCase() !== `trạm ${s.id}`.toLowerCase() ? `${s.id} · ${s.name}` : `Trạm ${s.id}`;
+    select.append(el('option', { value: s.id, disabled: !s.pose }, s.pose ? label : `${label} (chưa đánh dấu)`));
+  }
+  if (keep && [...select.options].some(o => o.value === old && !o.disabled)) select.value = old;
+}
+
+/* ---------- login ---------- */
+
+function showLogin() {
+  clearInterval(pollTimer); pollTimer = null;
+  me = null;
+  $('#app-view').hidden = true;
+  $('#login-view').hidden = false;
+}
+
+async function showApp(user) {
+  me = user;
+  $('#login-view').hidden = true;
+  $('#app-view').hidden = false;
+  $('#me-name').textContent = me.username;
+  $('#me-role').textContent = me.role_name;
+  document.body.classList.toggle('is-viewer', !isOperator());
+  $$('.operator-only').forEach(n => { n.hidden = !isOperator(); });
+  $$('.admin-only').forEach(n => { n.hidden = me.role !== 'admin'; });
+  Object.keys(keys).forEach(k => delete keys[k]);
+  openTab('control');
+  await poll();
+  clearInterval(pollTimer);
+  pollTimer = setInterval(poll, 1000);
+}
+
+$('#login-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const f = new FormData(ev.target);
+  $('#login-error').textContent = '';
+  try {
+    const user = await api('POST', '/api/login', { username: f.get('username'), password: f.get('password') });
+    ev.target.reset();
+    showApp(user);
+  } catch (e) { $('#login-error').textContent = e.message; }
+});
+
+$('#btn-logout').addEventListener('click', async () => {
+  try { await api('POST', '/api/logout'); } catch (e) { /* already out */ }
+  showLogin();
+});
+
+$('#btn-password').addEventListener('click', () => $('#pw-dialog').showModal());
+$('#pw-form').addEventListener('submit', async ev => {
+  if (ev.submitter?.value !== 'ok') return;
+  ev.preventDefault();
+  const f = new FormData(ev.target);
+  try {
+    await api('POST', '/api/me/password', { old: f.get('old'), new: f.get('new') });
+    toast('Đã đổi mật khẩu', 'ok');
+    ev.target.reset();
+    $('#pw-dialog').close();
+  } catch (e) { toast(e.message, 'err'); }
+});
+
+/* ---------- tabs ---------- */
+
+function openTab(name) {
+  $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  $$('.tab-page').forEach(p => { p.hidden = p.id !== `tab-${name}`; });
+  if (name === 'history') loadHistory();
+  if (name === 'users') loadUsers();
+  if (name === 'audit') loadAudit();
+  if (name === 'control') requestAnimationFrame(drawMap);
+}
+$$('.tab').forEach(t => t.addEventListener('click', () => openTab(t.dataset.tab)));
+
+/* ---------- polling & rendering ---------- */
+
+async function poll() {
+  if (!me) return;
+  try {
+    snap = await api('GET', '/api/state');
+  } catch (e) { return; }
+  render();
+}
+
+function render() {
+  renderHealth();
+  renderActive();
+  renderCreate();
+  renderVoice();
+  renderQueue();
+  renderEvents();
+  renderCamera();
+  drawMap();
+}
+
+function renderHealth() {
+  const a = snap.ages || {};
+  const items = [
+    ['nav', 'Navigation Client', a.nav !== undefined && a.nav < 3],
+    ['tf', 'Vị trí robot (TF)', a.tf !== undefined && a.tf < 3],
+    ['person', 'Nhận diện người', a.person !== undefined && a.person < 3],
+    ['map', 'Bản đồ', !!snap.map],
+  ];
+  const h = $('#health');
+  h.replaceChildren(...items.map(([, , ok]) => el('i', { class: ok ? 'ok' : 'bad' })));
+  h.title = items.map(([, name, ok]) => `${ok ? '●' : '○'} ${name}${ok ? '' : ': chưa có'}`).join('\n');
+}
+
+function renderActive() {
+  const o = snap.active;
+  $('#active-empty').hidden = !!o;
+  $('#active-body').hidden = !o;
+  $('#active-id').textContent = o ? o.delivery_id : '';
+  if (!o) return;
+  const st = $('#active-state');
+  st.className = `state ${STATE_CLASS[o.state] || ''}`;
+  st.textContent = STATE_TEXT[o.state] || o.state;
+  $('#active-route').textContent = `${o.source_station} → ${o.destination_station}`;
+
+  const effective = ['PAUSED', 'BLOCKED'].includes(o.state) ? o.resume_state : o.state;
+  const idx = STEPS.findIndex(s => s[0] === effective);
+  $('#active-steps').replaceChildren(...STEPS.map(([, text], i) =>
+    el('li', { class: i < idx ? 'done' : i === idx ? 'now' : '' }, text)));
+
+  const nav = snap.nav || {};
+  let line = '';
+  if (['TO_PICKUP', 'TO_DROPOFF'].includes(o.state)) {
+    line = `Đang đi tới trạm ${nav.station_id || '?'}`;
+    if (nav.distance_remaining_m != null) line += ` · còn ${nav.distance_remaining_m.toFixed(1)} m`;
+    if (nav.eta_s != null) line += ` · khoảng ${Math.round(nav.eta_s)} s`;
+  } else if (o.loaded) line = 'Hàng đang ở trên robot';
+  $('#active-nav').textContent = line;
+
+  const p = snap.person || {};
+  const warn = $('#person-warn');
+  warn.hidden = !p.blocked;
+  if (p.blocked) {
+    warn.textContent = p.nearest
+      ? `Có người cách ${p.nearest.distance_m.toFixed(1)} m phía trước, robot dừng chờ`
+      : 'Có người ở gần, robot dừng chờ';
+  }
+  $('#active-event').textContent = o.last_event;
+
+  if (!isOperator()) return;
+  const main = $('#btn-main');
+  const confirm = { WAIT_LOADING: ['Đã bỏ hàng lên', 'CONFIRM_LOADED'],
+                    WAIT_UNLOADING: ['Đã nhận hàng', 'CONFIRM_UNLOADED'] }[o.state];
+  main.hidden = !confirm;
+  if (confirm) { main.textContent = confirm[0]; main.dataset.intent = confirm[1]; }
+  const pause = $('#btn-pause');
+  pause.textContent = o.state === 'PAUSED' ? 'Tiếp tục' : 'Tạm dừng';
+  pause.dataset.intent = o.state === 'PAUSED' ? 'RESUME' : 'PAUSE';
+  const key = `${stationList().map(s => s.id + !!s.pose).join()}|${o.destination_station}`;
+  if (keys.change !== key) {
+    keys.change = key;
+    fillStations($('#sel-change'), { except: o.destination_station, keep: false });
+  }
+}
+
+$('#btn-main').addEventListener('click', ev => send({ intent: ev.target.dataset.intent, delivery_id: snap.active?.delivery_id }));
+$('#btn-pause').addEventListener('click', ev => send({ intent: ev.target.dataset.intent, delivery_id: snap.active?.delivery_id }));
+$('#btn-change').addEventListener('click', () => send({
+  intent: 'CHANGE_DESTINATION', delivery_id: snap.active?.delivery_id,
+  destination_station: $('#sel-change').value,
+}));
+armButton($('#btn-cancel'), 'Bấm lần nữa để hủy', () => send({ intent: 'CANCEL', delivery_id: snap.active?.delivery_id }));
+
+function armButton(btn, armedText, action) {
+  const label = btn.textContent;
+  let timer = null;
+  btn.addEventListener('click', () => {
+    if (!btn.classList.contains('armed')) {
+      btn.classList.add('armed');
+      btn.textContent = armedText;
+      timer = setTimeout(() => { btn.classList.remove('armed'); btn.textContent = label; }, 3000);
+      return;
+    }
+    clearTimeout(timer);
+    btn.classList.remove('armed');
+    btn.textContent = label;
+    action();
+  });
+}
+
+function renderCreate() {
+  if (!isOperator()) return;
+  const key = stationList().map(s => s.id + !!s.pose).join();
+  if (keys.create === key) return;
+  keys.create = key;
+  fillStations($('#sel-src'), { blank: 'chọn trạm…' });
+  fillStations($('#sel-dst'), { blank: 'chọn trạm…' });
+}
+
+$('#create-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const r = await send({ intent: 'CREATE_DELIVERY', source_station: $('#sel-src').value,
+                         destination_station: $('#sel-dst').value });
+  if (r?.decision === 'ACCEPTED') { $('#sel-src').value = ''; $('#sel-dst').value = ''; }
+});
+
+function renderVoice() {
+  const items = snap.voice_requests || [];
+  $('#card-voice').hidden = !items.length;
+  $('#voice-count').textContent = items.length || '';
+  const key = items.map(v => v.request_id).join() + stationList().length;
+  if (keys.voice === key) return;
+  keys.voice = key;
+  $('#voice-list').replaceChildren(...items.map(v => {
+    const li = el('li', {},
+      el('div', { class: 'grow' },
+        el('div', { class: 'title' }, `“${v.text || INTENT_TEXT[v.intent]}”`),
+        el('div', { class: 'muted small' }, `${INTENT_TEXT[v.intent] || v.intent} · ${hhmmss(v.received_at)}`)));
+    const fields = {};
+    if (v.intent === 'CREATE_DELIVERY') fields.source_station = 'Từ';
+    if (['CREATE_DELIVERY', 'CHANGE_DESTINATION'].includes(v.intent)) fields.destination_station = 'Đến';
+    for (const [field, label] of Object.entries(fields)) {
+      const sel = el('select', { 'aria-label': label, 'data-field': field });
+      fillStations(sel, { blank: `${label}…`, keep: false });
+      sel.value = v[field] || '';
+      li.append(el('label', { class: 'small' }, label, sel));
+    }
+    if (isOperator()) {
+      const pick = () => Object.fromEntries($$('select', li).map(s => [s.dataset.field, s.value]));
+      li.append(
+        el('button', { class: 'btn primary small', onclick: () => decideVoice(v.request_id, 'approve', pick()) }, 'Duyệt'),
+        el('button', { class: 'btn small', onclick: () => decideVoice(v.request_id, 'reject', {}) }, 'Bỏ'));
+    }
+    return li;
+  }));
+}
+
+async function decideVoice(id, decision, overrides) {
+  try {
+    showDecision(await api('POST', `/api/voice/${encodeURIComponent(id)}/${decision}`, overrides));
+    poll();
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+function renderQueue() {
+  const q = snap.queue || [];
+  $('#queue-count').textContent = q.length || '';
+  $('#queue-empty').hidden = q.length > 0;
+  const key = q.map(o => o.delivery_id + o.destination_station).join();
+  if (keys.queue === key) return;
+  keys.queue = key;
+  $('#queue-list').replaceChildren(...q.map((o, i) => el('li', {},
+    el('span', { class: 'badge' }, i + 1),
+    el('div', { class: 'grow' },
+      el('div', { class: 'title' }, `${o.source_station} → ${o.destination_station}`),
+      el('div', { class: 'muted small' }, `${o.delivery_id} · ${o.created_by} · ${hhmmss(o.created_at)}`)),
+    isOperator() ? el('button', { class: 'btn danger small',
+      onclick: () => send({ intent: 'CANCEL', delivery_id: o.delivery_id }) }, 'Hủy') : null)));
+}
+
+function renderEvents() {
+  const ev = (snap.events || []).slice(-25).reverse();
+  const key = ev.length ? ev[0].t + ev.length : '';
+  if (keys.events === key) return;
+  keys.events = key;
+  $('#events').replaceChildren(...ev.map(e => el('li', {}, el('time', {}, hhmmss(e.t)), el('span', {}, e.text))));
+  if (!ev.length) $('#events').append(el('li', { class: 'muted' }, 'Chưa có gì.'));
+}
+
+/* ---------- camera ---------- */
+
+function renderCamera() {
+  $('#card-camera').hidden = !snap.camera;
+  const on = snap.camera && $('#cam-on').checked && !document.hidden;
+  $('#cam').hidden = !on;
+  if (on && !camTimer) {
+    const load = () => { $('#cam').src = `/api/camera.jpg?t=${Date.now()}`; };
+    load();
+    camTimer = setInterval(load, 700);
+  } else if (!on && camTimer) { clearInterval(camTimer); camTimer = null; }
+}
+$('#cam-on').addEventListener('change', () => snap && renderCamera());
+
+/* ---------- map ---------- */
+
+function mapBounds() {
+  const m = snap.map;
+  if (m) {
+    return { x0: m.origin_x, y0: m.origin_y,
+             x1: m.origin_x + m.width * m.resolution, y1: m.origin_y + m.height * m.resolution };
+  }
+  const pts = stationList().filter(s => s.pose && s.pose.x !== undefined).map(s => [s.pose.x, s.pose.y]);
+  if (snap.robot) pts.push([snap.robot.x, snap.robot.y]);
+  if (!pts.length) pts.push([0, 0]);
+  const xs = pts.map(p => p[0]); const ys = pts.map(p => p[1]);
+  let b = { x0: Math.min(...xs) - 1, y0: Math.min(...ys) - 1, x1: Math.max(...xs) + 1, y1: Math.max(...ys) + 1 };
+  const cx = (b.x0 + b.x1) / 2; const cy = (b.y0 + b.y1) / 2;
+  const w = Math.max(b.x1 - b.x0, 4); const h = Math.max(b.y1 - b.y0, 3);
+  return { x0: cx - w / 2, x1: cx + w / 2, y0: cy - h / 2, y1: cy + h / 2 };
+}
+
+function drawMap() {
+  const canvas = $('#map');
+  if (!snap || !canvas.offsetParent) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth; const H = canvas.clientHeight;
+  if (canvas.width !== Math.round(W * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const b = mapBounds();
+  const scale = Math.min(W / (b.x1 - b.x0), H / (b.y1 - b.y0)) * 0.96;
+  const ox = (W - (b.x1 - b.x0) * scale) / 2; const oy = (H - (b.y1 - b.y0) * scale) / 2;
+  const P = (x, y) => [ox + (x - b.x0) * scale, oy + (b.y1 - y) * scale];
+
+  const m = snap.map;
+  $('#map-note').textContent = m ? `${(m.width * m.resolution).toFixed(1)} × ${(m.height * m.resolution).toFixed(1)} m`
+                                 : 'Chưa có /map: lưới 1 m';
+  if (m) {
+    if (mapImg.version !== m.version) {
+      mapImg.version = m.version;
+      const img = new Image();
+      img.onload = () => { mapImg.img = img; drawMap(); };
+      img.src = `/api/map.png?v=${m.version}`;
+    }
+    if (mapImg.img) {
+      ctx.imageSmoothingEnabled = false;
+      const [x, y] = P(b.x0, b.y1);
+      ctx.drawImage(mapImg.img, x, y, (b.x1 - b.x0) * scale, (b.y1 - b.y0) * scale);
+    }
+  } else {
+    ctx.strokeStyle = 'rgba(120,130,150,.25)';
+    ctx.lineWidth = 1;
+    for (let x = Math.ceil(b.x0); x <= b.x1; x++) { const [px] = P(x, 0); ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, H); ctx.stroke(); }
+    for (let y = Math.ceil(b.y0); y <= b.y1; y++) { const [, py] = P(0, y); ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(W, py); ctx.stroke(); }
+  }
+
+  const a = snap.active;
+  const target = a && ['TO_PICKUP', 'WAIT_LOADING'].includes(a.state) ? a.source_station
+    : a ? a.destination_station : null;
+  const stations = stationList().filter(s => s.pose && s.pose.x !== undefined);
+
+  if (snap.robot && a && ['TO_PICKUP', 'TO_DROPOFF', 'PAUSED', 'BLOCKED'].includes(a.state)) {
+    const t = stations.find(s => s.id === target);
+    if (t) {
+      ctx.setLineDash([6, 5]); ctx.strokeStyle = '#18a058'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(...P(snap.robot.x, snap.robot.y)); ctx.lineTo(...P(t.pose.x, t.pose.y)); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  for (const s of stations) {
+    const [x, y] = P(s.pose.x, s.pose.y);
+    const isTarget = s.id === target;
+    ctx.fillStyle = isTarget ? '#18a058' : '#6b7b93';
+    ctx.beginPath(); ctx.arc(x, y, isTarget ? 9 : 7, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.font = '700 14px system-ui, sans-serif';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.9)';
+    ctx.strokeText(s.id, x + 11, y - 8); ctx.fillStyle = '#18202b'; ctx.fillText(s.id, x + 11, y - 8);
+  }
+
+  for (const p of snap.persons || []) {
+    if (!p.world) continue;
+    const [x, y] = P(p.world.x, p.world.y);
+    ctx.fillStyle = '#d92d20';
+    ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.font = '600 12px system-ui, sans-serif'; ctx.fillStyle = '#d92d20';
+    ctx.fillText(`${p.distance_m.toFixed(1)} m`, x + 9, y + 4);
+  }
+
+  if (snap.robot) {
+    const [x, y] = P(snap.robot.x, snap.robot.y);
+    const yaw = snap.robot.yaw;
+    ctx.fillStyle = '#1f5fbf';
+    ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(yaw) * 16, y - Math.sin(yaw) * 16); ctx.stroke();
+  }
+}
+window.addEventListener('resize', drawMap);
+
+/* ---------- speech & typed commands ---------- */
+
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognizer = null;
+(function setupMic() {
+  const btn = $('#btn-mic');
+  if (!Speech || !window.isSecureContext) {
+    btn.disabled = true;
+    btn.title = !Speech ? 'Trình duyệt này không có nhận dạng giọng nói (dùng Chrome hoặc Edge)'
+                        : 'Micro trên trình duyệt cần HTTPS hoặc localhost';
+    return;
+  }
+  btn.addEventListener('click', () => {
+    if (recognizer) { recognizer.stop(); return; }
+    recognizer = new Speech();
+    recognizer.lang = 'vi-VN';
+    recognizer.interimResults = false;
+    recognizer.maxAlternatives = 1;
+    recognizer.onresult = ev => understand(ev.results[0][0].transcript);
+    recognizer.onerror = ev => toast(`Micro: ${ev.error}`, 'err');
+    recognizer.onend = () => { recognizer = null; btn.classList.remove('listening'); $('#mic-label').textContent = 'Nói lệnh'; };
+    btn.classList.add('listening');
+    $('#mic-label').textContent = 'Đang nghe… (bấm để dừng)';
+    recognizer.start();
+  });
+})();
+
+$('#text-form').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const text = $('#text-cmd').value.trim();
+  if (text) understand(text);
+});
+
+async function understand(text) {
+  const box = $('#parsed');
+  try {
+    const r = await api('POST', '/api/parse', { text });
+    showParsed(r);
+  } catch (e) {
+    box.hidden = false;
+    box.replaceChildren(el('span', {}, e.message));
+  }
+}
+
+function showParsed(r) {
+  const box = $('#parsed');
+  box.hidden = false;
+  const heard = el('div', { class: 'heard' }, `Nghe: “${r.text}”`);
+  if (r.intent === 'UNKNOWN') {
+    box.replaceChildren(heard, el('span', {}, 'Không hiểu lệnh. Thử: “mang từ trạm A đến trạm B”.'));
+    return;
+  }
+  let what = INTENT_TEXT[r.intent];
+  if (r.intent === 'CREATE_DELIVERY') what += ` ${r.source_station || '?'} → ${r.destination_station || '?'}`;
+  if (r.intent === 'CHANGE_DESTINATION') what += ` sang ${r.destination_station || '?'}`;
+  const req = { intent: r.intent, delivery_id: snap?.active?.delivery_id };
+  if (r.source_station) req.source_station = r.source_station;
+  if (r.destination_station) req.destination_station = r.destination_station;
+
+  if (r.intent === 'CREATE_DELIVERY') {
+    if (r.source_station) $('#sel-src').value = r.source_station;
+    if (r.destination_station) $('#sel-dst').value = r.destination_station;
+    if (!r.source_station || !r.destination_station) {
+      box.replaceChildren(heard, el('span', {}, `Hiểu là: ${what}. Chọn nốt trạm còn thiếu rồi bấm Tạo đơn.`));
+      return;
+    }
+  }
+  const sendBtn = el('button', { class: 'btn primary small', onclick: async () => {
+    box.hidden = true;
+    $('#text-cmd').value = '';
+    await send(req);
+  } }, 'Gửi lệnh');
+  box.replaceChildren(heard, el('strong', {}, `Hiểu là: ${what}`),
+    r.needs_confirm ? el('span', { class: 'muted small' }, '(chưa chắc, kiểm tra lại)') : null,
+    sendBtn, el('button', { class: 'btn ghost small', onclick: () => { box.hidden = true; } }, 'Bỏ'));
+}
+
+/* ---------- history, users, audit ---------- */
+
+async function loadHistory() {
+  try {
+    const rows = await api('GET', '/api/history?limit=100');
+    $('#history-body').replaceChildren(...rows.map(o => el('tr', {},
+      el('td', { class: 'mono' }, o.delivery_id),
+      el('td', {}, `${o.source_station} → ${o.destination_station}`),
+      el('td', {}, el('span', { class: `state ${STATE_CLASS[o.state] || ''}` }, STATE_TEXT[o.state] || o.state)),
+      el('td', {}, o.created_by || ''), el('td', {}, o.input_channel || ''),
+      el('td', {}, o.last_event || ''), el('td', {}, o.updated_at ? when(o.updated_at) : ''))));
+    if (!rows.length) $('#history-body').append(el('tr', {}, el('td', { colspan: 7, class: 'muted' }, 'Chưa có đơn nào.')));
+  } catch (e) { toast(e.message, 'err'); }
+}
+$('#btn-history').addEventListener('click', loadHistory);
+
+let roles = [];
+async function loadUsers() {
+  try {
+    roles = roles.length ? roles : await api('GET', '/api/roles');
+    const roleSel = $('#user-form select[name=role]');
+    if (!roleSel.options.length) roles.forEach(r => roleSel.append(el('option', { value: r.role }, r.name)));
+    roleSel.value = 'operator';
+    const users = await api('GET', '/api/users');
+    $('#users-body').replaceChildren(...users.map(u => {
+      const sel = el('select', { 'aria-label': `Vai trò của ${u.username}`, onchange: async ev => {
+        try { await api('PATCH', `/api/users/${encodeURIComponent(u.username)}`, { role: ev.target.value }); toast('Đã đổi vai trò', 'ok'); }
+        catch (e) { toast(e.message, 'err'); loadUsers(); }
+      } }, ...roles.map(r => el('option', { value: r.role, selected: r.role === u.role }, r.name)));
+      const pw = el('input', { type: 'password', placeholder: 'mật khẩu mới', size: 12 });
+      const del = el('button', { class: 'btn danger small' }, 'Xóa');
+      armButton(del, 'Chắc chắn?', async () => {
+        try { await api('DELETE', `/api/users/${encodeURIComponent(u.username)}`); toast(`Đã xóa ${u.username}`, 'ok'); loadUsers(); }
+        catch (e) { toast(e.message, 'err'); }
+      });
+      return el('tr', {}, el('td', {}, el('strong', {}, u.username)), el('td', {}, sel),
+        el('td', {}, when(u.created_at)),
+        el('td', {}, el('span', { class: 'inline' }, pw, el('button', { class: 'btn small', onclick: async () => {
+          try { await api('PATCH', `/api/users/${encodeURIComponent(u.username)}`, { password: pw.value }); pw.value = ''; toast('Đã đặt mật khẩu mới', 'ok'); }
+          catch (e) { toast(e.message, 'err'); }
+        } }, 'Đặt')), ' ', u.username === me.username ? null : del));
+    }));
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+$('#user-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const f = new FormData(ev.target);
+  try {
+    await api('POST', '/api/users', Object.fromEntries(f));
+    toast(`Đã thêm ${f.get('username')}`, 'ok');
+    ev.target.reset();
+    loadUsers();
+  } catch (e) { toast(e.message, 'err'); }
+});
+
+async function loadAudit() {
+  try {
+    const rows = await api('GET', '/api/audit?limit=200');
+    $('#audit-body').replaceChildren(...rows.map(a => el('tr', {},
+      el('td', {}, when(a.t)), el('td', {}, a.username || ''), el('td', {}, a.channel || ''),
+      el('td', {}, intentText(a.intent)),
+      el('td', {}, el('span', { class: `state ${{ ACCEPTED: 's-done', REJECTED: 's-wait' }[a.decision] || 's-stop'}` }, a.decision)),
+      el('td', {}, a.reason || ''), el('td', { class: 'mono' }, a.delivery_id || ''))));
+  } catch (e) { toast(e.message, 'err'); }
+}
+$('#btn-audit').addEventListener('click', loadAudit);
+
+document.addEventListener('visibilitychange', () => snap && renderCamera());
+
+/* ---------- start ---------- */
+
+api('GET', '/api/me').then(showApp).catch(() => showLogin());

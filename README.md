@@ -14,6 +14,10 @@ Module HRI của dự án robot giao hàng TurtleBot 4 (`tb4-hri-delivery`, thư
 Repo này còn package **`navigation_client`** (mã trạm → Nav2 `/navigate_to_pose`, kèm Nav2 giả để
 thử không cần robot): xem [navigation_client/README.md](navigation_client/README.md).
 
+và package **`mission_manager`** (điều phối đơn giao, đăng nhập 3 vai trò, trang web điều khiển
+robot từ máy tính/điện thoại; nhận `/voice/intent`, ra lệnh cho `navigation_client`, dừng khi có
+người phía trước): xem [mission_manager/README.md](mission_manager/README.md).
+
 Muốn chạy từ đầu (vẽ map, đánh dấu điểm đến, cho robot đi): xem
 [Từ vẽ map đến lúc robot đi](#từ-vẽ-map-đến-lúc-robot-đi-làm-theo-thứ-tự).
 
