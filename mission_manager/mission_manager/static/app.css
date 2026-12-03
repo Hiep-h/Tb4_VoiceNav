@@ -147,6 +147,9 @@ label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .dot.robot { background: #1f5fbf; } .dot.station { background: #6b7b93; }
 .dot.target { background: #18a058; } .dot.person { background: #d92d20; }
 #cam { width: 100%; border-radius: 10px; display: block; }
+.pose { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; margin-top: 12px;
+  padding-top: 12px; border-top: 1px solid var(--line); }
+.pose select { min-height: 30px; padding: 3px 6px; }
 .switch { display: inline-flex; align-items: center; gap: 6px; flex-direction: row; }
 
 /* tables */

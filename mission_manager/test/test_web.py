@@ -175,3 +175,29 @@ def test_logout(setup):
     c = client(setup[0], 'an')
     assert c.post('/api/logout', headers=H).status_code == 200
     assert c.get('/api/me').status_code == 401
+
+
+def test_initial_pose_from_web(setup):
+    app, bridge, _, _ = setup
+    sent = []
+    bridge.on_initial_pose = lambda x, y, yaw: sent.append((x, y, yaw))
+    viewer = client(app, 'xem')
+    r = viewer.post('/api/robot/initial_pose', headers=H, json={'station': 'B'})
+    assert r.status_code == 403
+    c = client(app, 'an')
+    assert c.post('/api/robot/initial_pose', headers=H, json={'station': 'b'}).status_code == 200
+    assert sent == [(1, 0, 0)]
+    assert c.post('/api/robot/initial_pose', headers=H, json={'station': 'Z'}).status_code == 400
+
+
+def test_voice_order_without_pickup_uses_station_robot_stands_at(setup):
+    app, bridge, _, _ = setup
+    bridge.set_robot(1.2, 0.3, 0.0)                      # next to B (x=1)
+    bridge.feed_voice({'request_id': 'v1', 'intent': 'CREATE_DELIVERY',
+                       'destination_station': 'C', 'text': 'giao tới C'})
+    assert bridge.core.voice_requests['v1']['source_station'] == 'B'
+    bridge.set_robot(9.0, 9.0, 0.0)                      # far from every station
+    bridge.default_source = 'A'
+    bridge.feed_voice({'request_id': 'v2', 'intent': 'CREATE_DELIVERY',
+                       'destination_station': 'C', 'text': 'giao tới C'})
+    assert bridge.core.voice_requests['v2']['source_station'] == 'A'

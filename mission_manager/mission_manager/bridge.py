@@ -42,7 +42,8 @@ def person_world(robot, person):
 
 
 class Bridge:
-    def __init__(self, core, store, parser=None, publish=None, clock=time.time):
+    def __init__(self, core, store, parser=None, publish=None, clock=time.time,
+                 default_source=None, near_station_m=1.5):
         self.core = core
         self.store = store
         self.parser = parser          # text -> dict, or None
@@ -57,6 +58,10 @@ class Bridge:
         self._frame = None            # (rgb numpy array, stamp)
         self._jpeg = (None, None)     # (stamp, bytes)
         self.seen = {}                # topic -> last time a message arrived
+        self.on_initial_pose = None   # callback(x, y, yaw): tell localization where the robot is
+        # "giao tới B" without a pickup station: the station the robot stands at, else this one
+        self.default_source = default_source
+        self.near_station_m = near_station_m
 
     # ----- from the web -----
 
@@ -77,6 +82,38 @@ class Bridge:
             self._flush()
             return out
 
+    def initial_pose(self, station_id, actor):
+        """'The robot is standing at station X' -> /initialpose (instead of RViz)."""
+        from mission_manager.core import ADMIN, OPERATOR, SYSTEM
+        sid = str(station_id or '').strip().upper()
+        with self.lock:
+            station = next((s for s in self.stations if s['id'] == sid), None)
+        if actor.role not in (ADMIN, OPERATOR, SYSTEM):
+            return {'ok': False, 'reason': 'Chỉ nhân viên hoặc quản trị được đặt vị trí robot'}
+        if station is None or station.get('pose') is None:
+            return {'ok': False, 'reason': f'Trạm {sid} chưa có tọa độ'}
+        if self.on_initial_pose is None:
+            return {'ok': False, 'reason': 'Không gửi được /initialpose'}
+        pose = station['pose']
+        self.on_initial_pose(pose['x'], pose['y'], pose['yaw'])
+        with self.lock:
+            self.core._log(f'{actor.label}: robot đang đứng ở trạm {sid} (đặt lại vị trí)')
+        return {'ok': True, 'reason': f'Đã báo robot đang ở trạm {sid}'}
+
+    def robot_station(self):
+        """Id of the marked station the robot is standing at (within near_station_m)."""
+        if self.robot is None:
+            return None
+        best = None
+        for s in self.stations:
+            p = s.get('pose')
+            if p is None:
+                continue
+            d = math.hypot(p['x'] - self.robot['x'], p['y'] - self.robot['y'])
+            if d <= self.near_station_m and (best is None or d < best[0]):
+                best = (d, s['id'])
+        return best[1] if best else None
+
     def parse_text(self, text):
         if self.parser is None:
             return None
@@ -87,6 +124,11 @@ class Bridge:
     def feed_voice(self, msg):
         with self.lock:
             self.seen['voice'] = self.clock()
+            if isinstance(msg, dict) and str(msg.get('intent', '')).upper() == 'CREATE_DELIVERY' \
+                    and not msg.get('source_station'):
+                source = self.robot_station() or self.default_source
+                if source and source != msg.get('destination_station'):
+                    msg = dict(msg, source_station=source)
             out = self.core.handle_voice(msg)
             if not out.get('duplicate'):
                 self.store.audit(Actor('voice', VOICE, 'VOICE'), msg, out)

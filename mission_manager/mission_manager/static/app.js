@@ -226,6 +226,9 @@ function renderActive() {
     line = `Đang đi tới trạm ${nav.station_id || '?'}`;
     if (nav.distance_remaining_m != null) line += ` · còn ${nav.distance_remaining_m.toFixed(1)} m`;
     if (nav.eta_s != null) line += ` · khoảng ${Math.round(nav.eta_s)} s`;
+  } else if (snap.auto_confirm_s > 0 && ['WAIT_LOADING', 'WAIT_UNLOADING'].includes(o.state) && o.wait_since) {
+    const left = Math.max(0, Math.ceil(snap.auto_confirm_s - (snap.time - o.wait_since)));
+    line = `Tự đi tiếp sau ${left} s`;
   } else if (o.loaded) line = 'Hàng đang ở trên robot';
   $('#active-nav').textContent = line;
 
@@ -287,7 +290,17 @@ function renderCreate() {
   keys.create = key;
   fillStations($('#sel-src'), { blank: 'chọn trạm…' });
   fillStations($('#sel-dst'), { blank: 'chọn trạm…' });
+  fillStations($('#sel-pose'), { blank: 'chọn trạm…' });
 }
+
+$('#pose-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  if (!$('#sel-pose').value) return;
+  try {
+    const r = await api('POST', '/api/robot/initial_pose', { station: $('#sel-pose').value });
+    toast(r.reason, 'ok');
+  } catch (e) { toast(e.message, 'err'); }
+});
 
 $('#create-form').addEventListener('submit', async ev => {
   ev.preventDefault();

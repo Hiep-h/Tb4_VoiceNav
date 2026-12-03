@@ -112,6 +112,8 @@ class Actor:
 
     @property
     def label(self):
+        if self.channel == 'AUTO':
+            return 'tự động'
         if self.channel == 'VOICE' and self.role in (VOICE, SYSTEM):
             return ROLE_NAMES[VOICE]
         if self.role in (VOICE, SYSTEM):
@@ -149,6 +151,7 @@ class Order:
             'state_text': STATE_TEXT[self.state],
             'resume_state': self.resume_state,
             'loaded': self.loaded,
+            'wait_since': None if self.wait_since is None else round(self.wait_since, 3),
             'created_by': self.created_by,
             'input_channel': self.channel,
             'created_at': round(self.created_at, 3),
@@ -169,7 +172,7 @@ class MissionCore:
                  max_queue=10, loading_timeout_s=300.0, unloading_timeout_s=300.0,
                  nav_ack_timeout_s=5.0, stop_on_person=True, stop_distance_m=0.8,
                  stop_bearing_deg=35.0, clear_after_s=2.0, person_stale_s=2.0,
-                 voice_ttl_s=120.0, keep_finished=50):
+                 voice_ttl_s=120.0, keep_finished=50, auto_confirm_s=0.0):
         if voice_policy not in VOICE_POLICIES:
             raise ValueError(f'voice_policy phải là {VOICE_POLICIES}')
         self.clock = clock
@@ -185,6 +188,8 @@ class MissionCore:
         self.clear_after_s = clear_after_s
         self.person_stale_s = person_stale_s
         self.voice_ttl_s = voice_ttl_s
+        # > 0: after arriving, wait this long then go on by itself (demo without buttons)
+        self.auto_confirm_s = auto_confirm_s
         self.keep_finished = keep_finished
 
         self.stations = {}          # id -> has a pose
@@ -585,6 +590,14 @@ class MissionCore:
             self.nav['request_id'] = None
             self._finish(order, FAILED, 'Navigation Client không trả lời (chưa chạy?)')
             return
+        if self.auto_confirm_s > 0 and order.state in (WAIT_LOADING, WAIT_UNLOADING) and \
+                order.wait_since is not None and now - order.wait_since >= self.auto_confirm_s:
+            self._nav_seq += 1
+            intent = CONFIRM_LOADED if order.state == WAIT_LOADING else CONFIRM_UNLOADED
+            self.handle({'request_id': f'auto-{self.session}-{self._nav_seq:04d}',
+                         'intent': intent, 'delivery_id': order.delivery_id},
+                        Actor('auto', SYSTEM, 'AUTO'))
+            return
         limit = {WAIT_LOADING: self.loading_timeout_s,
                  WAIT_UNLOADING: self.unloading_timeout_s}.get(order.state)
         if limit and order.wait_since is not None and now - order.wait_since > limit:
@@ -712,6 +725,7 @@ class MissionCore:
             'stations': dict(self.stations),
             'events': [{'t': round(t, 3), 'text': text} for t, text in self.events[-40:]],
             'voice_policy': self.voice_policy,
+            'auto_confirm_s': self.auto_confirm_s,
         }
 
 

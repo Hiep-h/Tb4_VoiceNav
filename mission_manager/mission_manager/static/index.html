@@ -108,6 +108,11 @@
           <span><i class="dot robot"></i>Robot</span><span><i class="dot station"></i>Trạm</span>
           <span><i class="dot target"></i>Đích hiện tại</span><span><i class="dot person"></i>Người</span>
         </div>
+        <form id="pose-form" class="pose operator-only">
+          <label class="small">Robot đang đứng ở<select id="sel-pose" aria-label="Trạm robot đang đứng"></select></label>
+          <button class="btn small" type="submit">Đặt vị trí robot</button>
+          <span class="muted small">thay cho 2D Pose Estimate trên RViz</span>
+        </form>
       </article>
 
       <article class="card" id="card-camera" hidden>

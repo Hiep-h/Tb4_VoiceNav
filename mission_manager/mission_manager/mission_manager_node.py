@@ -23,6 +23,7 @@ import yaml
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+from geometry_msgs.msg import PoseWithCovarianceStamped
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
 
@@ -150,6 +151,9 @@ class MissionManagerNode(Node):
         p('map_frame', 'map')
         p('base_frame', 'base_link')
         p('ros_request_role', 'operator')
+        p('auto_confirm_s', 0.0)
+        p('initial_station', 'none')
+        p('default_source', 'none')
         get = lambda name: self.get_parameter(name).value  # noqa: E731
 
         policy = get('voice_policy')
@@ -183,9 +187,13 @@ class MissionManagerNode(Node):
             stop_on_person=bool(get('stop_on_person')),
             stop_distance_m=float(get('stop_distance_m')),
             stop_bearing_deg=float(get('stop_bearing_deg')),
-            clear_after_s=float(get('clear_after_s')))
+            clear_after_s=float(get('clear_after_s')),
+            auto_confirm_s=float(get('auto_confirm_s')))
+        default_source = str(get('default_source') or '').strip().upper()
         self.bridge = Bridge(core, self.store, parser=make_parser(self._stations_path),
-                             publish=self._publish)
+                             publish=self._publish,
+                             default_source=None if default_source in ('', 'NONE')
+                             else default_source)
         self._reload_stations()
 
         self._nav_pub = self.create_publisher(String, NAV_COMMAND_TOPIC, 10)
@@ -228,6 +236,15 @@ class MissionManagerNode(Node):
         self.create_timer(0.2, self._update_robot)
         self.create_timer(1.0, self._publish_active)
         self.create_timer(2.0, self._reload_stations)
+
+        # where the robot stands at start: /initialpose instead of "2D Pose Estimate" in RViz
+        self._initial_pub = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
+        self.bridge.on_initial_pose = self._send_initial_pose
+        station = str(get('initial_station') or '').strip().upper()
+        self._initial_station = None if station in ('', 'NONE') else station
+        self._initial_tries = 0
+        if self._initial_station:
+            self.create_timer(2.0, self._initial_pose_at_start)
 
         self._server = None
         self._start_web(get('host'), int(get('port')), get('ssl_certfile'), get('ssl_keyfile'))
@@ -314,6 +331,37 @@ class MissionManagerNode(Node):
         self.get_logger().info(
             f"{'Nạp' if first else 'Nạp lại'} {len(items)} trạm"
             + (f"; chưa đánh dấu: {', '.join(missing)}" if missing else ''))
+
+    def _send_initial_pose(self, x, y, yaw):
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = self.get_parameter('map_frame').value
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.pose.pose.position.x = float(x)
+        msg.pose.pose.position.y = float(y)
+        msg.pose.pose.orientation.z = math.sin(yaw / 2.0)
+        msg.pose.pose.orientation.w = math.cos(yaw / 2.0)
+        cov = [0.0] * 36
+        cov[0] = cov[7] = 0.25 ** 2           # x, y: 25 cm
+        cov[35] = math.radians(15) ** 2      # yaw: 15 degrees
+        msg.pose.covariance = cov
+        self._initial_pub.publish(msg)
+        self.get_logger().info(f'/initialpose: x={x:.2f} y={y:.2f} hướng {math.degrees(yaw):.0f}°')
+
+    def _initial_pose_at_start(self):
+        """Until localization answers (TF map->base_link exists), every 2 s for up to 60 s."""
+        if self._initial_station is None:
+            return
+        self._initial_tries += 1
+        if self.bridge.robot is not None and self.bridge.seen.get('tf') is not None or \
+                self._initial_tries > 30:
+            if self.bridge.robot is None:
+                self.get_logger().warn('Localization chưa chạy: đặt vị trí robot trên web')
+            self._initial_station = None
+            return
+        out = self.bridge.initial_pose(self._initial_station, Actor('khởi động', SYSTEM, 'ROS'))
+        if not out['ok']:
+            self.get_logger().warn(f"initial_station: {out['reason']}")
+            self._initial_station = None
 
     # ----- publishing -----
 

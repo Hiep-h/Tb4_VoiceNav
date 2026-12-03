@@ -9,6 +9,29 @@ Code theo `docs/interfaces.md` 0.1 của nhóm. Các message tạm dùng JSON tr
 
 ![web](docs/web.png)
 
+## Chạy chính thức bằng một lệnh
+
+Trước đó chỉ cần làm một lần: vẽ map và đánh dấu trạm bằng `station_marker_gui` (xem README chính).
+
+```bash
+ros2 launch mission_manager demo.launch.py stations_file:=$DEST initial_station:=A auto_confirm_s:=5 \
+    image_topic:=<topic màu> depth_topic:=<topic depth> camera_info_topic:=<topic info>   # theo camera_check
+```
+
+Lệnh này bật luôn: localization trên `~/maps/lab.yaml` (đổi bằng `map:=`), Nav2, micro và hiểu lệnh, nhận diện người, Navigation Client, Mission Manager và web. Sau đó mở `http://<IP laptop>:8080` (IP có trong log).
+
+| Tham số | Tác dụng |
+|---|---|
+| `initial_station:=A` | Robot bắt đầu đứng ở trạm A: tự gửi `/initialpose`, không cần RViz. Đặt lại được trên web bằng ô "Robot đang đứng ở" |
+| `auto_confirm_s:=5` | Tới trạm chờ 5 s rồi tự đi tiếp, không cần bấm "Đã bỏ hàng lên" / "Đã nhận hàng". `0` = phải bấm |
+| `voice_policy` | Mặc định `trust` ở launch này: nói "mang từ A đến B" hoặc "giao tới B" là robot chạy luôn. Câu robot chưa chắc vẫn chờ duyệt. `confirm` = mọi lệnh thoại chờ duyệt |
+| `default_source` | Khi nói "giao tới B" mà robot không đứng gần trạm nào (≤ 1,5 m) thì lấy hàng ở trạm này. Đứng gần trạm nào thì lấy luôn ở trạm đó |
+| `push_to_talk:=true gui:=true` | Chỉ nghe khi bấm nút trên voice_gui, tránh nghe nhầm ở chỗ đông người |
+| `perception:=false`, `person:=false`, `rviz:=true` | Tắt micro và camera / chỉ tắt camera / mở RViz |
+| `sim:=true` | Không có robot: Nav2 giả trên laptop (thêm `person:=false`) |
+
+Lúc chạy chỉ cần nói lệnh (hoặc bấm trên web) rồi xem robot đi trên bản đồ web.
+
 ## Cách các phần nối với nhau
 
 ```

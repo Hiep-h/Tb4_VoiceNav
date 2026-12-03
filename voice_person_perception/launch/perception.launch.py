@@ -46,6 +46,8 @@ def generate_launch_description():
                               description='Ảnh độ sâu (lấy theo camera_check); none = không có'),
         DeclareLaunchArgument('camera_info_topic', default_value='/oakd/rgb/preview/camera_info',
                               description='camera_info của ảnh màu'),
+        DeclareLaunchArgument('debug_image', default_value='false',
+                              description='Phát ảnh có khung người (/person_detections/image)'),
     ]
     return LaunchDescription(args + [
         Node(package='voice_person_perception', executable='asr_node', name='asr_node',
@@ -74,6 +76,7 @@ def generate_launch_description():
                  'image_topic': LaunchConfiguration('image_topic'),
                  'depth_topic': LaunchConfiguration('depth_topic'),
                  'camera_info_topic': LaunchConfiguration('camera_info_topic'),
+                 'debug_image': LaunchConfiguration('debug_image'),
              }]),
         Node(package='voice_person_perception', executable='voice_gui', name='voice_gui',
              output='screen', condition=IfCondition(LaunchConfiguration('gui')),

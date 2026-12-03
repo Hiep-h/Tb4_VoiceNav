@@ -451,3 +451,30 @@ def test_snapshot_lists_everything_for_the_web(mm):
     assert len(snap['queue']) == 1 and len(snap['voice_requests']) == 1
     assert snap['stations'] == {'A': True, 'B': True, 'C': True, 'D': False}
     assert snap['events']
+
+
+def test_auto_confirm_goes_on_without_buttons(clock):
+    mm = MissionCore(['A', 'B'], clock=clock, auto_confirm_s=5)
+    create(mm)
+    nav_done(mm)
+    clock.t += 4
+    mm.tick()
+    assert active(mm).state == c.WAIT_LOADING
+    clock.t += 1
+    mm.tick()
+    assert active(mm).state == c.TO_DROPOFF and 'tự động' in active(mm).last_event
+    nav_done(mm)
+    clock.t += 5
+    mm.tick()
+    order = list(mm.orders.values())[0]
+    assert order.state == c.COMPLETED and mm.active is None
+
+
+def test_auto_confirm_waits_while_paused(clock):
+    mm = MissionCore(['A', 'B'], clock=clock, auto_confirm_s=5)
+    create(mm)
+    nav_done(mm)
+    mm.handle({'intent': 'PAUSE'}, AN)
+    clock.t += 10
+    mm.tick()
+    assert active(mm).state == c.PAUSED

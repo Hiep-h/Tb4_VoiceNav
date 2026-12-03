@@ -1,0 +1,91 @@
+"""Everything for a delivery run in one command (laptop, robot on the same wifi):
+localization on the saved map + Nav2 + voice + person detection + Mission Manager + web.
+
+    ros2 launch mission_manager demo.launch.py stations_file:=$DEST initial_station:=A
+    # fully hands-free demo: robot goes on by itself 5 s after arriving
+    ros2 launch mission_manager demo.launch.py stations_file:=$DEST initial_station:=A \
+        auto_confirm_s:=5
+    # laptop only (fake Nav2, no camera)
+    ros2 launch mission_manager demo.launch.py stations_file:=$HOME/stations_test.yaml \
+        sim:=true person:=false
+
+Then open http://<laptop IP>:8080 (the address is printed in the log).
+"""
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.conditions import IfCondition, UnlessCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution
+from launch_ros.substitutions import FindPackageShare
+
+
+def include(package, launch_file, arguments, condition=None):
+    return IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            PathJoinSubstitution([FindPackageShare(package), 'launch', launch_file])),
+        launch_arguments=list(arguments.items()), condition=condition)
+
+
+def generate_launch_description():
+    arg = LaunchConfiguration
+    args = [
+        DeclareLaunchArgument('map', default_value=PathJoinSubstitution(
+            [EnvironmentVariable('HOME'), 'maps', 'lab.yaml']),
+            description='Map đã lưu (map_saver / nút Lưu map)'),
+        DeclareLaunchArgument('stations_file', default_value='auto',
+                              description='destinations.yaml đã đánh dấu trạm trên map này'),
+        DeclareLaunchArgument('initial_station', default_value='none',
+                              description='Robot bắt đầu đứng ở trạm này: tự đặt vị trí, '
+                                          'không cần RViz'),
+        DeclareLaunchArgument('auto_confirm_s', default_value='0.0',
+                              description='> 0: tới trạm chờ ngần ấy giây rồi tự đi tiếp'),
+        DeclareLaunchArgument('voice_policy', default_value='trust',
+                              description='trust: lệnh thoại chạy luôn (demo); confirm: chờ '
+                                          'duyệt trên web'),
+        DeclareLaunchArgument('default_source', default_value='none',
+                              description='Trạm lấy hàng khi nói "giao tới B" mà robot '
+                                          'không đứng ở trạm nào'),
+        DeclareLaunchArgument('perception', default_value='true',
+                              description='Chạy perception.launch.py (micro + nhận diện người)'),
+        DeclareLaunchArgument('person', default_value='true',
+                              description='Nhận diện người bằng OAK-D'),
+        DeclareLaunchArgument('push_to_talk', default_value='false',
+                              description='true: chỉ nghe khi bấm nút trên voice_gui (gui:=true)'),
+        DeclareLaunchArgument('gui', default_value='false',
+                              description='Mở voice_gui trên laptop (nút nói)'),
+        DeclareLaunchArgument('image_topic', default_value='/oakd/rgb/preview/image_raw',
+                              description='Lấy theo camera_check'),
+        DeclareLaunchArgument('depth_topic', default_value='/oakd/stereo/image_raw'),
+        DeclareLaunchArgument('camera_info_topic',
+                              default_value='/oakd/rgb/preview/camera_info'),
+        DeclareLaunchArgument('port', default_value='8080'),
+        DeclareLaunchArgument('sim', default_value='false',
+                              description='Nav2 giả trên laptop, không cần robot/map'),
+        DeclareLaunchArgument('rviz', default_value='false', description='Mở RViz'),
+    ]
+    real = UnlessCondition(arg('sim'))
+    return LaunchDescription(args + [
+        include('turtlebot4_navigation', 'localization.launch.py', {'map': arg('map')}, real),
+        include('turtlebot4_navigation', 'nav2.launch.py', {}, real),
+        include('turtlebot4_viz', 'view_robot.launch.py', {}, IfCondition(arg('rviz'))),
+        include('voice_person_perception', 'perception.launch.py', {
+            'destinations_file': arg('stations_file'),
+            'push_to_talk': arg('push_to_talk'),
+            'gui': arg('gui'),
+            'person': arg('person'),
+            'image_topic': arg('image_topic'),
+            'depth_topic': arg('depth_topic'),
+            'camera_info_topic': arg('camera_info_topic'),
+            'debug_image': 'true',
+        }, IfCondition(arg('perception'))),
+        include('mission_manager', 'mission.launch.py', {
+            'stations_file': arg('stations_file'),
+            'sim': arg('sim'),
+            'port': arg('port'),
+            'voice_policy': arg('voice_policy'),
+            'auto_confirm_s': arg('auto_confirm_s'),
+            'initial_station': arg('initial_station'),
+            'default_source': arg('default_source'),
+        }),
+    ])

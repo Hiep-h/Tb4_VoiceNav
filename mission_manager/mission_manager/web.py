@@ -2,7 +2,7 @@
 
 `bridge` is the ROS side (mission_manager_node.Bridge) or a fake in tests. It must
 provide: request(req, actor), decide_voice(voice_id, approve, actor, overrides),
-snapshot(), map_png(), camera_jpeg(), parse_text(text).
+snapshot(), map_png(), camera_jpeg(), parse_text(text), initial_pose(station, actor).
 
 Security:
   - the user and role come from the server-side session, never from the request body;
@@ -147,6 +147,14 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
         if result is None:
             raise HTTPException(503, 'Không có bộ hiểu lệnh (voice_person_perception)')
         return result
+
+    @app.post('/api/robot/initial_pose')
+    async def initial_pose(request: Request, actor: Actor = Depends(operator)):
+        data = await body(request)
+        out = bridge.initial_pose(data.get('station'), actor)
+        if not out['ok']:
+            raise HTTPException(400, out['reason'])
+        return out
 
     @app.get('/api/map.png')
     def map_png(actor: Actor = Depends(current)):
