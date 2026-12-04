@@ -30,7 +30,8 @@ tăng:
 Tham số khác: `nav2_params:=` (file nav2.yaml riêng), `localization_params:=` (AMCL riêng),
 `rviz:=true`, `use_sim_time:=true` (mô phỏng).
 
-Sau khi bật, AMCL cần biết robot đang ở đâu một lần: nút **Robot ở trạm** trong cửa sổ trạm,
+Sau khi bật, AMCL cần biết robot đang ở đâu một lần: nút **Ở trạm [I]** hoặc **Đặt robot [R]**
+(bấm chỗ robot trên map, kéo theo hướng) trong cửa sổ trạm, vị trí lần trước (tự gửi),
 `initial_station:=A` của `demo.launch.py`, hoặc 2D Pose Estimate trên RViz. Chuyển từ
 **Vẽ map** sang **Chạy Nav2** trong cửa sổ trạm thì vị trí được chuyển tự động.
 
@@ -44,7 +45,7 @@ Sau khi bật, AMCL cần biết robot đang ở đâu một lần: nút **Robot
 | Chạy | script `humble.sh <lệnh>` | `ros2 launch` / nút trong cửa sổ trạm |
 | Giới hạn tốc độ | 0,15 m/s, 0,5 rad/s | như vậy, đổi được bằng tham số |
 | Đo trạm | `station` → `stations.humble.real.yaml` | Space trong cửa sổ trạm → `destinations.yaml` (dùng thẳng cho giọng nói, Navigation Client, web); file của Đức nạp được bằng `import_stations` |
-| Đặt vị trí ban đầu | RViz | tự động khi chuyển từ SLAM, nút "Robot ở trạm", hoặc RViz |
+| Đặt vị trí ban đầu | RViz | tự động (từ SLAM hoặc vị trí lần trước), nút "Ở trạm" / "Đặt robot" trong cửa sổ trạm |
 | Kiểm tra | `check real base` | `robot_check --stage base/mapping/navigation` |
 | Jazzy, Gazebo | có | chưa (chỉ Humble) |
 

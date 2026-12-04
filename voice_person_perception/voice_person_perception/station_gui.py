@@ -57,8 +57,9 @@ def layout(station_ids):
         x0 = 14 + i * (third + 8)
         rects[name] = Rect(x0, y, x0 + third, y + 40)
     y += 48
-    rects['go'] = Rect(14, y, 14 + half, y + 38)
-    rects['here'] = Rect(PANEL_W - 14 - half, y, PANEL_W - 14, y + 38)
+    for i, name in enumerate(('go', 'here', 'place')):
+        x0 = 14 + i * (third + 8)
+        rects[name] = Rect(x0, y, x0 + third, y + 38)
     return rects
 
 
@@ -186,11 +187,14 @@ def render_left(view):
             else (170, 175, 185), size=15)
     can_go = bool(sel) and view.get('nav_ready')
     _button(d, rects['go'], 'Hủy đi  [G]' if view.get('goal_active')
-            else f'Đi thử tới {sel or "?"}  [G]',
+            else f'Đi tới {sel or "?"}  [G]',
             AMBER if view.get('goal_active') else (GREEN if can_go else (170, 175, 185)),
             size=15)
-    _button(d, rects['here'], f'Robot ở trạm {sel or "?"}  [I]',
+    _button(d, rects['here'], f'Ở trạm {sel or "?"}  [I]',
             BLUE if nav and sel else (170, 175, 185), size=15)
+    placing = view.get('place_mode')
+    _button(d, rects['place'], 'Đang đặt...' if placing else 'Đặt robot  [R]',
+            AMBER if placing else (BLUE if nav else (170, 175, 185)), size=15)
 
     y = rects['go'].y1 + 10
     msg = view.get('message') or ''

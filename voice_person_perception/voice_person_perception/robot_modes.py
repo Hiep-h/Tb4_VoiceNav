@@ -164,10 +164,11 @@ class RobotModes:
                 waited = now - self._started
                 if waited > 90:
                     self.detail = ('Nav2 lâu chưa sẵn sàng: chọn trạm robot đang đứng rồi bấm '
-                                   '"Robot ở trạm", hoặc xem log')
+                                   '"Ở trạm" (I), hoặc bấm "Đặt robot" (R) chỉ trên map, '
+                                   'hoặc xem log')
                 elif not localized and self.initial_pose is None and waited > 8:
                     self.detail = 'AMCL chưa biết robot ở đâu: chọn trạm robot đang đứng, ' \
-                                  'bấm "Robot ở trạm" (I)'
+                                  'bấm "Ở trạm" (I), hoặc "Đặt robot" (R) rồi chỉ trên map'
         elif self.state == NAV_READY:
             if not localized and self.initial_pose is not None and now >= self._next_pose:
                 todo.append('initial_pose')

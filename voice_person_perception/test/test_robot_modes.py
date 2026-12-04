@@ -90,7 +90,7 @@ def test_without_initial_pose_asks_the_user(tmp_path):
     m.start_navigation('/m/lab.yaml')
     clock.t += 10
     m.tick(True, False)
-    assert 'Robot ở trạm' in m.detail
+    assert 'Ở trạm' in m.detail
     m.set_initial_pose((0, 0, 0))
     assert m.tick(True, False) == ['initial_pose']
 

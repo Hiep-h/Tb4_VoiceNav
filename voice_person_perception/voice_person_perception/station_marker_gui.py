@@ -19,11 +19,15 @@ Running the robot from the same window (robot_modes.py, robot_bringup):
 - "Chạy Nav2" / 2: saves the map, stops SLAM, starts AMCL + Nav2 (slowed down) on
   that map and tells AMCL where the robot is (its pose on the map just drawn) - no
   RViz needed. Without SLAM it uses <maps_dir>/<map_name>.yaml.
-- "Robot ở trạm" / I: the robot stands at the selected station (AMCL initial pose).
+- "Ở trạm" / I: the robot stands at the selected station (AMCL initial pose).
+- "Đặt robot" / R: click where the robot is on the map, drag for its heading (like
+  RViz 2D Pose Estimate). Nav2 started again on the same map: the robot's last known
+  pose (~/.ros/robot_bringup/last_pose.json) is sent to AMCL by itself.
 - "Đi thử tới" / G: drive to the selected station with Nav2 (G again cancels).
 - "Dừng" / 0: stops what this window started. Quitting stops it too.
 """
 
+import json
 import math
 import os
 import subprocess
@@ -76,7 +80,8 @@ class StationMarkerGui(Node):
         ids = [d['id'] for d in self.data['destinations']]
         self.selected = next((d['id'] for d in self.data['destinations']
                               if 'pose' not in d), ids[0] if ids else None)
-        self.pick_mode = False
+        self.pick_mode = False   # False | 'station' | 'robot'
+        self._auto_pose = None
         self.drag_start = None   # world point where the mouse went down (pick mode)
         self.drag_now = None
         self.message, self.message_colour = 'Chọn một trạm, lái robot tới đó rồi bấm Lưu.', gr.DARK
@@ -230,8 +235,32 @@ class StationMarkerGui(Node):
         wp.save(self.path, self.data)
         self.say(f'Đã xóa vị trí trạm {self.selected}.', gr.AMBER)
 
+    def nav_running(self):
+        return self.modes.state in (rm.NAV_STARTING, rm.NAV_READY) or self.external() == 'nav'
+
+    def toggle_place(self):
+        """Put the robot on the map by hand (RViz 2D Pose Estimate in this window)."""
+        if self.pick_mode == 'robot':
+            self.pick_mode = False
+            self.drag_start = self.drag_now = None
+            return
+        if not self.nav_running():
+            self.say('Chỉ dùng khi AMCL/Nav2 đang chạy (nút Chạy Nav2).', gr.RED)
+            return
+        self.pick_mode = 'robot'
+        self.drag_start = self.drag_now = None
+        self.say('Bấm vào chỗ robot đang đứng trên map, giữ chuột kéo theo hướng mặt robot.',
+                 gr.AMBER)
+
+    def place_robot(self, pose, how):
+        self.send_initial_pose(pose)
+        if self.modes.state in (rm.NAV_STARTING, rm.NAV_READY):
+            self.modes.set_initial_pose(pose)
+        self._auto_done = True                       # the user said where it is
+        self.say(f'Đã báo AMCL vị trí robot ({how}).', gr.GREEN)
+
     def toggle_pick(self):
-        self.pick_mode = not self.pick_mode
+        self.pick_mode = False if self.pick_mode == 'station' else 'station'
         self.drag_start = self.drag_now = None
         if self.pick_mode:
             self.say(f'Bấm vào map để đặt trạm {self.selected}; giữ chuột và kéo để chọn hướng.',
@@ -349,6 +378,9 @@ class StationMarkerGui(Node):
                 self.say(f'Chưa có map {map_yaml}: bấm Vẽ map trước.', gr.RED)
                 self.modes.state = before
                 return
+            remembered = pose is None and self.load_last_pose(map_yaml) is not None
+            if pose is None:
+                pose = self.load_last_pose(map_yaml)  # where it was when last used
             with self.lock:
                 self.grid = None                     # show the map server's copy next
                 self.grid_version += 1
@@ -358,9 +390,12 @@ class StationMarkerGui(Node):
                 self.modes.state = rm.IDLE
                 self.say(f'Không bật được Nav2: {exc}', gr.RED)
                 return
-            if pose is None:
-                self.say('Đang bật AMCL + Nav2. Chọn trạm robot đang đứng rồi bấm '
-                         '"Robot ở trạm" (I).', gr.BLUE)
+            if remembered:
+                self.say('Đang bật AMCL + Nav2, đặt robot theo vị trí lần trước. Sai thì '
+                         'chọn trạm bấm I, hoặc bấm R rồi chỉ trên map.', gr.BLUE)
+            elif pose is None:
+                self.say('Đang bật AMCL + Nav2. Chọn trạm robot đang đứng bấm I, hoặc '
+                         'bấm R rồi chỉ chỗ robot trên map.', gr.BLUE)
             else:
                 self.say('Đã lưu map, đang bật AMCL + Nav2 trên map này (vị trí robot tự '
                          'chuyển sang).', gr.BLUE)
@@ -375,7 +410,8 @@ class StationMarkerGui(Node):
         threading.Thread(target=lambda: (self.modes.stop(), self.say('Đã tắt SLAM/Nav2.')),
                          daemon=True).start()
 
-    def send_initial_pose(self, pose):
+    def send_initial_pose(self, pose, loose=False):
+        """loose: a remembered pose - wider spread so AMCL can still settle."""
         x, y, yaw = pose
         msg = PoseWithCovarianceStamped()
         msg.header.frame_id = self.map_frame
@@ -384,8 +420,8 @@ class StationMarkerGui(Node):
         _, _, qz, qw = wp.quaternion_from_yaw(yaw)
         msg.pose.pose.orientation.z, msg.pose.pose.orientation.w = qz, qw
         cov = [0.0] * 36
-        cov[0] = cov[7] = 0.25 ** 2
-        cov[35] = math.radians(15) ** 2
+        cov[0] = cov[7] = (0.5 if loose else 0.25) ** 2
+        cov[35] = math.radians(30 if loose else 15) ** 2
         msg.pose.covariance = cov
         self.initial_pub.publish(msg)
 
@@ -400,9 +436,7 @@ class StationMarkerGui(Node):
             return
         p = item['pose']
         pose = (float(p['x']), float(p['y']), float(p.get('yaw', 0.0)))
-        self.send_initial_pose(pose)
-        self.modes.set_initial_pose(pose)
-        self.say(f'Đã báo AMCL: robot đang ở trạm {self.selected}.', gr.GREEN)
+        self.place_robot(pose, f'trạm {self.selected}')
 
     def nav_ready(self):
         return self.nav_client is not None and self.nav_client.server_is_ready()
@@ -460,8 +494,62 @@ class StationMarkerGui(Node):
         if handle is not None:
             handle.cancel_goal_async()
 
+    LAST_POSE = os.path.expanduser('~/.ros/robot_bringup/last_pose.json')
+
+    def save_last_pose(self, robot):
+        """Remember where the robot is on this map (every few seconds while Nav2 runs)."""
+        now = time.monotonic()
+        if now - getattr(self, '_last_pose_saved', 0.0) < 3.0:
+            return
+        self._last_pose_saved = now
+        path = getattr(self.modes, 'map_yaml', None) or self.map_target() + '.yaml'
+        try:
+            os.makedirs(os.path.dirname(self.LAST_POSE), exist_ok=True)
+            with open(self.LAST_POSE, 'w', encoding='utf-8') as f:
+                json.dump({'map': os.path.abspath(path), 'x': robot[0], 'y': robot[1],
+                           'yaw': robot[2], 'time': time.time()}, f)
+        except OSError:
+            pass
+
+    def load_last_pose(self, map_yaml):
+        """(x, y, yaw) saved for this map, or None."""
+        try:
+            with open(self.LAST_POSE, encoding='utf-8') as f:
+                d = json.load(f)
+            if os.path.abspath(map_yaml) != d['map']:
+                return None
+            return float(d['x']), float(d['y']), float(d['yaw'])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def auto_localize(self, robot):
+        """Nav2 from another terminal and AMCL does not know where the robot is: send the
+        last known pose a few times. The user can always correct it with I or R."""
+        if self.modes.state != rm.IDLE or self.external() != 'nav':
+            self._auto_done, self._auto_tries = False, 0     # ready for the next start
+            return
+        if robot is not None:
+            self._auto_done = True           # localized once: never override it later
+        now = time.monotonic()
+        if getattr(self, '_auto_done', False) or getattr(self, '_auto_tries', 0) >= 5 \
+                or now < getattr(self, '_auto_next', 0.0):
+            return
+        if getattr(self, '_auto_tries', 0) == 0:
+            self._auto_pose = self.load_last_pose(self.map_target() + '.yaml')
+        if self._auto_pose is None:
+            self._auto_done = True
+            return
+        self._auto_tries = getattr(self, '_auto_tries', 0) + 1
+        self._auto_next = now + 3.0
+        self.send_initial_pose(self._auto_pose, loose=True)
+        self.say('Đặt robot theo vị trí lần trước. Sai thì chọn trạm bấm I, hoặc bấm R '
+                 'rồi chỉ trên map.', gr.BLUE)
+
     def tick_modes(self):
         robot, _ = self.robot_pose()
+        if robot is not None and self.nav_running():
+            self.save_last_pose(robot)
+        self.auto_localize(robot)
         for action in self.modes.tick(self.nav_ready(), robot is not None):
             if action == 'initial_pose' and self.modes.initial_pose is not None:
                 self.send_initial_pose(self.modes.initial_pose)
@@ -496,7 +584,8 @@ class StationMarkerGui(Node):
             'mode': mode, 'mode_text': mode_text, 'nav_ready': self.nav_ready(),
             'goal_active': self.goal_station is not None,
             'stations': self.data['destinations'], 'selected': self.selected,
-            'pick_mode': self.pick_mode, 'robot_ok': robot is not None,
+            'pick_mode': self.pick_mode == 'station',
+            'place_mode': self.pick_mode == 'robot', 'robot_ok': robot is not None,
             'message': self.message, 'message_colour': self.message_colour,
             'map_target': f"{self._short(self.maps_dir)}/{self.map_name or 'map'}",
             'saving_map': self.saving_map})
@@ -505,7 +594,9 @@ class StationMarkerGui(Node):
         if self.pick_mode and self.drag_start is not None:
             yaw = sg.drag_yaw(self.drag_start, self.drag_now or self.drag_start)
             preview = (*self.drag_start, yaw if yaw is not None else (robot[2] if robot else 0))
-        note = (f'Bấm vào map để đặt trạm {self.selected}, kéo để chọn hướng'
+        note = ('Bấm chỗ robot đang đứng, kéo theo hướng mặt robot'
+                if self.pick_mode == 'robot' else
+                f'Bấm vào map để đặt trạm {self.selected}, kéo để chọn hướng'
                 if self.pick_mode else None)
         right = sg.render_right(self.view, self.data['destinations'], robot, self.selected,
                                 preview, note)
@@ -530,7 +621,12 @@ class StationMarkerGui(Node):
                 if yaw is None:
                     robot, _ = self.robot_pose()
                     yaw = robot[2] if robot else 0.0
-                self.set_pose(self.drag_start[0], self.drag_start[1], yaw, how='chọn trên map')
+                if self.pick_mode == 'robot':
+                    self.place_robot((self.drag_start[0], self.drag_start[1], yaw),
+                                     'chọn trên map')
+                else:
+                    self.set_pose(self.drag_start[0], self.drag_start[1], yaw,
+                                  how='chọn trên map')
                 self.pick_mode = False
                 self.drag_start = self.drag_now = None
             return
@@ -559,6 +655,8 @@ class StationMarkerGui(Node):
             self.go_toggle()
         elif name == 'here':
             self.robot_here()
+        elif name == 'place':
+            self.toggle_place()
 
     def on_key(self, key):
         """key from cv2.waitKeyEx. Returns False to quit."""
@@ -584,6 +682,8 @@ class StationMarkerGui(Node):
             self.go_toggle()
         elif key in (ord('i'), ord('I')):
             self.robot_here()
+        elif key in (ord('r'), ord('R')):
+            self.toggle_place()
         elif 0 < key < 128 and chr(key).upper() in [str(d['id']).upper()
                                                     for d in self.data['destinations']]:
             match = [d['id'] for d in self.data['destinations']

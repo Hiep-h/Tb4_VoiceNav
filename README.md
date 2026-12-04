@@ -292,8 +292,10 @@ Còn dải trắng hình quạt: thêm `--min-width 0.5`; lỡ mất cửa: `--m
 ```bash
 ros2 run voice_person_perception station_marker_gui --ros-args -p file:=$DEST -p map_name:=lab_clean
 ```
-**Chạy Nav2 [2]** → chọn trạm robot đang đứng → **Robot ở trạm [I]** → chờ "Nav2 sẵn sàng" →
-chọn trạm khác → **Đi thử tới [G]** (G lần nữa: hủy). Không bấm **Lưu map [M]** lúc này (ghi đè
+**Chạy Nav2 [2]** → báo AMCL robot ở đâu: chọn trạm robot đang đứng bấm **Ở trạm [I]**, hoặc
+bấm **Đặt robot [R]** rồi bấm vào chỗ robot trên map, kéo theo hướng mặt robot (thay 2D Pose
+Estimate của RViz; lần sau tự dùng vị trí lần trước) → chờ "Nav2 sẵn sàng" → chọn trạm khác →
+**Đi tới [G]** (G lần nữa: hủy). Không bấm **Lưu map [M]** lúc này (ghi đè
 map đã sửa). Chạy bằng lệnh thay vì nút:
 ```bash
 ros2 launch robot_bringup navigation.launch.py map:=$HOME/maps/lab_clean.yaml   # max_speed:=0.2 nếu muốn nhanh hơn
@@ -338,9 +340,11 @@ Trong cửa sổ trạm:
 2. **Chạy Nav2 [2]**: tự lưu map (`~/maps/lab`), tắt SLAM, bật AMCL + Nav2 **giới hạn
    0,15 m/s, 0,5 rad/s** trên chính map đó và tự báo vị trí robot cho AMCL (không cần RViz).
    Chờ nhãn góc trên chuyển "Nav2 sẵn sàng".
-3. **Đi thử tới [G]**: robot tự đi tới trạm đang chọn (bấm G lần nữa để hủy).
+3. **Đi tới [G]**: robot tự đi tới trạm đang chọn (bấm G lần nữa để hủy).
 4. Lần sau chỉ cần bấm **Chạy Nav2**: dùng `~/maps/lab.yaml` đã lưu; robot đứng ở trạm nào thì
-   chọn trạm đó và bấm **Robot ở trạm [I]**.
+   chọn trạm đó và bấm **Ở trạm [I]**; không đứng ở trạm: **Đặt robot [R]** rồi chỉ trên map.
+   Robot không bị dời từ lần trước thì vị trí lần trước được gửi tự động
+   (`~/.ros/robot_bringup/last_pose.json`), cả khi Nav2 chạy ở terminal khác.
 5. **Dừng [0]** hoặc đóng cửa sổ: tắt SLAM/Nav2 do cửa sổ bật. Log ở `~/.ros/robot_bringup/`.
 
 Đổi tốc độ: `-p max_speed:=0.2 -p max_turn:=0.6`. Cách chạy bằng tay từng terminal ở dưới.
