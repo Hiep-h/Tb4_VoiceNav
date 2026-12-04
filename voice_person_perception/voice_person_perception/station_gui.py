@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 from voice_person_perception import gui_render as gr
 
 PANEL_W = gr.PANEL_W
-PANEL_H = gr.PANEL_H
+PANEL_H = 700          # taller than voice_gui: room for the SLAM / Nav2 buttons
 MAP_W = 700
 
 GREEN, BLUE, AMBER, RED, GREY, DARK = gr.GREEN, gr.BLUE, gr.AMBER, gr.RED, gr.GREY, gr.DARK
@@ -50,7 +50,23 @@ def layout(station_ids):
     rects['clear'] = Rect(PANEL_W - 14 - half, y, PANEL_W - 14, y + 42)
     y += 52
     rects['save_map'] = Rect(14, y, PANEL_W - 14, y + 42)
+    # robot: SLAM / Nav2 / stop, then test drive and "robot is here"
+    y += 72
+    third = (PANEL_W - 14 * 2 - 2 * 8) // 3
+    for i, name in enumerate(('mode_map', 'mode_nav', 'mode_stop')):
+        x0 = 14 + i * (third + 8)
+        rects[name] = Rect(x0, y, x0 + third, y + 40)
+    y += 48
+    rects['go'] = Rect(14, y, 14 + half, y + 38)
+    rects['here'] = Rect(PANEL_W - 14 - half, y, PANEL_W - 14, y + 38)
     return rects
+
+
+MODE_PILL = {'IDLE': ((210, 214, 222), DARK), 'MAPPING': (AMBER, (255, 255, 255)),
+             'SWITCHING': (AMBER, (255, 255, 255)), 'NAV_STARTING': (AMBER, (255, 255, 255)),
+             'NAV_READY': (GREEN, (255, 255, 255))}
+MODE_SHORT = {'IDLE': 'chưa chạy', 'MAPPING': 'SLAM', 'SWITCHING': 'đang chuyển',
+              'NAV_STARTING': 'Nav2 khởi động', 'NAV_READY': 'Nav2 sẵn sàng'}
 
 
 def hit(rects, x, y):
@@ -116,11 +132,19 @@ def _fit(d, path, max_w=300):
 
 def render_left(view):
     """view: stations (list of dicts), selected, pick_mode, robot_ok, message,
-    message_colour, map_target (e.g. '~/maps/lab'), saving_map."""
+    message_colour, map_target (e.g. '~/maps/lab'), saving_map, mode (robot_modes state),
+    mode_text, nav_ready, goal_active."""
     img = Image.new('RGB', (PANEL_W, PANEL_H), gr.BG)
     d = ImageDraw.Draw(img)
     d.rectangle([0, 0, PANEL_W, 56], fill=gr.TITLE_BG)
-    d.text((14, 14), 'Đánh dấu trạm trên map', font=gr.font(20, True), fill=(255, 255, 255))
+    d.text((14, 14), 'Map, trạm và Nav2', font=gr.font(20, True), fill=(255, 255, 255))
+    mode = view.get('mode', 'IDLE')
+    bg, fg = MODE_PILL.get(mode, MODE_PILL['IDLE'])
+    label = MODE_SHORT.get(mode, mode)
+    f = gr.font(14, True)
+    w = gr.text_w(d, label, f) + 20
+    d.rounded_rectangle([PANEL_W - 14 - w, 16, PANEL_W - 14, 40], radius=12, fill=bg)
+    d.text((PANEL_W - 14 - w + 10, 19), label, font=f, fill=fg)
     stations = view.get('stations', [])
     rects = layout([s['id'] for s in stations])
     for item in stations:
@@ -150,13 +174,31 @@ def render_left(view):
             else f"Lưu map → {_fit(d, view.get('map_target', '~/maps/lab'))}  [M]",
             (90, 90, 90) if view.get('saving_map') else gr.TITLE_BG, size=15)
 
-    y = rects['save_map'].y1 + 14
+    y0 = rects['mode_map'].y0
+    d.line([14, y0 - 20, PANEL_W - 14, y0 - 20], fill=(215, 218, 225), width=1)
+    d.text((16, y0 - 17), 'Chạy robot: ' + (view.get('mode_text') or ''), font=gr.font(13),
+           fill=GREY)
+    nav = mode in ('NAV_STARTING', 'NAV_READY', 'SWITCHING')
+    busy = mode == 'SWITCHING'
+    _button(d, rects['mode_map'], 'Vẽ map  [1]', AMBER if mode == 'MAPPING' else BLUE, size=15)
+    _button(d, rects['mode_nav'], 'Chạy Nav2  [2]', GREEN if nav else BLUE, size=15)
+    _button(d, rects['mode_stop'], 'Dừng  [0]', (150, 60, 60) if mode != 'IDLE' or busy
+            else (170, 175, 185), size=15)
+    can_go = bool(sel) and view.get('nav_ready')
+    _button(d, rects['go'], 'Hủy đi  [G]' if view.get('goal_active')
+            else f'Đi thử tới {sel or "?"}  [G]',
+            AMBER if view.get('goal_active') else (GREEN if can_go else (170, 175, 185)),
+            size=15)
+    _button(d, rects['here'], f'Robot ở trạm {sel or "?"}  [I]',
+            BLUE if nav and sel else (170, 175, 185), size=15)
+
+    y = rects['go'].y1 + 10
     msg = view.get('message') or ''
-    for line in gr.wrap(d, msg, gr.font(15, True), PANEL_W - 30)[:3]:
+    for line in gr.wrap(d, msg, gr.font(15, True), PANEL_W - 30)[:2]:
         d.text((16, y), line, font=gr.font(15, True), fill=view.get('message_colour', DARK))
-        y += 20
-    d.text((16, PANEL_H - 24), 'Chọn trạm: bấm vào dòng hoặc phím A-D  |  Q: thoát',
-           font=gr.font(13), fill=GREY)
+        y += 19
+    d.text((16, PANEL_H - 20), 'Chọn trạm: bấm dòng hoặc phím A-D  |  Q: thoát (tắt SLAM/Nav2)',
+           font=gr.font(12), fill=GREY)
     return img, rects
 
 
@@ -173,6 +215,10 @@ def render_right(mapview, stations, robot, selected, preview=None, note=None):
     legend = ((BLUE, 'robot'), ((30, 110, 220), 'trạm'), (GREEN, 'trạm đang chọn'),
               (AMBER, 'vị trí đang đặt'))
     img = gr.render_map_panel(mapview, stations, robot, None, selected, legend=legend)
+    if img.size[1] < PANEL_H:      # the left panel is taller than voice_gui's
+        tall = Image.new('RGB', (img.size[0], PANEL_H), gr.BG)
+        tall.paste(img, (0, 0))
+        img = tall
     d = ImageDraw.Draw(img)
     if preview is not None:
         px, py = mapview.to_px(preview[0], preview[1])

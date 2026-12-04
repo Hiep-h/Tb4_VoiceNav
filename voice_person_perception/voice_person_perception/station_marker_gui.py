@@ -13,6 +13,15 @@ it shows the live /map, the robot (TF map -> base_link) and the stations.
 - "Xóa vị trí" / Delete: remove the station's pose (the station stays).
 - "Lưu map" / M: runs map_saver_cli to <maps_dir>/<map_name>(.yaml/.pgm).
 - Q / Esc: quit. destinations.yaml is saved after every change.
+
+Running the robot from the same window (robot_modes.py, robot_bringup):
+- "Vẽ map" / 1: starts SLAM.
+- "Chạy Nav2" / 2: saves the map, stops SLAM, starts AMCL + Nav2 (slowed down) on
+  that map and tells AMCL where the robot is (its pose on the map just drawn) - no
+  RViz needed. Without SLAM it uses <maps_dir>/<map_name>.yaml.
+- "Robot ở trạm" / I: the robot stands at the selected station (AMCL initial pose).
+- "Đi thử tới" / G: drive to the selected station with Nav2 (G again cancels).
+- "Dừng" / 0: stops what this window started. Quitting stops it too.
 """
 
 import math
@@ -23,12 +32,14 @@ import time
 
 import cv2
 import rclpy
+from geometry_msgs.msg import PoseWithCovarianceStamped
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 
 from voice_person_perception import gui_render as gr
+from voice_person_perception import robot_modes as rm
 from voice_person_perception import station_gui as sg
 from voice_person_perception import waypoints as wp
 
@@ -46,6 +57,8 @@ class StationMarkerGui(Node):
         self.declare_parameter('map_frame', 'map')
         self.declare_parameter('base_frame', 'base_link')
         self.declare_parameter('max_tf_age_s', 2.0)
+        self.declare_parameter('max_speed', 0.15)     # Nav2 started from this window
+        self.declare_parameter('max_turn', 0.5)
         get = lambda name: self.get_parameter(name).value  # noqa: E731
         self.path = get('file')
         if not self.path:
@@ -81,6 +94,25 @@ class StationMarkerGui(Node):
                          reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(OccupancyGrid, get('map_topic'), self._on_map, qos)
         self.get_logger().info(f'File trạm: {self.path}')
+
+        # running SLAM / Nav2 from this window
+        self.modes = rm.RobotModes(max_speed=float(get('max_speed')),
+                                   max_turn=float(get('max_turn')))
+        self._shown_state = self.modes.state
+        self._graph = set()
+        self._graph_at = 0.0
+        self.initial_pub = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
+        self.nav_client = None
+        try:
+            from nav2_msgs.action import NavigateToPose
+            from rclpy.action import ActionClient
+            self._NavigateToPose = NavigateToPose
+            self.nav_client = ActionClient(self, NavigateToPose, '/navigate_to_pose')
+        except ImportError:
+            self.get_logger().warn('Không có nav2_msgs: tắt nút "Đi thử tới"')
+        self.goal_handle = None
+        self.goal_station = None
+        self.goal_left = None
 
     # ---- ROS callbacks (executor thread)
 
@@ -170,42 +202,249 @@ class StationMarkerGui(Node):
             self.say(f'Bấm vào map để đặt trạm {self.selected}; giữ chuột và kéo để chọn hướng.',
                      gr.AMBER)
 
-    def save_map(self):
-        if self.saving_map:
-            return
+    def map_target(self):
+        return os.path.join(self.maps_dir, self.map_name or 'map')
+
+    def save_map_blocking(self):
+        """Run map_saver_cli; returns True when <target>.yaml was written."""
         with self.lock:
             have_map = self.grid is not None
         if not have_map:
             self.say('Chưa có map để lưu: không nhận được /map. Lưu map cần SLAM đang chạy '
-                     '(slam.launch.py); robot giả không vẽ map.', gr.RED)
-            return
+                     '(nút Vẽ map); robot giả không vẽ map.', gr.RED)
+            return False
         os.makedirs(self.maps_dir, exist_ok=True)
-        target = os.path.join(self.maps_dir, self.map_name or 'map')
+        target = self.map_target()
         self.saving_map = True
         self.say(f'Đang lưu map vào {target}.yaml ...', gr.BLUE)
+        cmd = ['ros2', 'run', 'nav2_map_server', 'map_saver_cli', '-f', target]
+        try:
+            done = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            ok = done.returncode == 0 and os.path.isfile(target + '.yaml')
+            if ok:
+                self.say(f'Đã lưu map: {target}.yaml và .pgm.', gr.GREEN)
+            else:
+                reason = sg.saver_error(done.stdout + done.stderr, done.returncode)
+                self.say('Lưu map lỗi: ' + reason, gr.RED)
+            return ok
+        except Exception as exc:  # noqa: BLE001
+            self.say(f'Lưu map lỗi: {exc}', gr.RED)
+            return False
+        finally:
+            self.saving_map = False
+
+    def save_map(self):
+        if self.saving_map:
+            return
+        threading.Thread(target=self.save_map_blocking, daemon=True).start()
+
+    # ---- SLAM / Nav2 from this window
+
+    def graph_nodes(self):
+        """Names of running ROS nodes, refreshed once a second."""
+        now = time.time()
+        if now - self._graph_at > 1.0:
+            try:
+                self._graph = {name for name, _ in self.get_node_names_and_namespaces()}
+            except Exception:  # noqa: BLE001
+                self._graph = set()
+            self._graph_at = now
+        return self._graph
+
+    def external(self):
+        """'slam' / 'nav' when SLAM or AMCL runs but was not started by this window."""
+        if self.modes.running:
+            return None
+        nodes = self.graph_nodes()
+        if 'slam_toolbox' in nodes:
+            return 'slam'
+        if 'amcl' in nodes:
+            return 'nav'
+        return None
+
+    def mode_mapping(self):
+        if self.modes.state == rm.SWITCHING:
+            return
+        ext = self.external()
+        if ext:
+            self.say(f"{'SLAM' if ext == 'slam' else 'AMCL/Nav2'} đang chạy ở terminal khác: "
+                     'tắt nó trước (Ctrl+C) rồi bấm lại.', gr.RED)
+            return
+        self.cancel_goal()
+        self.modes.start_mapping()
+        self.say('Đang bật SLAM. Lái robot thật chậm, xoay chậm, đi hết một vòng; tới mỗi '
+                 'trạm bấm Space. Xong bấm "Chạy Nav2".', gr.BLUE)
+
+    def mode_nav(self):
+        if self.modes.state == rm.SWITCHING:
+            return
+        ext = self.external()
+        if ext == 'nav':
+            self.say('AMCL/Nav2 đang chạy ở terminal khác: dùng luôn (I, G), không cần bấm.',
+                     gr.AMBER)
+            return
+        if ext == 'slam':
+            self.say('SLAM đang chạy ở terminal khác: bấm Lưu map (M), tắt terminal SLAM rồi '
+                     'bấm lại.', gr.RED)
+            return
+        was_mapping = self.modes.state == rm.MAPPING
+        before = self.modes.state
+        self.modes.state = rm.SWITCHING
+        self.cancel_goal()
 
         def run():
-            cmd = ['ros2', 'run', 'nav2_map_server', 'map_saver_cli', '-f', target]
-            try:
-                done = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
-                ok = done.returncode == 0 and os.path.isfile(target + '.yaml')
-                if ok:
-                    self.say(f'Đã lưu map: {target}.yaml và .pgm. Lần sau chạy '
-                             f'localization.launch.py map:={target}.yaml', gr.GREEN)
-                else:
-                    reason = sg.saver_error(done.stdout + done.stderr, done.returncode)
-                    self.say('Lưu map lỗi: ' + reason, gr.RED)
-            except Exception as exc:  # noqa: BLE001
-                self.say(f'Lưu map lỗi: {exc}', gr.RED)
-            finally:
-                self.saving_map = False
+            pose = None
+            if was_mapping:
+                pose, _ = self.robot_pose()          # where the robot is on the map just drawn
+                if not self.save_map_blocking():
+                    self.modes.state = before
+                    return
+            map_yaml = self.map_target() + '.yaml'
+            if not os.path.isfile(map_yaml):
+                self.say(f'Chưa có map {map_yaml}: bấm Vẽ map trước.', gr.RED)
+                self.modes.state = before
+                return
+            with self.lock:
+                self.grid = None                     # show the map server's copy next
+                self.grid_version += 1
+            self.modes.start_navigation(map_yaml, pose)
+            if pose is None:
+                self.say('Đang bật AMCL + Nav2. Chọn trạm robot đang đứng rồi bấm '
+                         '"Robot ở trạm" (I).', gr.BLUE)
+            else:
+                self.say('Đã lưu map, đang bật AMCL + Nav2 trên map này (vị trí robot tự '
+                         'chuyển sang).', gr.BLUE)
         threading.Thread(target=run, daemon=True).start()
+
+    def mode_stop(self):
+        self.cancel_goal()
+        if not self.modes.running:
+            self.say('Cửa sổ này chưa bật SLAM/Nav2 nào.', gr.GREY)
+            return
+        self.say('Đang tắt ...', gr.AMBER)
+        threading.Thread(target=lambda: (self.modes.stop(), self.say('Đã tắt SLAM/Nav2.')),
+                         daemon=True).start()
+
+    def send_initial_pose(self, pose):
+        x, y, yaw = pose
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = self.map_frame
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.pose.pose.position.x, msg.pose.pose.position.y = float(x), float(y)
+        _, _, qz, qw = wp.quaternion_from_yaw(yaw)
+        msg.pose.pose.orientation.z, msg.pose.pose.orientation.w = qz, qw
+        cov = [0.0] * 36
+        cov[0] = cov[7] = 0.25 ** 2
+        cov[35] = math.radians(15) ** 2
+        msg.pose.covariance = cov
+        self.initial_pub.publish(msg)
+
+    def robot_here(self):
+        item = wp.find(self.data, self.selected) if self.selected else None
+        if not item or 'pose' not in item:
+            self.say('Trạm đang chọn chưa có vị trí.', gr.RED)
+            return
+        if self.modes.state not in (rm.NAV_STARTING, rm.NAV_READY) and \
+                self.external() != 'nav':
+            self.say('Chỉ dùng khi AMCL/Nav2 đang chạy (nút Chạy Nav2).', gr.RED)
+            return
+        p = item['pose']
+        pose = (float(p['x']), float(p['y']), float(p.get('yaw', 0.0)))
+        self.send_initial_pose(pose)
+        self.modes.set_initial_pose(pose)
+        self.say(f'Đã báo AMCL: robot đang ở trạm {self.selected}.', gr.GREEN)
+
+    def nav_ready(self):
+        return self.nav_client is not None and self.nav_client.server_is_ready()
+
+    def go_toggle(self):
+        if self.goal_handle is not None or self.goal_station is not None:
+            self.cancel_goal()
+            self.say('Đã hủy đường đi.', gr.AMBER)
+            return
+        item = wp.find(self.data, self.selected) if self.selected else None
+        if not item or 'pose' not in item:
+            self.say('Trạm đang chọn chưa có vị trí.', gr.RED)
+            return
+        if not self.nav_ready():
+            self.say('Nav2 chưa sẵn sàng (bấm "Chạy Nav2" và chờ).', gr.RED)
+            return
+        p = item['pose']
+        goal = self._NavigateToPose.Goal()
+        goal.pose.header.frame_id = self.map_frame
+        goal.pose.header.stamp = self.get_clock().now().to_msg()
+        goal.pose.pose.position.x, goal.pose.pose.position.y = float(p['x']), float(p['y'])
+        _, _, qz, qw = wp.quaternion_from_yaw(float(p.get('yaw', 0.0)))
+        goal.pose.pose.orientation.z, goal.pose.pose.orientation.w = qz, qw
+        self.goal_station, self.goal_left = self.selected, None
+        future = self.nav_client.send_goal_async(goal, feedback_callback=self._on_feedback)
+        future.add_done_callback(self._on_goal_response)
+        self.say(f'Đang đi tới trạm {self.selected} ...', gr.BLUE)
+
+    def _on_feedback(self, msg):
+        self.goal_left = getattr(msg.feedback, 'distance_remaining', None)
+
+    def _on_goal_response(self, future):
+        handle = future.result()
+        if handle is None or not handle.accepted:
+            self.say('Nav2 từ chối đích (trạm nằm trong vật cản?).', gr.RED)
+            self.goal_station = None
+            return
+        self.goal_handle = handle
+        handle.get_result_async().add_done_callback(self._on_goal_result)
+
+    def _on_goal_result(self, future):
+        station = self.goal_station
+        self.goal_handle = self.goal_station = None
+        status = future.result().status
+        if status == 4:      # GoalStatus.STATUS_SUCCEEDED
+            self.say(f'Đã tới trạm {station}.', gr.GREEN)
+        elif status == 5:    # CANCELED
+            pass
+        else:
+            self.say(f'Không tới được trạm {station} (Nav2 báo lỗi {status}).', gr.RED)
+
+    def cancel_goal(self):
+        handle = self.goal_handle
+        self.goal_handle = self.goal_station = None
+        if handle is not None:
+            handle.cancel_goal_async()
+
+    def tick_modes(self):
+        robot, _ = self.robot_pose()
+        for action in self.modes.tick(self.nav_ready(), robot is not None):
+            if action == 'initial_pose' and self.modes.initial_pose is not None:
+                self.send_initial_pose(self.modes.initial_pose)
+        state = self.modes.state
+        if state != self._shown_state:
+            if state == rm.NAV_READY:
+                self.say('Nav2 sẵn sàng. Chọn trạm, bấm "Đi thử tới" (G) để thử.', gr.GREEN)
+            elif state == rm.IDLE and self.modes.detail:
+                self.say('SLAM/Nav2 đã tắt: ' + self.modes.detail, gr.RED)
+            self._shown_state = state
+        if self.goal_station is not None and self.goal_left is not None:
+            self.message = f'Đang đi tới trạm {self.goal_station}: còn {self.goal_left:.1f} m'
+            self.message_colour = gr.BLUE
+
+    def display_mode(self):
+        """(state, text) for the panel, also when SLAM/Nav2 runs from another terminal."""
+        ext = self.external() if self.modes.state == rm.IDLE else None
+        if ext == 'slam':
+            return rm.MAPPING, 'SLAM (chạy ở terminal khác)'
+        if ext == 'nav':
+            return (rm.NAV_READY if self.nav_ready() else rm.NAV_STARTING,
+                    'AMCL/Nav2 (chạy ở terminal khác)')
+        return self.modes.state, self.modes.text()
 
     # ---- drawing and input (main thread)
 
     def frame(self):
+        self.tick_modes()
         robot, _ = self.robot_pose()
+        mode, mode_text = self.display_mode()
         left, self.rects = sg.render_left({
+            'mode': mode, 'mode_text': mode_text, 'nav_ready': self.nav_ready(),
+            'goal_active': self.goal_station is not None,
             'stations': self.data['destinations'], 'selected': self.selected,
             'pick_mode': self.pick_mode, 'robot_ok': robot is not None,
             'message': self.message, 'message_colour': self.message_colour,
@@ -260,6 +499,16 @@ class StationMarkerGui(Node):
             self.clear_pose()
         elif name == 'save_map':
             self.save_map()
+        elif name == 'mode_map':
+            self.mode_mapping()
+        elif name == 'mode_nav':
+            self.mode_nav()
+        elif name == 'mode_stop':
+            self.mode_stop()
+        elif name == 'go':
+            self.go_toggle()
+        elif name == 'here':
+            self.robot_here()
 
     def on_key(self, key):
         """key from cv2.waitKeyEx. Returns False to quit."""
@@ -275,6 +524,16 @@ class StationMarkerGui(Node):
             self.toggle_pick()
         elif key in (ord('m'), ord('M')):
             self.save_map()
+        elif key == ord('1'):
+            self.mode_mapping()
+        elif key == ord('2'):
+            self.mode_nav()
+        elif key == ord('0'):
+            self.mode_stop()
+        elif key in (ord('g'), ord('G')):
+            self.go_toggle()
+        elif key in (ord('i'), ord('I')):
+            self.robot_here()
         elif 0 < key < 128 and chr(key).upper() in [str(d['id']).upper()
                                                     for d in self.data['destinations']]:
             match = [d['id'] for d in self.data['destinations']
@@ -301,6 +560,10 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
+        node.cancel_goal()
+        if node.modes.running:
+            print('Đang tắt SLAM/Nav2 do cửa sổ này bật ...')
+            node.modes.stop()
         missing = wp.missing_pose(node.data)
         if missing:
             print(f"Còn trạm chưa có vị trí: {', '.join(missing)}")

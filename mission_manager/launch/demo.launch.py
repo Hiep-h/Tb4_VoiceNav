@@ -33,6 +33,19 @@ def include(package, launch_file, arguments, condition=None):
         launch_arguments=list(arguments.items()), condition=condition)
 
 
+def nav_actions(arg, condition):
+    from ament_index_python.packages import PackageNotFoundError, get_package_share_directory
+    try:
+        get_package_share_directory('robot_bringup')
+    except PackageNotFoundError:
+        return [include('turtlebot4_navigation', 'localization.launch.py', {'map': arg('map')},
+                        condition),
+                include('turtlebot4_navigation', 'nav2.launch.py', {}, condition)]
+    return [include('robot_bringup', 'navigation.launch.py',
+                    {'map': arg('map'), 'max_speed': arg('max_speed'),
+                     'max_turn': arg('max_turn')}, condition)]
+
+
 def generate_launch_description():
     arg = LaunchConfiguration
     args = [
@@ -78,6 +91,10 @@ def generate_launch_description():
                               description='Trạm ngay trước dock sạc, để tự về sạc'),
         DeclareLaunchArgument('dock_when_idle_s', default_value='0.0',
                               description='> 0: rảnh ngần ấy giây thì tự về sạc'),
+        DeclareLaunchArgument('max_speed', default_value='0.15',
+                              description='Tốc độ tối đa Nav2 (m/s), cần robot_bringup'),
+        DeclareLaunchArgument('max_turn', default_value='0.5',
+                              description='Tốc độ quay tối đa (rad/s)'),
         DeclareLaunchArgument('nav', default_value='true',
                               description='true: tự bật localization + Nav2 mặc định của TB4; '
                                           'false: Nav2 đã chạy riêng (vd. script của Đức '
@@ -90,8 +107,8 @@ def generate_launch_description():
     real = IfCondition(PythonExpression(["'", arg('nav'), "'.lower() == 'true' and '",
                                          arg('sim'), "'.lower() != 'true'"]))
     return LaunchDescription(args + [
-        include('turtlebot4_navigation', 'localization.launch.py', {'map': arg('map')}, real),
-        include('turtlebot4_navigation', 'nav2.launch.py', {}, real),
+        # AMCL + Nav2 slowed down for carrying goods (robot_bringup), or TB4's own if missing
+        *nav_actions(arg, real),
         include('turtlebot4_viz', 'view_robot.launch.py', {}, IfCondition(arg('rviz'))),
         include('voice_person_perception', 'perception.launch.py', {
             'destinations_file': arg('stations_file'),

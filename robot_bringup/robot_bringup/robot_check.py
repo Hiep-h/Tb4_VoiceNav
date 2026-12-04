@@ -1,0 +1,197 @@
+"""Check the robot before driving it: network, sensors, map, localization, Nav2.
+
+    ros2 run robot_bringup robot_check                     # base: is the robot reachable?
+    ros2 run robot_bringup robot_check --stage mapping     # + /map and the robot on it
+    ros2 run robot_bringup robot_check --stage navigation  # + AMCL, Nav2 ready
+    ros2 run robot_bringup robot_check --json              # for scripts; exit code 0/1
+
+Each line is ✓ or ✗ with what to do when it fails. It only listens; it never moves the
+robot.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from dataclasses import asdict, dataclass
+
+STAGES = ('base', 'mapping', 'navigation')
+NAV_NODES = ('map_server', 'amcl', 'controller_server', 'planner_server', 'bt_navigator')
+
+
+@dataclass
+class Check:
+    name: str
+    ok: bool
+    detail: str = ''
+    hint: str = ''
+    required: bool = True
+
+
+def env_checks(env=None):
+    env = os.environ if env is None else env
+    out = []
+    distro = env.get('ROS_DISTRO', '')
+    out.append(Check('ROS 2', distro == 'humble', distro or 'chưa source ROS',
+                     'source /opt/ros/humble/setup.bash'))
+    out.append(Check('ROS_DOMAIN_ID', True, env.get('ROS_DOMAIN_ID', '0 (mặc định)'),
+                     'phải giống robot và các máy khác', required=False))
+    out.append(Check('RMW', True, env.get('RMW_IMPLEMENTATION', 'mặc định (Fast DDS)'),
+                     'phải giống robot và các máy khác', required=False))
+    local = env.get('ROS_LOCALHOST_ONLY', '0') == '1'
+    out.append(Check('ROS_LOCALHOST_ONLY', not local, '1: chỉ thấy máy này' if local else 'tắt',
+                     'unset ROS_LOCALHOST_ONLY (đang chặn kết nối tới robot)'))
+    return out
+
+
+HINTS = {
+    '/scan': 'robot chưa bật / khác ROS_DOMAIN_ID hoặc RMW / khác mạng wifi',
+    '/odom': 'robot chưa bật hoặc chưa kết nối',
+    '/tf': 'robot chưa bật hoặc chưa kết nối',
+    '/battery_state': 'Create 3 chưa kết nối với Raspberry Pi',
+    '/map': 'chưa chạy SLAM (slam.launch.py) hoặc map server (navigation.launch.py)',
+    'tf_map': 'SLAM chưa chạy, hoặc AMCL chưa có vị trí ban đầu (Robot ở trạm / '
+              '2D Pose Estimate / initial_station:=)',
+    'nav_action': 'Nav2 chưa chạy xong: ros2 launch robot_bringup navigation.launch.py map:=...',
+}
+
+
+def summarize(checks):
+    """(text, exit code): exit 1 when a required check failed."""
+    lines, failed = [], 0
+    for c in checks:
+        mark = '✓' if c.ok else ('✗' if c.required else '!')
+        line = f'{mark} {c.name:<22} {c.detail}'
+        if not c.ok:
+            failed += c.required
+            if c.hint:
+                line += f'\n    → {c.hint}'
+        lines.append(line)
+    lines.append('ĐẠT' if not failed else f'CHƯA ĐẠT: {failed} mục')
+    return '\n'.join(lines), 1 if failed else 0
+
+
+def ros_checks(stage, timeout):
+    import rclpy
+    from nav_msgs.msg import OccupancyGrid, Odometry
+    from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
+                           qos_profile_sensor_data)
+    from sensor_msgs.msg import BatteryState, LaserScan
+    from tf2_msgs.msg import TFMessage
+
+    rclpy.init()
+    node = rclpy.create_node('robot_check')
+    got = {}
+
+    def keep(topic):
+        return lambda msg: got.setdefault(topic, msg)
+
+    topics = [('/scan', LaserScan, qos_profile_sensor_data),
+              ('/odom', Odometry, qos_profile_sensor_data),
+              ('/tf', TFMessage, 10),
+              ('/battery_state', BatteryState, qos_profile_sensor_data)]
+    if stage != 'base':
+        topics.append(('/map', OccupancyGrid,
+                       QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                                  reliability=ReliabilityPolicy.RELIABLE)))
+    for topic, kind, qos in topics:
+        node.create_subscription(kind, topic, keep(topic), qos)
+    dock = None
+    try:
+        from irobot_create_msgs.msg import DockStatus
+        node.create_subscription(DockStatus, '/dock_status', keep('/dock_status'),
+                                 qos_profile_sensor_data)
+        dock = True
+    except ImportError:
+        pass
+    tf_buffer = None
+    if stage != 'base':
+        from tf2_ros import Buffer, TransformListener
+        tf_buffer = Buffer()
+        TransformListener(tf_buffer, node)
+
+    end = time.time() + timeout
+    while time.time() < end and len(got) < len(topics) + (1 if dock else 0):
+        rclpy.spin_once(node, timeout_sec=0.1)
+
+    checks = []
+    for topic, _, _ in topics:
+        msg = got.get(topic)
+        detail = 'có' if msg is not None else f'không nhận được trong {timeout:.0f} s'
+        if topic == '/battery_state' and msg is not None and msg.percentage == msg.percentage:
+            pct = msg.percentage * 100 if msg.percentage <= 1.0 else msg.percentage
+            detail = f'pin {pct:.0f}%'
+        if topic == '/map' and msg is not None:
+            i = msg.info
+            detail = f'{i.width}x{i.height} ô, {i.width * i.resolution:.1f} x ' \
+                     f'{i.height * i.resolution:.1f} m'
+        checks.append(Check(topic, msg is not None, detail, HINTS.get(topic, '')))
+    if dock:
+        msg = got.get('/dock_status')
+        checks.append(Check('/dock_status', True,
+                            'không có tin' if msg is None else
+                            ('đang trên dock: rời dock trước khi đi' if msg.is_docked
+                             else 'không trên dock'), required=False))
+
+    if tf_buffer is not None:
+        from rclpy.time import Time
+        ok, detail = False, 'không có'
+        end = time.time() + timeout
+        while time.time() < end and not ok:
+            rclpy.spin_once(node, timeout_sec=0.1)
+            try:
+                t = tf_buffer.lookup_transform('map', 'base_link', Time())
+                ok = True
+                detail = f'x={t.transform.translation.x:.2f} y={t.transform.translation.y:.2f}'
+            except Exception:
+                pass
+        checks.append(Check('TF map → base_link', ok, detail, HINTS['tf_map']))
+
+    if stage == 'navigation':
+        from lifecycle_msgs.srv import GetState
+        for name in NAV_NODES:
+            client = node.create_client(GetState, f'/{name}/get_state')
+            label, ok = 'không thấy node', False
+            if client.wait_for_service(timeout_sec=1.0):
+                future = client.call_async(GetState.Request())
+                rclpy.spin_until_future_complete(node, future, timeout_sec=2.0)
+                if future.result() is not None:
+                    label = future.result().current_state.label
+                    ok = label == 'active'
+            checks.append(Check(f'{name}', ok, label,
+                                'Nav2 chưa khởi động xong hoặc lỗi: xem terminal Nav2'))
+        from nav2_msgs.action import NavigateToPose
+        from rclpy.action import ActionClient
+        client = ActionClient(node, NavigateToPose, '/navigate_to_pose')
+        ok = client.wait_for_server(timeout_sec=timeout)
+        checks.append(Check('/navigate_to_pose', ok, 'sẵn sàng' if ok else 'không có',
+                            HINTS['nav_action']))
+    node.destroy_node()
+    rclpy.shutdown()
+    return checks
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='Kiểm tra robot trước khi chạy')
+    ap.add_argument('--stage', choices=STAGES, default='base')
+    ap.add_argument('--timeout', type=float, default=3.0)
+    ap.add_argument('--json', action='store_true')
+    args = ap.parse_args(argv)
+    checks = env_checks()
+    if checks[0].ok:
+        checks += ros_checks(args.stage, args.timeout)
+    text, code = summarize(checks)
+    if args.json:
+        print(json.dumps({'stage': args.stage, 'ok': code == 0,
+                          'checks': [asdict(c) for c in checks]}, ensure_ascii=False, indent=1))
+    else:
+        print(f'Kiểm tra robot ({args.stage}):')
+        print(text)
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main())

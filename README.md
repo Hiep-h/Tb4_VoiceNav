@@ -29,6 +29,11 @@ OAK-D RGB + depth → YOLOv8n (người) + khoảng cách + góc ─────
 ## Cấu trúc
 
 ```
+robot_bringup/                      package: SLAM, AMCL + Nav2 giới hạn tốc độ, robot_check
+├── launch/slam.launch.py, navigation.launch.py
+└── robot_bringup/nav_params.py, robot_check.py
+mission_manager/                    package: điều phối đơn giao, web, demo.launch.py
+navigation_client/                  package: mã trạm → Nav2
 voice_person_perception/            package ROS 2 (ament_python)
 ├── config/destinations.yaml        trạm A-D, cách gọi khác và vị trí trên map (dùng chung)
 ├── config/eval_phrases.yaml        câu thử cho eval_voice
@@ -39,7 +44,9 @@ voice_person_perception/            package ROS 2 (ament_python)
 │   ├── intent.py, vad.py, person_math.py, asr_backends.py   logic thuần, có test
 │   ├── vocab.py, waypoints.py, marker_specs.py              logic thuần, có test
 │   ├── asr_node.py, intent_resolver_node.py, person_detector_node.py
-│   ├── station_marker_gui.py, station_gui.py  cửa sổ đánh dấu trạm trên map, lưu map
+│   ├── station_marker_gui.py, station_gui.py  cửa sổ map + trạm: vẽ map, lưu map, chạy Nav2
+│   ├── robot_modes.py              bật/tắt SLAM, Nav2 cho cửa sổ trạm
+│   ├── map_clean.py, import_stations.py, tts_node.py
 │   ├── waypoint_marker.py          đánh dấu điểm đến bằng gõ lệnh, ghi vào destinations.yaml
 │   ├── destination_markers.py      vẽ các điểm đến lên RViz, tự cập nhật khi file đổi
 │   ├── voice_gui.py, gui_render.py giao diện: nút nói, lệnh đã hiểu, bản đồ/radar người
@@ -247,6 +254,27 @@ thư mục `src`** (công cụ ghi vào đây, không phải `install`):
 export DEST=~/ros2_ws/src/tb4-hri-delivery/src/voice_interaction/voice_person_perception/config/destinations.yaml
 # dùng repo cá nhân Tb4_VoiceNav thì: ~/ros2_ws/src/tb4_voicenav/voice_person_perception/config/destinations.yaml
 ```
+
+### Cách nhanh: mọi bước trong một cửa sổ (`station_marker_gui` + `robot_bringup`)
+
+```bash
+ros2 run robot_bringup robot_check                                   # robot đã kết nối chưa?
+ros2 run teleop_twist_keyboard teleop_twist_keyboard                 # T1: lái robot
+ros2 run voice_person_perception station_marker_gui --ros-args -p file:=$DEST -p map_name:=lab  # T2
+```
+
+Trong cửa sổ trạm:
+1. **Vẽ map [1]**: bật SLAM. Lái chậm, xoay chậm, đi hết một vòng; tới từng trạm bấm A–D rồi
+   **Space**.
+2. **Chạy Nav2 [2]**: tự lưu map (`~/maps/lab`), tắt SLAM, bật AMCL + Nav2 **giới hạn
+   0,15 m/s, 0,5 rad/s** trên chính map đó và tự báo vị trí robot cho AMCL (không cần RViz).
+   Chờ nhãn góc trên chuyển "Nav2 sẵn sàng".
+3. **Đi thử tới [G]**: robot tự đi tới trạm đang chọn (bấm G lần nữa để hủy).
+4. Lần sau chỉ cần bấm **Chạy Nav2**: dùng `~/maps/lab.yaml` đã lưu; robot đứng ở trạm nào thì
+   chọn trạm đó và bấm **Robot ở trạm [I]**.
+5. **Dừng [0]** hoặc đóng cửa sổ: tắt SLAM/Nav2 do cửa sổ bật. Log ở `~/.ros/robot_bringup/`.
+
+Đổi tốc độ: `-p max_speed:=0.2 -p max_turn:=0.6`. Cách chạy bằng tay từng terminal ở dưới.
 
 ### Bước 1. Vẽ map và đánh dấu điểm đến cùng lúc
 

@@ -34,6 +34,7 @@ trang web: "Điện thoại: …"). Không vào được thì mở cổng: `sudo
 
 | Tham số | Tác dụng |
 |---|---|
+| `max_speed:=0.15`, `max_turn:=0.5` | Giới hạn tốc độ Nav2 (robot_bringup; TB4 gốc 0.26 m/s, 1.0 rad/s) |
 | `nav:=false` | Không bật localization + Nav2 (đã chạy riêng, vd. bằng script của Đức) |
 | `dock_station:=S` | Trạm đánh dấu **ngay trước dock sạc**: nút "Về sạc", pin yếu và `dock_when_idle_s` dùng nó |
 | `dock_when_idle_s:=120` | Rảnh 120 s thì tự về sạc |

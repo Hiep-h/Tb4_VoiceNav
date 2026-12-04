@@ -1,0 +1,55 @@
+# robot_bringup — vẽ map, AMCL, Nav2 cho robot giao hàng (TurtleBot 4, Humble)
+
+Làm lại phần triển khai robot theo cách của dự án: dùng launch gốc của
+`turtlebot4_navigation`, chỉ đổi những gì robot giao hàng cần, có test, và điều khiển được từ
+cửa sổ trạm (`station_marker_gui`).
+
+| Lệnh | Làm gì |
+|---|---|
+| `ros2 run robot_bringup robot_check` | Kiểm tra trước khi chạy: ROS, `ROS_DOMAIN_ID`, RMW, `ROS_LOCALHOST_ONLY`, `/scan`, `/odom`, `/tf`, pin, dock. `--stage mapping`: thêm `/map`, vị trí robot trên map. `--stage navigation`: thêm trạng thái map_server, AMCL, Nav2 và `/navigate_to_pose`. `--json` cho script; mã thoát 0/1 |
+| `ros2 launch robot_bringup slam.launch.py` | Vẽ map (SLAM của TurtleBot 4); `rviz:=true` mở RViz |
+| `ros2 launch robot_bringup navigation.launch.py map:=$HOME/maps/lab.yaml` | AMCL trên map đã lưu + Nav2 **giới hạn tốc độ** |
+
+Thường không cần gõ hai lệnh launch: nút **Vẽ map** / **Chạy Nav2** trong `station_marker_gui`
+gọi chúng (xem README chính, "Cách nhanh").
+
+## Nav2 chậm lại cho xe chở hàng
+
+`navigation.launch.py` đọc `nav2.yaml` gốc của TurtleBot 4, hạ các giới hạn rồi ghi ra
+`~/.ros/robot_bringup/nav2_limited.yaml` (dòng đầu file ghi rõ đã đổi gì). Chỉ hạ, không bao giờ
+tăng:
+
+| Tham số | TB4 gốc | Mặc định ở đây | Đổi bằng |
+|---|---|---|---|
+| `FollowPath.max_vel_x`, `max_speed_xy`, `velocity_smoother.max_velocity[x]` | 0.26 m/s | 0.15 | `max_speed:=` |
+| `FollowPath.max_vel_theta`, `behavior_server.max_rotational_vel`, `velocity_smoother.max_velocity[θ]` | 1.0 rad/s | 0.5 | `max_turn:=` |
+| `FollowPath.trans_stopped_velocity` | 0.25 | max_speed / 2 | (theo max_speed) |
+| `robot_radius` (2 costmap) | 0.175 m | giữ | `robot_radius:=` (khay rộng hơn đế) |
+| `inflation_radius` | 0.45 m | giữ | `inflation_radius:=` |
+
+Tham số khác: `nav2_params:=` (file nav2.yaml riêng), `localization_params:=` (AMCL riêng),
+`rviz:=true`, `use_sim_time:=true` (mô phỏng).
+
+Sau khi bật, AMCL cần biết robot đang ở đâu một lần: nút **Robot ở trạm** trong cửa sổ trạm,
+`initial_station:=A` của `demo.launch.py`, hoặc 2D Pose Estimate trên RViz. Chuyển từ
+**Vẽ map** sang **Chạy Nav2** trong cửa sổ trạm thì vị trí được chuyển tự động.
+
+`mission_manager/launch/demo.launch.py` cũng dùng `navigation.launch.py` này (cùng
+`max_speed`, `max_turn`) khi `nav:=true`.
+
+## So với `robot_deployment_duc` (repo nhóm)
+
+| | robot_deployment_duc | robot_bringup |
+|---|---|---|
+| Chạy | script `humble.sh <lệnh>` | `ros2 launch` / nút trong cửa sổ trạm |
+| Giới hạn tốc độ | 0,15 m/s, 0,5 rad/s | như vậy, đổi được bằng tham số |
+| Đo trạm | `station` → `stations.humble.real.yaml` | Space trong cửa sổ trạm → `destinations.yaml` (dùng thẳng cho giọng nói, Navigation Client, web); file của Đức nạp được bằng `import_stations` |
+| Đặt vị trí ban đầu | RViz | tự động khi chuyển từ SLAM, nút "Robot ở trạm", hoặc RViz |
+| Kiểm tra | `check real base` | `robot_check --stage base/mapping/navigation` |
+| Jazzy, Gazebo | có | chưa (chỉ Humble) |
+
+## Test
+
+`cd robot_bringup && python3 -m pytest -q -p no:anyio test` — tham số Nav2 (trên bản sao
+`nav2.yaml` Humble của TurtleBot 4 trong `test/data`, Apache-2.0) và logic `robot_check`.
+Chưa chạy trên robot thật.

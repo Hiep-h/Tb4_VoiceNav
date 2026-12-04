@@ -1,0 +1,83 @@
+"""AMCL on a saved map + Nav2, slowed down for carrying goods (TurtleBot 4, Humble).
+
+    ros2 launch robot_bringup navigation.launch.py map:=$HOME/maps/lab.yaml
+    ros2 launch robot_bringup navigation.launch.py map:=$HOME/maps/lab.yaml \
+        max_speed:=0.2 robot_radius:=0.22 rviz:=true
+
+Uses turtlebot4_navigation's localization.launch.py and nav2.launch.py; the Nav2
+parameters are TurtleBot 4's own nav2.yaml with lower speed limits (robot_bringup/
+nav_params.py), written to ~/.ros/robot_bringup/nav2_limited.yaml. After start, give the
+robot's position once: station_marker_gui ("Robot ở trạm" / I), demo.launch.py
+initial_station:=A, or 2D Pose Estimate in RViz.
+"""
+
+import os
+
+from launch import LaunchDescription
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, LogInfo,
+                            OpaqueFunction, TimerAction)
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution
+
+from robot_bringup import nav_params as nav
+
+
+def include(package, launch_file, arguments):
+    from ament_index_python.packages import get_package_share_directory
+    path = os.path.join(get_package_share_directory(package), 'launch', launch_file)
+    return IncludeLaunchDescription(PythonLaunchDescriptionSource(path),
+                                    launch_arguments=list(arguments.items()))
+
+
+def setup(context):
+    get = lambda name: LaunchConfiguration(name).perform(context)  # noqa: E731
+    map_yaml = os.path.abspath(os.path.expanduser(get('map')))
+    if not os.path.isfile(map_yaml):
+        return [LogInfo(msg=f'[robot_bringup] KHÔNG THẤY MAP {map_yaml}: lưu map trước '
+                            '(station_marker_gui, phím M) hoặc sửa map:=')]
+    source = get('nav2_params')
+    source = nav.tb4_nav2_yaml() if source in ('', 'default') else os.path.expanduser(source)
+    target = os.path.expanduser('~/.ros/robot_bringup/nav2_limited.yaml')
+    changed = nav.write_limited(
+        source, target, max_speed=nav.optional_float(get('max_speed')),
+        max_turn=nav.optional_float(get('max_turn')),
+        robot_radius=nav.optional_float(get('robot_radius')),
+        inflation_radius=nav.optional_float(get('inflation_radius')))
+    sim = get('use_sim_time')
+    loc_args = {'map': map_yaml, 'use_sim_time': sim}
+    if get('localization_params') not in ('', 'default'):
+        loc_args['params'] = os.path.expanduser(get('localization_params'))
+    actions = [
+        LogInfo(msg=f'[robot_bringup] map {map_yaml}; Nav2 {target}: ' + ', '.join(changed)),
+        include('turtlebot4_navigation', 'localization.launch.py', loc_args),
+        # Nav2 a moment later, once the map server and AMCL are up
+        TimerAction(period=3.0, actions=[include('turtlebot4_navigation', 'nav2.launch.py',
+                                                 {'params_file': target,
+                                                  'use_sim_time': sim})]),
+    ]
+    if get('rviz').lower() == 'true':
+        actions.append(include('turtlebot4_viz', 'view_robot.launch.py', {}))
+    return actions
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument('map', default_value=PathJoinSubstitution(
+            [EnvironmentVariable('HOME'), 'maps', 'lab.yaml']),
+            description='Map .yaml đã lưu'),
+        DeclareLaunchArgument('max_speed', default_value=str(nav.DEFAULT_MAX_SPEED),
+                              description='Tốc độ tối đa (m/s); TurtleBot 4 gốc 0.26'),
+        DeclareLaunchArgument('max_turn', default_value=str(nav.DEFAULT_MAX_TURN),
+                              description='Tốc độ quay tối đa (rad/s); gốc 1.0'),
+        DeclareLaunchArgument('robot_radius', default_value='none',
+                              description='Bán kính robot kể cả khay (m); none = 0.175 gốc'),
+        DeclareLaunchArgument('inflation_radius', default_value='none',
+                              description='Vùng đệm quanh vật cản (m); none = 0.45 gốc'),
+        DeclareLaunchArgument('nav2_params', default_value='default',
+                              description='nav2.yaml gốc; default = của turtlebot4_navigation'),
+        DeclareLaunchArgument('localization_params', default_value='default',
+                              description='localization.yaml (AMCL); default = của TB4'),
+        DeclareLaunchArgument('use_sim_time', default_value='false'),
+        DeclareLaunchArgument('rviz', default_value='false', description='Mở RViz'),
+        OpaqueFunction(function=setup),
+    ])

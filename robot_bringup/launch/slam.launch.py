@@ -1,0 +1,46 @@
+"""Draw a map (SLAM) on the TurtleBot 4 (Humble).
+
+    ros2 launch robot_bringup slam.launch.py
+    ros2 run voice_person_perception station_marker_gui --ros-args -p file:=$DEST
+
+Drive slowly and turn slowly; come back to the start so the loop closes. Save the map
+and mark the stations in station_marker_gui, then switch to Nav2 with its
+"Chạy Nav2" button (or navigation.launch.py map:=...).
+"""
+
+import os
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+
+
+def include(package, launch_file, arguments):
+    from ament_index_python.packages import get_package_share_directory
+    path = os.path.join(get_package_share_directory(package), 'launch', launch_file)
+    return IncludeLaunchDescription(PythonLaunchDescriptionSource(path),
+                                    launch_arguments=list(arguments.items()))
+
+
+def setup(context):
+    get = lambda name: LaunchConfiguration(name).perform(context)  # noqa: E731
+    args = {'sync': get('sync'), 'use_sim_time': get('use_sim_time')}
+    if get('slam_params') not in ('', 'default'):
+        args['params'] = os.path.expanduser(get('slam_params'))
+    actions = [include('turtlebot4_navigation', 'slam.launch.py', args)]
+    if get('rviz').lower() == 'true':
+        actions.append(include('turtlebot4_viz', 'view_robot.launch.py', {}))
+    return actions
+
+
+def generate_launch_description():
+    return LaunchDescription([
+        DeclareLaunchArgument('sync', default_value='true',
+                              description='true: chính xác hơn; false: nhẹ máy hơn'),
+        DeclareLaunchArgument('slam_params', default_value='default',
+                              description='slam.yaml; default = của turtlebot4_navigation'),
+        DeclareLaunchArgument('use_sim_time', default_value='false'),
+        DeclareLaunchArgument('rviz', default_value='false', description='Mở RViz'),
+        OpaqueFunction(function=setup),
+    ])
