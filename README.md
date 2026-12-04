@@ -171,7 +171,13 @@ Tham số hay chỉnh (`--ros-args -p tên:=giá trị`):
 | | `accept` | `0.75` | Dưới mức này coi là `UNKNOWN` |
 | `person_detector_node` | `image_topic`, `depth_topic`, `camera_info_topic` | `/oakd/rgb/preview/image_raw`, `/oakd/stereo/image_raw`, `/oakd/rgb/preview/camera_info` | Topic camera; **lấy theo `camera_check` trên robot** |
 | | `hfov_deg` | `69` | Góc nhìn ngang dùng khi không có `camera_info` |
-| | `infer_rate_hz`, `imgsz` | `5`, `320` | Giảm nếu CPU yếu |
+| | `infer_rate_hz`, `imgsz` | `5`, `640` | Giảm (`imgsz` 320) nếu CPU yếu; ảnh nhỏ dễ gộp 2 người thành 1 |
+| | `conf`, `iou` | `0.4`, `0.8` | `iou` cao: 2 người đứng sát vẫn là 2 khung; `conf` thấp: bắt người xa/khuất |
+| | `camera_height_m` | `0.24` | Độ cao ống kính so với sàn (**đo lại trên robot**). Không có depth và người đứng gần (mất đầu): khoảng cách tính từ chỗ chân chạm sàn, nhãn `~` |
+
+Đổi lúc đang chạy, không cần khởi động lại: `ros2 param set /person_detector_node iou 0.85`.
+Khung hiện `?m`: depth không có giá trị ở người đó (depth không tới laptop, người quá gần, chỉ
+thấy một phần người); kiểm tra bằng `camera_check` và `ros2 topic hz <depth_topic>`.
 
 ### Thiên vị nhận dạng về danh sách lệnh
 

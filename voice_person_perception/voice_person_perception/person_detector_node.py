@@ -35,8 +35,10 @@ class PersonDetectorNode(Node):
         self.declare_parameter('camera_info_topic', '/oakd/rgb/preview/camera_info')
         self.declare_parameter('model', 'yolov8n.pt')
         self.declare_parameter('device', '')
-        self.declare_parameter('conf', 0.5)
-        self.declare_parameter('imgsz', 320)
+        self.declare_parameter('conf', 0.4)
+        # NMS overlap: higher keeps two people standing side by side as two boxes
+        self.declare_parameter('iou', 0.8)
+        self.declare_parameter('imgsz', 640)
         self.declare_parameter('use_tracker', True)
         self.declare_parameter('infer_rate_hz', 5.0)
         self.declare_parameter('publish_rate_hz', 10.0)
@@ -49,6 +51,8 @@ class PersonDetectorNode(Node):
         self.declare_parameter('approach_speed', 0.2)
         self.declare_parameter('size_fallback', True)
         self.declare_parameter('person_height_m', 1.7)
+        # camera lens height above the floor (TB4 OAK-D, measure yours); 0 = off
+        self.declare_parameter('camera_height_m', 0.24)
         self.declare_parameter('debug_image', False)
 
         get = lambda name: self.get_parameter(name).value  # noqa: E731
@@ -116,7 +120,8 @@ class PersonDetectorNode(Node):
 
     def _detect(self, frame, header=None):
         get = lambda name: self.get_parameter(name).value  # noqa: E731
-        kwargs = dict(classes=[0], conf=float(get('conf')), imgsz=int(get('imgsz')),
+        kwargs = dict(classes=[0], conf=float(get('conf')), iou=float(get('iou')),
+                      imgsz=int(get('imgsz')),
                       verbose=False)
         if get('device'):
             kwargs['device'] = get('device')
@@ -153,9 +158,11 @@ class PersonDetectorNode(Node):
                     self._depth_scale, min_m=float(get('min_depth_m')),
                     max_m=float(get('max_depth_m')))
                 source = 'depth' if distance is not None else None
-            elif get('size_fallback'):
+            if distance is None and get('size_fallback'):
+                # no depth, or depth has no value on this person (too close, holes)
                 distance, source = size_distance_m(
-                    box, frame.shape, fx, person_height_m=float(get('person_height_m')))
+                    box, frame.shape, fx, person_height_m=float(get('person_height_m')),
+                    camera_height_m=float(get('camera_height_m')))
             approaching = False
             if track_id is not None:
                 distance, bearing, approaching = self._smoother.update(

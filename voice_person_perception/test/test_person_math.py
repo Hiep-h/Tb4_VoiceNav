@@ -148,3 +148,13 @@ def test_person_message_is_json_with_numpy_inputs():
     assert json.loads(text)['persons'][0] == {'id': 2, 'distance_m': 1.23, 'bearing_deg': -12.3,
                                               'confidence': 0.88, 'approaching': True,
                                               'source': 'width'}
+
+
+def test_size_distance_ground_when_head_cut_off():
+    from voice_person_perception.person_math import size_distance_m
+    shape, fx = (480, 640), 500.0
+    # low camera, person close: head above the frame, feet at row 400
+    d, src = size_distance_m((200, 0, 450, 400), shape, fx, camera_height_m=0.24)
+    assert src == 'ground' and abs(d - 500 * 0.24 / 160) < 1e-6
+    # off by default: falls back to None as before
+    assert size_distance_m((200, 0, 450, 400), shape, fx) == (None, None)

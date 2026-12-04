@@ -45,20 +45,26 @@ def depth_median_m(depth, bbox, scale=0.001, region_frac=0.4, min_m=0.2, max_m=8
 
 
 def size_distance_m(bbox, frame_shape, fx, person_height_m=1.7, shoulder_m=0.5,
-                    edge_frac=0.02, min_m=0.3, max_m=8.0):
-    """Rough distance from box size, for cameras without depth (laptop webcam).
+                    edge_frac=0.02, min_m=0.3, max_m=8.0, camera_height_m=0.0):
+    """Rough distance from the box, for when depth has no value (no depth topic,
+    depth holes, laptop webcam).
 
     Whole body visible: distance = fx * height / box height (fy ~ fx).
-    Feet cut off but head visible (close to the camera): use the shoulder
-    width instead. Head cut off: None. Returns (distance or None, source).
+    Head cut off but feet visible (low camera like the TB4's, person close):
+    feet on the floor, level camera at camera_height_m: distance =
+    fx * camera_height_m / (feet row - image centre row). Feet cut off but head
+    visible: shoulder width. Otherwise None. Returns (distance or None, source).
     """
     h, w = frame_shape[:2]
     x1, y1, x2, y2 = bbox
     edge = edge_frac * h
     head_visible = y1 > edge
     feet_visible = y2 < h - edge
+    below = y2 - h / 2.0
     if head_visible and feet_visible and y2 - y1 > 1:
         dist, source = fx * person_height_m / (y2 - y1), 'height'
+    elif feet_visible and camera_height_m > 0 and below > 0.03 * h:
+        dist, source = fx * camera_height_m / below, 'ground'
     elif head_visible and x2 - x1 > 1:
         dist, source = fx * shoulder_m / (x2 - x1), 'width'
     else:
