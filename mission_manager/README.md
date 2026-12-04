@@ -34,6 +34,7 @@ trang web: "Điện thoại: …"). Không vào được thì mở cổng: `sudo
 
 | Tham số | Tác dụng |
 |---|---|
+| `nav:=false` | Không bật localization + Nav2 (đã chạy riêng, vd. bằng script của Đức) |
 | `dock_station:=S` | Trạm đánh dấu **ngay trước dock sạc**: nút "Về sạc", pin yếu và `dock_when_idle_s` dùng nó |
 | `dock_when_idle_s:=120` | Rảnh 120 s thì tự về sạc |
 | `tts:=false`, `tts_engine:=espeak` | Tắt robot nói / nói bằng giọng offline |
@@ -47,6 +48,30 @@ trang web: "Điện thoại: …"). Không vào được thì mở cổng: `sudo
 | `sim:=true` | Không có robot: Nav2 giả trên laptop (thêm `person:=false`) |
 
 Lúc chạy chỉ cần nói lệnh (hoặc bấm trên web) rồi xem robot đi trên bản đồ web.
+
+## Dùng với phần robot của Đức (`robot_deployment_duc`)
+
+Đức đã chỉnh sẵn AMCL/Nav2 (giới hạn 0,15 m/s, 0,5 rad/s) và đo trạm bằng script riêng.
+Dùng Nav2 của Đức, phần còn lại chạy bằng `demo.launch.py nav:=false` (không bật thêm Nav2
+thứ hai):
+
+```bash
+# 1. Chép tọa độ trạm Đức đo vào destinations.yaml (giữ tên gọi cho giọng nói), một lần
+#    sau mỗi lần Đức đo lại; --map kiểm tra trạm được đo trên đúng map này
+ros2 run voice_person_perception import_stations \
+    ~/tb4-hri-delivery/robot_deployment_duc/stations/stations.humble.real.yaml \
+    --into $DEST --map ~/tb4-hri-delivery/robot_deployment_duc/maps/humble/real/lab_v1.yaml
+
+# 2. Terminal 1 (thư mục robot_deployment_duc): AMCL + Nav2 của Đức
+bash scripts/humble.sh navigation real maps/humble/real/lab_v1.yaml
+
+# 3. Terminal 2: giọng nói, camera, Navigation Client, điều phối, web, robot nói
+ros2 launch mission_manager demo.launch.py nav:=false stations_file:=$DEST initial_station:=A
+```
+
+`initial_station:=A` gửi `/initialpose` cho AMCL của Đức, thay bước đặt vị trí trên RViz (robot
+phải đứng đúng trạm A). Trạm còn `null` trong file của Đức giữ vị trí cũ và được báo ra.
+Mã băm map không khớp thì `import_stations` dừng (thêm `--force` nếu chắc chắn).
 
 ## Trên trang web có gì
 

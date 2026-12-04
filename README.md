@@ -314,6 +314,16 @@ ros2 topic pub --once /tts/say std_msgs/String "{data: 'Xin chào'}"
 (`/asr_mute`) khi đang nói. Muốn tiếng phát từ robot: cắm loa USB/Bluetooth vào Raspberry Pi và
 chạy `tts_node` trên robot. `demo.launch.py` chạy sẵn node này (`tts:=false` để tắt).
 
+### Dùng trạm Đức đo (`import_stations`)
+
+Nếu trạm được đo bằng script của Đức (`stations.humble.real.yaml`, dạng
+`stations: {A: {x, y, yaw}}`), chép sang `destinations.yaml` (giữ tên gọi, aliases):
+
+```bash
+ros2 run voice_person_perception import_stations <stations của Đức> --into $DEST \
+    --map <map .yaml Đức dùng khi đo>      # --dry-run để xem trước, --only A,B
+```
+
 ### Bước 2b. Làm sạch map nếu nhiễu (không cần vẽ lại)
 
 Map có tia trắng tỏa ra vùng xám, chấm đen lẻ, hoặc hành lang thiếu tường thì làm sạch là đủ.

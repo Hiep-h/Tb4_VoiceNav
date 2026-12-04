@@ -5,6 +5,9 @@ localization on the saved map + Nav2 + voice + person detection + Mission Manage
     # fully hands-free demo: robot goes on by itself 5 s after arriving
     ros2 launch mission_manager demo.launch.py stations_file:=$DEST initial_station:=A \
         auto_confirm_s:=5
+    # Nav2 already running from Đức's script (his tuned AMCL/Nav2, 0.15 m/s):
+    bash scripts/humble.sh navigation real maps/humble/real/lab_v1.yaml   # Đức's folder
+    ros2 launch mission_manager demo.launch.py nav:=false stations_file:=$DEST initial_station:=A
     # laptop only (fake Nav2, no camera)
     ros2 launch mission_manager demo.launch.py stations_file:=$HOME/stations_test.yaml \
         sim:=true person:=false
@@ -15,9 +18,10 @@ wifi open the address printed in the log (also shown at the top of the page).
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
-from launch.conditions import IfCondition, UnlessCondition
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import (EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution,
+                                  PythonExpression)
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
@@ -74,11 +78,17 @@ def generate_launch_description():
                               description='Trạm ngay trước dock sạc, để tự về sạc'),
         DeclareLaunchArgument('dock_when_idle_s', default_value='0.0',
                               description='> 0: rảnh ngần ấy giây thì tự về sạc'),
+        DeclareLaunchArgument('nav', default_value='true',
+                              description='true: tự bật localization + Nav2 mặc định của TB4; '
+                                          'false: Nav2 đã chạy riêng (vd. script của Đức '
+                                          '`humble.sh navigation real <map>`), không bật thêm'),
         DeclareLaunchArgument('sim', default_value='false',
                               description='Nav2 giả trên laptop, không cần robot/map'),
         DeclareLaunchArgument('rviz', default_value='false', description='Mở RViz'),
     ]
-    real = UnlessCondition(arg('sim'))
+    # start TB4's own localization + Nav2 only on the real robot and when nobody else runs Nav2
+    real = IfCondition(PythonExpression(["'", arg('nav'), "'.lower() == 'true' and '",
+                                         arg('sim'), "'.lower() != 'true'"]))
     return LaunchDescription(args + [
         include('turtlebot4_navigation', 'localization.launch.py', {'map': arg('map')}, real),
         include('turtlebot4_navigation', 'nav2.launch.py', {}, real),

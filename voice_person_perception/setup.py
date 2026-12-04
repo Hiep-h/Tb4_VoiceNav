@@ -38,6 +38,7 @@ setup(
             'station_marker_gui = voice_person_perception.station_marker_gui:main',
             'map_clean = voice_person_perception.map_clean:main',
             'tts_node = voice_person_perception.tts_node:main',
+            'import_stations = voice_person_perception.import_stations:main',
         ],
     },
 )
