@@ -31,6 +31,7 @@ import threading
 import time
 
 import cv2
+import numpy as np
 import rclpy
 from geometry_msgs.msg import PoseWithCovarianceStamped
 from nav_msgs.msg import OccupancyGrid
@@ -140,6 +141,9 @@ class StationMarkerGui(Node):
         with self.lock:
             grid, version = self.grid, self.grid_version
         if grid is None:
+            view = self.file_mapview()
+            if view is not None:
+                return view
             robot, _ = self.robot_pose()
             return gr.plan_view(self.data['destinations'], robot, max_w=sg.MAP_W,
                                 max_h=sg.PANEL_H - 34)
@@ -151,6 +155,37 @@ class StationMarkerGui(Node):
                                        max_w=sg.MAP_W, max_h=sg.PANEL_H - 34)
             self._mapview_version = version
         return self._mapview
+
+    def file_mapview(self):
+        """The saved map file, shown until /map arrives (Nav2 still starting, or not
+        running yet), so stations can be checked on the map right away."""
+        if self.modes.state == rm.MAPPING:
+            return None                              # SLAM draws a new map
+        path = getattr(self.modes, 'map_yaml', None) or self.map_target() + '.yaml'
+        try:
+            key = (path, os.path.getmtime(path))
+        except OSError:
+            return None
+        if getattr(self, '_file_view_key', None) != key:
+            self._file_view_key, self._file_view = key, None
+            try:
+                from PIL import Image
+                from voice_person_perception import map_clean as mc
+                meta, img = mc.load_map(path)
+                free, occ = mc.classify(img, int(meta.get('negate', 0)),
+                                        float(meta.get('occupied_thresh', 0.65)),
+                                        float(meta.get('free_thresh', 0.196)))
+                grey = np.full(img.shape, mc.UNKNOWN, dtype=np.uint8)
+                grey[free], grey[occ] = mc.FREE, mc.OCCUPIED
+                origin = meta.get('origin', [0.0, 0.0, 0.0])
+                self._file_view = gr.MapView(Image.fromarray(grey, mode='L'),
+                                             float(meta['resolution']),
+                                             (float(origin[0]), float(origin[1])),
+                                             max_w=sg.MAP_W, max_h=sg.PANEL_H - 34)
+            except Exception as exc:                 # bad yaml / missing pgm
+                self.get_logger().warn(f'Không đọc được map {path}: {exc}',
+                                       throttle_duration_sec=10.0)
+        return self._file_view
 
     def say(self, text, colour=gr.DARK):
         self.message, self.message_colour = text, colour
