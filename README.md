@@ -344,7 +344,9 @@ Trong cửa sổ trạm:
 4. Lần sau chỉ cần bấm **Chạy Nav2**: dùng `~/maps/lab.yaml` đã lưu; robot đứng ở trạm nào thì
    chọn trạm đó và bấm **Ở trạm [I]**; không đứng ở trạm: **Đặt robot [R]** rồi chỉ trên map.
    Robot không bị dời từ lần trước thì vị trí lần trước được gửi tự động
-   (`~/.ros/robot_bringup/last_pose.json`), cả khi Nav2 chạy ở terminal khác.
+   (`~/.ros/robot_bringup/last_pose.json`), cả khi Nav2 chạy ở terminal khác. Không biết robot ở
+   đâu: **để AMCL tự dò [L]** rồi lái chậm vài mét, xoay một vòng tới khi chấm robot đứng yên.
+   Trạm cách tường dưới 0,4 m (hoặc nằm trên vùng xám/tường) được báo đỏ: Nav2 khó tới, dời ra.
 5. **Dừng [0]** hoặc đóng cửa sổ: tắt SLAM/Nav2 do cửa sổ bật. Log ở `~/.ros/robot_bringup/`.
 
 Đổi tốc độ: `-p max_speed:=0.2 -p max_turn:=0.6`. Cách chạy bằng tay từng terminal ở dưới.

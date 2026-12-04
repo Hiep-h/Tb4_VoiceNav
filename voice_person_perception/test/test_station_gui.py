@@ -90,3 +90,18 @@ def test_saver_error_picks_the_useful_line():
            '[INFO] [3.0] [map_saver]: Destroying\n')
     assert sg.saver_error(out, 1) == 'Failed to spin map subscription'
     assert sg.saver_error('[INFO] x: Destroying', 1) == 'map_saver_cli kết thúc với mã 1'
+
+
+def test_wall_clearance_and_warning():
+    import numpy as np
+    from PIL import Image
+    grey = np.full((60, 60), 254, np.uint8)
+    grey[:, 0:2] = 0                                     # wall on the left
+    grey[50:, :] = 205                                   # unknown strip at the bottom
+    view = gr.MapView(Image.fromarray(grey, 'L'), 0.05, (0.0, 0.0))
+    d, cell = sg.wall_clearance(view, 0.3, 2.0)          # 0.3 m right of x=0
+    assert cell == 'free' and 0.15 < d < 0.3
+    assert 'cách tường' in sg.clearance_warning('A', view, {'x': 0.3, 'y': 2.0})
+    assert sg.clearance_warning('B', view, {'x': 2.0, 'y': 2.0}) is None
+    assert 'vùng xám' in sg.clearance_warning('C', view, {'x': 2.0, 'y': 0.2})
+    assert 'ngoài map' in sg.clearance_warning('D', view, {'x': 9.0, 'y': 9.0})

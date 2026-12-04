@@ -309,6 +309,7 @@ class MapView:
         self.scale = min(max_w / self.w, max_h / self.h)
         size = (max(1, int(self.w * self.scale)), max(1, int(self.h * self.scale)))
         self.base = image.convert('RGB').resize(size, Image.NEAREST)
+        self.grey = np.asarray(image.convert('L'))   # unscaled: 0 wall, 205 unknown, 254 free
 
     def to_px(self, x, y):
         px = (x - self.origin[0]) / self.res * self.scale

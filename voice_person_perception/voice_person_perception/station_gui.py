@@ -37,29 +37,31 @@ class Rect:
 def layout(station_ids):
     """Clickable areas of the left panel: {'station:A': Rect, 'save_pose': Rect, ...}."""
     rects = {}
-    top, bottom = 66, 352
+    top, bottom = 66, 330
     row_h = min(68, max(36, (bottom - top) // max(1, len(station_ids))))
     for i, sid in enumerate(station_ids):
         y = top + i * row_h
         rects[f'station:{sid}'] = Rect(14, y, PANEL_W - 14, y + row_h - 6)
-    y = max(top + len(station_ids) * row_h + 6, 360)
-    rects['save_pose'] = Rect(14, y, PANEL_W - 14, y + 54)
-    y += 64
+    y = max(top + len(station_ids) * row_h + 4, 336)
+    rects['save_pose'] = Rect(14, y, PANEL_W - 14, y + 46)
+    y += 54
     half = (PANEL_W - 14 * 2 - 10) // 2
-    rects['pick'] = Rect(14, y, 14 + half, y + 42)
-    rects['clear'] = Rect(PANEL_W - 14 - half, y, PANEL_W - 14, y + 42)
-    y += 52
-    rects['save_map'] = Rect(14, y, PANEL_W - 14, y + 42)
-    # robot: SLAM / Nav2 / stop, then test drive and "robot is here"
-    y += 72
+    rects['pick'] = Rect(14, y, 14 + half, y + 40)
+    rects['clear'] = Rect(PANEL_W - 14 - half, y, PANEL_W - 14, y + 40)
+    y += 48
+    rects['save_map'] = Rect(14, y, PANEL_W - 14, y + 40)
+    # robot: SLAM / Nav2 / stop, then test drive, "robot is here", place it, search
+    y += 66
     third = (PANEL_W - 14 * 2 - 2 * 8) // 3
     for i, name in enumerate(('mode_map', 'mode_nav', 'mode_stop')):
         x0 = 14 + i * (third + 8)
-        rects[name] = Rect(x0, y, x0 + third, y + 40)
-    y += 48
+        rects[name] = Rect(x0, y, x0 + third, y + 38)
+    y += 44
     for i, name in enumerate(('go', 'here', 'place')):
         x0 = 14 + i * (third + 8)
-        rects[name] = Rect(x0, y, x0 + third, y + 38)
+        rects[name] = Rect(x0, y, x0 + third, y + 36)
+    y += 42
+    rects['localize'] = Rect(14, y, PANEL_W - 14, y + 32)
     return rects
 
 
@@ -87,6 +89,45 @@ def occupancy_to_image(data, width, height):
     mid = (grid >= 25) & (grid < 65)
     img[mid] = (254 - grid[mid] * 254 // 100).astype(np.uint8)
     return Image.fromarray(np.flipud(img), mode='L')
+
+
+WALL_WARN_M = 0.4   # robot radius 0.17 m + Nav2 inflation: closer stations are hard to reach
+
+
+def wall_clearance(view, x, y, max_m=1.0):
+    """(distance to the nearest wall in metres or None if farther than max_m, cell)
+    for a station at (x, y). cell: 'free' / 'unknown' / 'wall' / 'outside'."""
+    grey = getattr(view, 'grey', None)
+    if grey is None:
+        return None, None
+    h, w = grey.shape
+    col = int((x - view.origin[0]) / view.res)
+    row = int(h - (y - view.origin[1]) / view.res)
+    if not (0 <= row < h and 0 <= col < w):
+        return None, 'outside'
+    v = int(grey[row, col])
+    cell = 'wall' if v < 100 else ('free' if v > 230 else 'unknown')
+    r = int(math.ceil(max_m / view.res))
+    r0, r1, c0, c1 = max(0, row - r), min(h, row + r + 1), max(0, col - r), min(w, col + r + 1)
+    rows, cols = np.nonzero(grey[r0:r1, c0:c1] < 100)
+    if rows.size == 0:
+        return None, cell
+    dist = np.hypot(rows + r0 - row, cols + c0 - col).min() * view.res
+    return (float(dist) if dist <= max_m else None), cell
+
+
+def clearance_warning(sid, view, pose):
+    """Text when station sid is too close to a wall (or not on free floor), else None."""
+    dist, cell = wall_clearance(view, pose['x'], pose['y'])
+    if cell == 'outside':
+        return f'Trạm {sid} nằm ngoài map.'
+    if cell in ('wall', 'unknown'):
+        return f'Trạm {sid} nằm trên {"tường" if cell == "wall" else "vùng xám"}: ' \
+               'Nav2 không tới được, đặt lại.'
+    if dist is not None and dist < WALL_WARN_M:
+        return f'Trạm {sid} cách tường {dist:.2f} m (nên ≥ {WALL_WARN_M} m): Nav2 khó tới, ' \
+               'dời ra giữa.'
+    return None
 
 
 def drag_yaw(start, end, min_m=0.15):
@@ -192,11 +233,13 @@ def render_left(view):
             size=15)
     _button(d, rects['here'], f'Ở trạm {sel or "?"}  [I]',
             BLUE if nav and sel else (170, 175, 185), size=15)
+    _button(d, rects['localize'], 'Không biết robot ở đâu: để AMCL tự dò  [L]',
+            BLUE if nav else (170, 175, 185), size=14)
     placing = view.get('place_mode')
     _button(d, rects['place'], 'Đang đặt...' if placing else 'Đặt robot  [R]',
             AMBER if placing else (BLUE if nav else (170, 175, 185)), size=15)
 
-    y = rects['go'].y1 + 10
+    y = rects['localize'].y1 + 8
     msg = view.get('message') or ''
     for line in gr.wrap(d, msg, gr.font(15, True), PANEL_W - 30)[:2]:
         d.text((16, y), line, font=gr.font(15, True), fill=view.get('message_colour', DARK))

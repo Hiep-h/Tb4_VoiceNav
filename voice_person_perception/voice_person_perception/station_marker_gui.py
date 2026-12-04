@@ -23,6 +23,9 @@ Running the robot from the same window (robot_modes.py, robot_bringup):
 - "Đặt robot" / R: click where the robot is on the map, drag for its heading (like
   RViz 2D Pose Estimate). Nav2 started again on the same map: the robot's last known
   pose (~/.ros/robot_bringup/last_pose.json) is sent to AMCL by itself.
+- "để AMCL tự dò" / L: global localization (robot moved, nobody knows where): drive
+  around until the robot dot settles.
+- Stations closer than 0.4 m to a wall (or off the free floor) are flagged in red.
 - "Đi thử tới" / G: drive to the selected station with Nav2 (G again cancels).
 - "Dừng" / 0: stops what this window started. Quitting stops it too.
 """
@@ -213,8 +216,12 @@ class StationMarkerGui(Node):
         except OSError as exc:
             self.say(f'Không ghi được file: {exc}', gr.RED)
             return
-        self.say(f'Đã lưu trạm {self.selected} ({how}): x={x:.2f} y={y:.2f} '
-                 f'hướng {math.degrees(yaw):.0f}°', gr.GREEN)
+        warn = self.station_warning(self.selected)
+        if warn:
+            self.say(f'Đã lưu, NHƯNG: {warn}', gr.RED)
+        else:
+            self.say(f'Đã lưu trạm {self.selected} ({how}): x={x:.2f} y={y:.2f} '
+                     f'hướng {math.degrees(yaw):.0f}°', gr.GREEN)
         todo = wp.missing_pose(self.data)
         if todo:
             self.selected = todo[0]  # move on to the next unmarked station
@@ -234,6 +241,49 @@ class StationMarkerGui(Node):
         del item['pose']
         wp.save(self.path, self.data)
         self.say(f'Đã xóa vị trí trạm {self.selected}.', gr.AMBER)
+
+    def station_warning(self, sid):
+        """Too close to a wall / not on free floor on the current map, or None."""
+        item = wp.find(self.data, sid)
+        view = self.mapview()
+        if not item or 'pose' not in item or not hasattr(view, 'grey'):
+            return None
+        return sg.clearance_warning(sid, view, item['pose'])
+
+    def check_all_stations(self):
+        """Once per map: warn about stations Nav2 will struggle to reach."""
+        view = self.view
+        if not hasattr(view, 'grey') or view is getattr(self, '_checked_view', None) \
+                or self.display_mode()[0] in (rm.MAPPING, rm.SWITCHING):
+            return                               # the map still grows while drawing
+        self._checked_view = view
+        warns = [w for w in (self.station_warning(d['id'])
+                             for d in self.data['destinations']) if w]
+        if warns:
+            self.say(warns[0] + (f' (+{len(warns) - 1} trạm khác, xem log)'
+                                 if len(warns) > 1 else ''), gr.RED)
+            for w in warns[1:]:
+                self.get_logger().warn(w)
+
+    def global_localize(self):
+        """AMCL spreads its guesses over the whole map; driving around lets it settle."""
+        if not self.nav_running():
+            self.say('Chỉ dùng khi AMCL/Nav2 đang chạy (nút Chạy Nav2).', gr.RED)
+            return
+        from std_srvs.srv import Empty
+        if getattr(self, '_global_cli', None) is None:
+            self._global_cli = self.create_client(Empty, '/reinitialize_global_localization')
+        if not self._global_cli.service_is_ready():
+            self.say('AMCL chưa sẵn sàng (/reinitialize_global_localization): đợi chút rồi '
+                     'bấm lại.', gr.RED)
+            return
+        self._global_cli.call_async(Empty.Request())
+        self._auto_done = True
+        if self.modes.state in (rm.NAV_STARTING, rm.NAV_READY):
+            self.modes.initial_pose = None       # do not pull it back to an old guess
+        self.say('AMCL đang tự dò: lái robot chậm vài mét, xoay một vòng chỗ thoáng tới khi '
+                 'chấm robot đứng yên đúng chỗ. Hành lang giống nhau dễ dò sai: kiểm tra lại.',
+                 gr.AMBER)
 
     def nav_running(self):
         return self.modes.state in (rm.NAV_STARTING, rm.NAV_READY) or self.external() == 'nav'
@@ -590,6 +640,7 @@ class StationMarkerGui(Node):
             'map_target': f"{self._short(self.maps_dir)}/{self.map_name or 'map'}",
             'saving_map': self.saving_map})
         self.view = self.mapview()
+        self.check_all_stations()
         preview = None
         if self.pick_mode and self.drag_start is not None:
             yaw = sg.drag_yaw(self.drag_start, self.drag_now or self.drag_start)
@@ -657,6 +708,8 @@ class StationMarkerGui(Node):
             self.robot_here()
         elif name == 'place':
             self.toggle_place()
+        elif name == 'localize':
+            self.global_localize()
 
     def on_key(self, key):
         """key from cv2.waitKeyEx. Returns False to quit."""
@@ -684,6 +737,8 @@ class StationMarkerGui(Node):
             self.robot_here()
         elif key in (ord('r'), ord('R')):
             self.toggle_place()
+        elif key in (ord('l'), ord('L')):
+            self.global_localize()
         elif 0 < key < 128 and chr(key).upper() in [str(d['id']).upper()
                                                     for d in self.data['destinations']]:
             match = [d['id'] for d in self.data['destinations']
