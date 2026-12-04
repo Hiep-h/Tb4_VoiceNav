@@ -158,7 +158,8 @@ Theo interfaces.md, `confidence` của giọng nói không phải là xác thự
 
 ```bash
 sudo apt install portaudio19-dev mpg123 espeak-ng                 # micro, robot nói
-pip install -r src/tb4_voicenav/mission_manager/requirements.txt   # fastapi, uvicorn
+pip install -r src/tb4-hri-delivery/src/mission_manager/requirements.txt   # fastapi, uvicorn
+# (repo cá nhân Tb4_VoiceNav: src/tb4_voicenav/mission_manager/requirements.txt)
 # Ubuntu 24.04 (Jazzy): pip cần thêm --break-system-packages (hoặc dùng venv)
 cd ~/ros2_ws && colcon build --symlink-install && source install/setup.bash
 ```
