@@ -27,7 +27,7 @@ from nav_msgs.msg import OccupancyGrid
 from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
-from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
+from geometry_msgs.msg import PoseWithCovarianceStamped, Twist, TwistStamped
 from sensor_msgs.msg import BatteryState, Image
 from std_msgs.msg import Bool, String
 
@@ -175,6 +175,8 @@ class MissionManagerNode(Node):
         p('dock_when_idle_s', 0.0)
         p('beep', True)
         p('cmd_vel_topic', '/cmd_vel')
+        # Humble TB4: Twist; Jazzy and later: TwistStamped. auto = from ROS_DISTRO
+        p('cmd_vel_stamped', 'auto')
         p('open_browser', True)
         get = lambda name: self.get_parameter(name).value  # noqa: E731
 
@@ -232,7 +234,11 @@ class MissionManagerNode(Node):
         self._say_pub = self.create_publisher(String, '/tts/say', 10)
         self._listen_pub = self.create_publisher(Bool, '/asr_listen', 10)
         self.bridge.on_listen = lambda on: self._listen_pub.publish(Bool(data=bool(on)))
-        self._cmd_vel_pub = self.create_publisher(Twist, get('cmd_vel_topic'), 10)
+        stamped = str(get('cmd_vel_stamped')).lower()
+        self._stamped = (os.environ.get('ROS_DISTRO', 'humble') not in ('humble', 'iron')
+                         if stamped == 'auto' else _bool(stamped))
+        self._cmd_vel_pub = self.create_publisher(TwistStamped if self._stamped else Twist,
+                                                  get('cmd_vel_topic'), 10)
         self._zero_until = 0.0
         self._setup_create3(_bool(get('beep')))
 
@@ -465,7 +471,13 @@ class MissionManagerNode(Node):
 
     def _zero_velocity(self):
         if self._now() < self._zero_until:
-            self._cmd_vel_pub.publish(Twist())
+            if self._stamped:
+                msg = TwistStamped()
+                msg.header.stamp = self.get_clock().now().to_msg()
+                msg.header.frame_id = self.get_parameter('base_frame').value
+            else:
+                msg = Twist()
+            self._cmd_vel_pub.publish(msg)
 
     def _setup_create3(self, beep):
         """Dock/Undock actions, /dock_status and /cmd_audio if irobot_create_msgs is there."""
