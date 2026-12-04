@@ -3,9 +3,10 @@
     ros2 launch robot_bringup slam.launch.py
     ros2 run voice_person_perception station_marker_gui --ros-args -p file:=$DEST
 
-Drive slowly and turn slowly; come back to the start so the loop closes. Save the map
-and mark the stations in station_marker_gui, then switch to Nav2 with its
-"Chạy Nav2" button (or navigation.launch.py map:=...).
+Uses config/slam_clean.yaml (shorter lidar range, more frequent scan matching, stricter
+loop closure) unless slam_params:=default. Drive slowly and turn slowly; come back to
+the start so the loop closes. Save the map and mark the stations in station_marker_gui,
+then switch to Nav2 with its "Chạy Nav2" button (or navigation.launch.py map:=...).
 """
 
 import os
@@ -26,8 +27,13 @@ def include(package, launch_file, arguments):
 def setup(context):
     get = lambda name: LaunchConfiguration(name).perform(context)  # noqa: E731
     args = {'sync': get('sync'), 'use_sim_time': get('use_sim_time')}
-    if get('slam_params') not in ('', 'default'):
-        args['params'] = os.path.expanduser(get('slam_params'))
+    params = get('slam_params')
+    if params == 'clean':
+        from ament_index_python.packages import get_package_share_directory
+        params = os.path.join(get_package_share_directory('robot_bringup'), 'config',
+                              'slam_clean.yaml')
+    if params not in ('', 'default'):
+        args['params'] = os.path.expanduser(params)
     actions = [include('turtlebot4_navigation', 'slam.launch.py', args)]
     if get('rviz').lower() == 'true':
         actions.append(include('turtlebot4_viz', 'view_robot.launch.py', {}))
@@ -38,8 +44,9 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('sync', default_value='true',
                               description='true: chính xác hơn; false: nhẹ máy hơn'),
-        DeclareLaunchArgument('slam_params', default_value='default',
-                              description='slam.yaml; default = của turtlebot4_navigation'),
+        DeclareLaunchArgument('slam_params', default_value='clean',
+                              description='clean = config/slam_clean.yaml (ít nhiễu); '
+                                          'default = của turtlebot4_navigation; hoặc đường dẫn'),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument('rviz', default_value='false', description='Mở RViz'),
         OpaqueFunction(function=setup),

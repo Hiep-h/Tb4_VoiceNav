@@ -7,7 +7,7 @@ cửa sổ trạm (`station_marker_gui`).
 | Lệnh | Làm gì |
 |---|---|
 | `ros2 run robot_bringup robot_check` | Kiểm tra trước khi chạy: ROS, `ROS_DOMAIN_ID`, RMW, `ROS_LOCALHOST_ONLY`, `/scan`, `/odom`, `/tf`, pin, dock. `--stage mapping`: thêm `/map`, vị trí robot trên map. `--stage navigation`: thêm trạng thái map_server, AMCL, Nav2 và `/navigate_to_pose`. `--json` cho script; mã thoát 0/1 |
-| `ros2 launch robot_bringup slam.launch.py` | Vẽ map (SLAM của TurtleBot 4); `rviz:=true` mở RViz |
+| `ros2 launch robot_bringup slam.launch.py` | Vẽ map, dùng `config/slam_clean.yaml` (ít nhiễu hơn bản gốc TB4); `slam_params:=default` dùng bản gốc; `rviz:=true` mở RViz |
 | `ros2 launch robot_bringup navigation.launch.py map:=$HOME/maps/lab.yaml` | AMCL trên map đã lưu + Nav2 **giới hạn tốc độ** |
 
 Thường không cần gõ hai lệnh launch: nút **Vẽ map** / **Chạy Nav2** trong `station_marker_gui`
@@ -53,3 +53,14 @@ Sau khi bật, AMCL cần biết robot đang ở đâu một lần: nút **Robot
 `cd robot_bringup && python3 -m pytest -q -p no:anyio test` — tham số Nav2 (trên bản sao
 `nav2.yaml` Humble của TurtleBot 4 trong `test/data`, Apache-2.0) và logic `robot_check`.
 Chưa chạy trên robot thật.
+
+## Vẽ map ít nhiễu
+
+`config/slam_clean.yaml` (mặc định của `slam.launch.py` và nút **Vẽ map** trong cửa sổ trạm)
+đổi so với bản gốc TB4: tầm lidar 6 m (tia xa là nguồn vệt hình quạt), khớp scan mỗi 0,25 m /
+0,25 rad, chờ TF 0,5 s (scan trễ qua wifi không bị bỏ), khép vòng chặt hơn (khép sai làm cong
+map). Phòng rộng hơn 12 m: `slam_params:=default` hoặc sửa `max_laser_range`.
+
+Cách lái quan trọng hơn tham số: đi 0,15–0,2 m/s, xoay ≤ 0,3 rad/s (teleop bấm `z` vài lần),
+rẽ cung rộng thay vì quay tại chỗ, đi hết vòng rồi quay về chỗ xuất phát, vẽ lúc vắng người.
+Wifi yếu: chạy SLAM ngay trên robot (SSH, `ros2 launch turtlebot4_navigation slam.launch.py`).
