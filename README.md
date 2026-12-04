@@ -18,8 +18,11 @@ và package **`mission_manager`** (điều phối đơn giao, đăng nhập 3 va
 robot từ máy tính/điện thoại; nhận `/voice/intent`, ra lệnh cho `navigation_client`, dừng khi có
 người phía trước): xem [mission_manager/README.md](mission_manager/README.md).
 
-Muốn chạy từ đầu (vẽ map, đánh dấu điểm đến, cho robot đi): xem
-[Từ vẽ map đến lúc robot đi](#từ-vẽ-map-đến-lúc-robot-đi-làm-theo-thứ-tự).
+và package **`robot_bringup`** (vẽ map, AMCL + Nav2 giới hạn tốc độ cho xe chở hàng,
+`robot_check`): xem [robot_bringup/README.md](robot_bringup/README.md).
+
+**Chạy robot từ đầu: [Các lệnh từ vẽ map đến giao hàng](#các-lệnh-từ-vẽ-map-đến-giao-hàng-chép-chạy-theo-thứ-tự)**
+(chi tiết từng bước ở [Từ vẽ map đến lúc robot đi](#từ-vẽ-map-đến-lúc-robot-đi-làm-theo-thứ-tự)).
 
 ```
 Micro → VAD → nhận dạng (Google, Whisper dự phòng | Vosk) → /speech_text → bộ hiểu lệnh → /voice/intent
@@ -243,6 +246,66 @@ ros2 launch voice_person_perception perception.launch.py image_topic:=/oakd/rgb/
 Kiểm tra cuối: chạy lệnh `person_detector_node` công cụ in ra (có `debug_image:=true`), mở
 `ros2 run rqt_image_view rqt_image_view /person_detections/image`, cho người đứng ở 0,5 / 1 / 2 m.
 Nhãn khoảng cách **không có dấu `~`** nghĩa là đang đo bằng depth (`source: depth`).
+
+## Các lệnh từ vẽ map đến giao hàng (chép chạy theo thứ tự)
+
+Laptop cùng wifi với robot. Mỗi khối là một bước; lệnh có ghi `T1`, `T2` thì mỗi lệnh một terminal.
+
+**0. Chuẩn bị (mỗi terminal mới)**
+```bash
+source ~/ros2_ws/install/setup.bash
+export DEST=~/ros2_ws/src/tb4_voicenav/voice_person_perception/config/destinations.yaml
+# repo nhóm: export DEST=<thư mục repo nhóm>/src/voice_interaction/voice_person_perception/config/destinations.yaml
+ros2 run robot_bringup robot_check            # /scan, /odom, /tf phải ✓
+ros2 action send_goal /undock irobot_create_msgs/action/Undock "{}"   # nếu robot đang trên dock
+```
+`robot_check` báo ✗: kiểm tra robot bật, cùng wifi, `ROS_DOMAIN_ID` và `RMW_IMPLEMENTATION` giống
+robot (`echo $ROS_DOMAIN_ID $RMW_IMPLEMENTATION`).
+
+**1. Vẽ map và đánh dấu trạm**
+```bash
+ros2 run teleop_twist_keyboard teleop_twist_keyboard                                           # T1
+ros2 run voice_person_perception station_marker_gui --ros-args -p file:=$DEST -p map_name:=lab  # T2
+```
+Trong cửa sổ trạm: **Vẽ map [1]** → lái chậm, xoay chậm, đi hết vòng, quay về chỗ xuất phát →
+tới mỗi trạm bấm A–D, quay robot đúng hướng, bấm **Space** (đủ 4 dấu ✓).
+
+**2. Lưu map**: trong cửa sổ trạm bấm **Lưu map [M]** (→ `~/maps/lab.yaml`, `.pgm`) rồi
+**Dừng [0]**. Map sạch, không cần sửa: bấm luôn **Chạy Nav2 [2]** (tự lưu rồi chạy Nav2), bỏ
+qua bước 3–4.
+
+**3. Sửa map (khi nhiễu)**
+```bash
+ros2 run voice_person_perception map_clean ~/maps/lab.yaml   # → ~/maps/lab_clean.yaml, .pgm
+xdg-open ~/maps/lab_clean_compare.png                        # xem trước | sau
+```
+Còn dải trắng hình quạt: thêm `--min-width 0.5`; lỡ mất cửa: `--min-width 0.2`; giữ tường dày:
+`--wall-depth 0`. Tọa độ trạm giữ nguyên, không đánh dấu lại.
+
+**4. Chạy Nav2 trên map đã sửa** (đóng cửa sổ trạm cũ trước)
+```bash
+ros2 run voice_person_perception station_marker_gui --ros-args -p file:=$DEST -p map_name:=lab_clean
+```
+**Chạy Nav2 [2]** → chọn trạm robot đang đứng → **Robot ở trạm [I]** → chờ "Nav2 sẵn sàng" →
+chọn trạm khác → **Đi thử tới [G]** (G lần nữa: hủy). Không bấm **Lưu map [M]** lúc này (ghi đè
+map đã sửa). Chạy bằng lệnh thay vì nút:
+```bash
+ros2 launch robot_bringup navigation.launch.py map:=$HOME/maps/lab_clean.yaml   # max_speed:=0.2 nếu muốn nhanh hơn
+ros2 run robot_bringup robot_check --stage navigation
+```
+
+**5. Chạy cả hệ thống: giọng nói, web, giao hàng** (đóng cửa sổ trạm trước; robot đứng ở trạm A)
+```bash
+ros2 run voice_person_perception camera_check            # lấy tên 3 topic camera
+ros2 launch mission_manager demo.launch.py map:=$HOME/maps/lab_clean.yaml \
+    stations_file:=$DEST initial_station:=A auto_confirm_s:=5 \
+    image_topic:=<topic màu> depth_topic:=<topic depth> camera_info_topic:=<topic info>
+```
+Web tự mở; điện thoại cùng wifi dùng địa chỉ in trong log. Nói "mang từ trạm A đến trạm B".
+Nav2 đang chạy bằng script của Đức thì thêm `nav:=false`.
+
+**Ghi nhớ**: map và `destinations.yaml` đi theo cặp; vẽ map mới thì đánh dấu lại trạm (sửa map
+bằng `map_clean` thì không). Log của SLAM/Nav2 bật từ cửa sổ trạm: `~/.ros/robot_bringup/`.
 
 ## Từ vẽ map đến lúc robot đi (làm theo thứ tự)
 
