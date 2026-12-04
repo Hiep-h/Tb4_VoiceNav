@@ -7,7 +7,8 @@ def test_empty_at_start_and_end():
 
 def test_person_approaches_then_leaves():
     distances = [scenario(t, 0.0)[0]['distance_m'] for t in (4.0, 7.0, 10.0, 11.0, 13.0, 17.9)]
-    assert distances[0] > distances[1] > distances[2] == distances[3] == distances[4] < distances[5]
+    d = distances
+    assert d[0] > d[1] > d[2] == d[3] == d[4] < d[5]
     assert scenario(7.0, 0.0)[0]['approaching'] is True
     assert scenario(11.0, 0.0)[0]['approaching'] is False
     assert LOOP_S == 20.0

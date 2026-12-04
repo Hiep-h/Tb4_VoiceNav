@@ -271,9 +271,19 @@ class StationMarkerGui(Node):
                      'tắt nó trước (Ctrl+C) rồi bấm lại.', gr.RED)
             return
         self.cancel_goal()
-        self.modes.start_mapping()
-        self.say('Đang bật SLAM. Lái robot thật chậm, xoay chậm, đi hết một vòng; tới mỗi '
-                 'trạm bấm Space. Xong bấm "Chạy Nav2".', gr.BLUE)
+        before = self.modes.state
+        self.modes.state = rm.SWITCHING      # stopping Nav2 first can take a few seconds
+
+        def run():
+            try:
+                self.modes.start_mapping()
+            except OSError as exc:
+                self.modes.state = before
+                self.say(f'Không bật được SLAM: {exc}', gr.RED)
+                return
+            self.say('Đang bật SLAM. Lái robot thật chậm, xoay chậm, đi hết một vòng; tới '
+                     'mỗi trạm bấm Space. Xong bấm "Chạy Nav2".', gr.BLUE)
+        threading.Thread(target=run, daemon=True).start()
 
     def mode_nav(self):
         if self.modes.state == rm.SWITCHING:
@@ -307,7 +317,12 @@ class StationMarkerGui(Node):
             with self.lock:
                 self.grid = None                     # show the map server's copy next
                 self.grid_version += 1
-            self.modes.start_navigation(map_yaml, pose)
+            try:
+                self.modes.start_navigation(map_yaml, pose)
+            except OSError as exc:                   # e.g. `ros2` not on PATH
+                self.modes.state = rm.IDLE
+                self.say(f'Không bật được Nav2: {exc}', gr.RED)
+                return
             if pose is None:
                 self.say('Đang bật AMCL + Nav2. Chọn trạm robot đang đứng rồi bấm '
                          '"Robot ở trạm" (I).', gr.BLUE)

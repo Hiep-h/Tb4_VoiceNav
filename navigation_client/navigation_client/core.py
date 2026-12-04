@@ -69,7 +69,7 @@ class NavigationCore:
     # ---- operations from Mission Manager
 
     def navigate_to(self, station_id, request_id=None):
-        station_id = None if station_id is None else str(station_id)
+        station_id = None if station_id is None else str(station_id).strip().upper()
         if not station_id or not self.stations.has(station_id):
             return self._reply(False, request_id, UNKNOWN_STATION)
         pose = self.stations.pose(station_id)
