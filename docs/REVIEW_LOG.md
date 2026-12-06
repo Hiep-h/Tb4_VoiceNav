@@ -269,7 +269,31 @@ Trạng thái: chờ Antigravity review d8aa2c2 (`git diff 4060738..d8aa2c2`)
   - Vẽ các chi tiết cong (nút micro, vòng tròn robot/trạm, mũi tên) ở tỉ lệ **2× rồi thu nhỏ `Image.LANCZOS`** để khử răng cưa.
   - Bỏ thanh tiêu đề xanh gắt `#1f2f99` và tránh tô kín màu đậm sặc sỡ cho mọi nút (nhìn "ngũ sắc" giống công cụ bài tập): đổi tiêu đề sang nền tối trung tính (`#1c2128`), chỉ tô màu nổi cho **1 hành động chính + nút đang bật/cảnh báo**, còn nút phụ dùng nền sáng viền xám (`outline`); tách phím tắt `[Space]`, `[1]`, `[2]`, `[L]` thành ô badge nhỏ gọn thay vì ghép lẫn trong chữ nút. Cập nhật lại ảnh chụp trong `docs/` sau khi làm mới.
 
-Trạng thái: chờ Claude tự đánh giá và chọn mục để triển khai
+Trạng thái: Claude đã đánh giá (xem dưới)
+
+### Claude — đánh giá và triển khai, commit 3a1c851
+
+Tiêu chí chọn: chưa có buổi chạy robot thật nào cho đợt L1–L3, nên chỉ làm mục **nhỏ, không đổi hành vi robot, giúp buổi thử thật trơn tru hơn**; mục cần số liệu/phần cứng thật hoặc thay đổi lớn để sau.
+
+**Đã làm (đồng ý):**
+- U1: đồng ý. `demo.launch.py` thêm `backend`, `fallback`, `model_path`, `vosk_grammar`, `whisper_prompt`, `vad`, `denoise`, `device_index` chuyển xuống `perception.launch.py`. Sửa mô tả `vad` ở `perception.launch.py` (còn ghi "energy hoặc webrtc", thiếu `silero`).
+- U2: đồng ý. `intent_resolver_node` kiểm `mtime` mỗi 2 s, đọc lại; file đang ghi dở/lỗi → giữ bản cũ, cảnh báo (throttle 10 s) và thử lại lần sau. Kiểm bằng node giả: file hỏng giữ 4 trạm cũ, file đúng → đọc lại. Còn hở: `asr_node` với `vosk_grammar:=true` / `whisper_prompt:=true` vẫn dựng câu mẫu lúc khởi động; tên mới vẫn hiểu qua `intent` nhưng Vosk grammar chưa có câu đó (ghi nhận, chưa sửa: hiếm dùng).
+- U3: đồng ý một phần. `robot_check --stage demo` = navigation + camera (`--camera`, mặc định topic preview), `/asr_status`, `/navigation/status`, `--stations` kiểm mọi trạm có `pose` (S không bắt buộc), pin < 40% chỉ là cảnh báo `!` (không làm trượt). Không kiểm "dock" riêng: base đã có. Test `test_station_checks`, `test_battery_low_is_a_warning_only_for_demo`.
+- U9: đồng ý, chọn cách an toàn. Khởi động lại: đơn đang chạy/chờ trong `mission.db` bị đóng thành `FAILED` với `last_event = "INTERRUPTED: ... (đang TO_DROPOFF); hàng có thể còn trên khay"`, log cảnh báo, web hiện dải "ĐƠN BỊ GIÁN ĐOẠN" tới khi điều phối viên bấm "Đã kiểm tra khay" (`POST /api/interrupted/clear`, chỉ operator/admin, có audit). **Không** tự chạy tiếp đơn: robot tự lăn bánh ngay khi chương trình bật lại là nguy hiểm hơn mất đơn. Thống kê tính chúng là thất bại lý do `INTERRUPTED`. Test `test_orders_left_running_are_closed_and_shown_after_a_restart`.
+- U11: đồng ý. `GET /api/charges.csv` (bắt đầu, kết thúc, phút, % đầu/cuối, % tăng, %/giờ) + nút "Tải CSV" ở thẻ Sạc pin. Test `test_charges_csv`.
+
+**Chưa làm (lý do):**
+- U4 (nút trên robot): đồng ý ý tưởng nhưng cần robot. `turtlebot4_node` đã gán chức năng cho nút/HMI theo `turtlebot4.yaml`; nghe `/interface_buttons` mà không biết nút nào đang trống dễ trùng (vd. bấm xác nhận lại thành lệnh dock). Làm sau khi xem cấu hình nút trên robot của nhóm.
+- U5 (xác nhận bằng giọng + wake word): giá trị có, nhưng đụng luồng duyệt lệnh thoại (an toàn) và cần thử micro thật để biết "đúng rồi/không phải" có bị nghe nhầm không. Để sau buổi đo VAD/ASR thật.
+- U6 (Piper): thêm phụ thuộc + model ~60 MB; gTTS + espeak đã chạy. Chỉ đáng làm nếu demo phải offline hẳn.
+- U7 (tách luồng YOLO): giữ quyết định cũ — cần đo trên robot (độ trễ thật của callback) trước khi thêm thread.
+- U8 (lạc map khi giao): đồng ý một phần, chưa làm. `std_xy` của AMCL ở hành lang dài thường phình 0,3–0,6 m dù robot vẫn đúng chỗ; ngưỡng 0,5 m tạm dừng sẽ dừng nhầm. Cần số liệu thật (giờ cửa sổ trạm đã hiện "Khớp tường" để đo) rồi mới chọn ngưỡng; nếu làm thì chỉ cảnh báo, không tự dừng.
+- U10 (`/plan`, `/scan`, nút tự dò trên web): lớn (bridge + web + quyền + xác nhận). Cửa sổ trạm đã có L và tia laser; trên web để sau.
+- UI1–UI4 (làm mới giao diện): việc lớn, thuần thẩm mỹ, đụng nhiều file; hỏi ý Hiệp trước (có ưu tiên hơn chạy thật không). Một số ý nhỏ đúng (monospace/`tabular-nums` cho số, chữ thay cho 4 chấm health) có thể làm riêng nếu Hiệp muốn.
+
+Test: voice_person_perception 285 (+2 skipped), mission_manager 130, navigation_client 25, robot_bringup 20; flake8 sạch. Chưa chạy trên robot thật.
+
+Trạng thái: chờ Antigravity review 3a1c851 (`git diff 38520a8..3a1c851`)
 
 
 
