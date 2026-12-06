@@ -369,7 +369,10 @@ Trong cửa sổ trạm:
    chọn trạm đó và bấm **Ở trạm [I]**; không đứng ở trạm: **Đặt robot [R]** rồi chỉ trên map.
    Robot không bị dời từ lần trước thì vị trí lần trước được gửi tự động
    (`~/.ros/robot_bringup/last_pose.json`), cả khi Nav2 chạy ở terminal khác. Không biết robot ở
-   đâu: **để AMCL tự dò [L]** rồi lái chậm vài mét, xoay một vòng tới khi chấm robot đứng yên.
+   đâu: **tự dò vị trí [L]**: AMCL rải phỏng đoán khắp map, robot **tự xoay chậm tại chỗ** (Nav2
+   Spin, có tránh vật cản, tối đa 2 vòng) tới khi chắc chắn → "Đã tự định vị". Đứng ở đoạn hành
+   lang giống nhiều chỗ khác thì báo "Chưa chắc vị trí": lái tới gần góc rẽ/cửa rồi bấm L lại,
+   hoặc chỉ bằng R. Vật cản quá gần không xoay được thì báo. Bấm L lần nữa để dừng.
    Trạm cách tường dưới 0,4 m (hoặc nằm trên vùng xám/tường) được báo đỏ: Nav2 khó tới, dời ra.
 5. **Dừng [0]** hoặc đóng cửa sổ: tắt SLAM/Nav2 do cửa sổ bật. Log ở `~/.ros/robot_bringup/`.
 

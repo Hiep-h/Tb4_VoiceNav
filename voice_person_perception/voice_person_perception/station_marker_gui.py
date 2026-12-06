@@ -23,8 +23,8 @@ Running the robot from the same window (robot_modes.py, robot_bringup):
 - "Đặt robot" / R: click where the robot is on the map, drag for its heading (like
   RViz 2D Pose Estimate). Nav2 started again on the same map: the robot's last known
   pose (~/.ros/robot_bringup/last_pose.json) is sent to AMCL by itself.
-- "để AMCL tự dò" / L: global localization (robot moved, nobody knows where): drive
-  around until the robot dot settles.
+- "tự dò vị trí" / L: global localization: AMCL guesses everywhere, the robot turns slowly
+  on the spot (Nav2 Spin) until it is sure where it is, or says it is not sure.
 - K: save the robot's pose as the charging station S (added if missing). Done by itself
   when the robot leaves the dock (/dock_status): the first time, or while drawing the
   map; later, leaving the dock before Nav2 knows where the robot is puts it at S.
@@ -57,6 +57,7 @@ from voice_person_perception import station_gui as sg
 from voice_person_perception import waypoints as wp
 from voice_person_perception.dock_watch import DockWatcher
 from voice_person_perception.fileio import atomic_write, shutdown, sigterm_as_ctrl_c
+from voice_person_perception.global_localize import GlobalLocalizer, std_from_covariance
 
 WINDOW = 'TB4 - danh dau tram'
 
@@ -144,6 +145,20 @@ class StationMarkerGui(Node):
         self.goal_handle = None
         self.goal_station = None
         self.goal_left = None
+        # L: find the robot on the map by itself (AMCL global localization + turning)
+        self.glocal = GlobalLocalizer()
+        self._glocal_lock = threading.Lock()
+        self._spin_client = self._spin_handle = None
+        try:
+            from nav2_msgs.action import Spin
+            from rclpy.action import ActionClient
+            self._Spin = Spin
+            self._spin_client = ActionClient(self, Spin, '/spin')
+        except ImportError:
+            pass
+        self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self._on_amcl_pose,
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                                            reliability=ReliabilityPolicy.RELIABLE))
 
     # ---- ROS callbacks (executor thread)
 
@@ -308,10 +323,24 @@ class StationMarkerGui(Node):
             for w in warns[1:]:
                 self.get_logger().warn(w)
 
+    def _on_amcl_pose(self, msg):
+        std_xy, std_yaw = std_from_covariance(list(msg.pose.covariance))
+        with self._glocal_lock:
+            self.glocal.on_pose(time.monotonic(), std_xy, std_yaw)
+
     def global_localize(self):
-        """AMCL spreads its guesses over the whole map; driving around lets it settle."""
+        """L: find the robot on the map by itself. AMCL spreads its guesses over the whole
+        map, the robot turns slowly on the spot (Nav2 Spin, checks obstacles) until the
+        guesses collapse onto one place. L again stops."""
+        if self.glocal.active:
+            self._do_glocal(self.glocal.cancel())
+            self.say('Đã dừng tự dò vị trí.', gr.AMBER)
+            return
         if not self.nav_running():
             self.say('Chỉ dùng khi AMCL/Nav2 đang chạy (nút Chạy Nav2).', gr.RED)
+            return
+        if self.goal_handle is not None or self.goal_station is not None:
+            self.say('Robot đang đi: hủy đường đi (G) trước khi tự dò.', gr.RED)
             return
         from std_srvs.srv import Empty
         if getattr(self, '_global_cli', None) is None:
@@ -320,13 +349,66 @@ class StationMarkerGui(Node):
             self.say('AMCL chưa sẵn sàng (/reinitialize_global_localization): đợi chút rồi '
                      'bấm lại.', gr.RED)
             return
-        self._global_cli.call_async(Empty.Request())
-        self._auto_done = True
+        self._auto_done, self._go_home = True, False
         if self.modes.state in (rm.NAV_STARTING, rm.NAV_READY):
             self.modes.initial_pose = None       # do not pull it back to an old guess
-        self.say('AMCL đang tự dò: lái robot chậm vài mét, xoay một vòng chỗ thoáng tới khi '
-                 'chấm robot đứng yên đúng chỗ. Hành lang giống nhau dễ dò sai: kiểm tra lại.',
-                 gr.AMBER)
+        self._do_glocal(self.glocal.start(time.monotonic()))
+        self.say('Đang tự dò vị trí: robot xoay chậm tại chỗ (tối đa 2 vòng). Để chỗ quanh '
+                 'robot trống.', gr.BLUE)
+
+    def _do_glocal(self, actions):
+        for action in actions:
+            if action == 'reinit':
+                from std_srvs.srv import Empty
+                self._global_cli.call_async(Empty.Request())
+            elif action == 'spin':
+                self._send_spin()
+            elif action == 'cancel_spin' and self._spin_handle is not None:
+                self._spin_handle.cancel_goal_async()
+                self._spin_handle = None
+            elif action == 'done_ok':
+                self.say('Đã tự định vị: kiểm tra chấm robot trên map đúng chỗ, rồi chọn trạm '
+                         'bấm G.', gr.GREEN)
+            elif action == 'done_unsure':
+                std = self.glocal.last_std
+                why = f' (sai số ~{std[0]:.1f} m)' if std else ''
+                self.say('Chưa chắc vị trí' + why + ': chỗ này giống nhiều chỗ khác trên map. '
+                         'Lái robot tới gần góc rẽ / cửa rồi bấm L lại, hoặc chỉ bằng R.',
+                         gr.AMBER)
+            elif action == 'done_blocked':
+                self.say('Không xoay được (vật cản quá gần robot): dời robot ra chỗ thoáng '
+                         'rồi bấm L lại, hoặc chỉ bằng R.', gr.RED)
+
+    def _send_spin(self):
+        if self._spin_client is None or not self._spin_client.server_is_ready():
+            self.glocal.cancel()
+            self.say('Không có Nav2 Spin (/spin): lái robot xoay chậm một vòng bằng tay, '
+                     'AMCL vẫn đang dò; hoặc chỉ bằng R.', gr.AMBER)
+            return
+        goal = self._Spin.Goal()
+        goal.target_yaw = 2.0 * math.pi              # one full turn, slowly (max_turn)
+        try:
+            goal.time_allowance.sec = 60
+        except AttributeError:
+            pass
+        future = self._spin_client.send_goal_async(goal)
+
+        def accepted(fut):
+            handle = fut.result()
+            if handle is None or not handle.accepted:
+                self._spin_result(False)
+                return
+            self._spin_handle = handle
+            handle.get_result_async().add_done_callback(
+                lambda f: self._spin_result(getattr(f.result(), 'status', 0) == 4))
+        future.add_done_callback(accepted)
+
+    def _spin_result(self, ok):
+        # executor thread: the GUI thread ticks the same localizer
+        with self._glocal_lock:
+            self._spin_handle = None
+            actions = self.glocal.on_spin_done(time.monotonic(), ok)
+        self._do_glocal(actions)
 
     def _on_battery(self, msg):
         pct = msg.percentage
@@ -732,8 +814,12 @@ class StationMarkerGui(Node):
         if event:
             self.on_undocked(*event)
         self.check_charging()
-        self.go_home(robot)
-        self.auto_localize(robot)
+        with self._glocal_lock:
+            actions = self.glocal.tick(time.monotonic())
+        self._do_glocal(actions)
+        if not self.glocal.active:
+            self.go_home(robot)
+            self.auto_localize(robot)
         for action in self.modes.tick(self.nav_ready(), robot is not None):
             if action == 'initial_pose' and self.modes.initial_pose is not None:
                 self.send_initial_pose(self.modes.initial_pose)
@@ -769,7 +855,8 @@ class StationMarkerGui(Node):
             'goal_active': self.goal_station is not None,
             'stations': self.data['destinations'], 'selected': self.selected,
             'pick_mode': self.pick_mode == 'station',
-            'place_mode': self.pick_mode == 'robot', 'robot_ok': robot is not None,
+            'place_mode': self.pick_mode == 'robot', 'localizing': self.glocal.active,
+            'robot_ok': robot is not None,
             'message': self.message, 'message_colour': self.message_colour,
             'map_target': f"{self._short(self.maps_dir)}/{self.map_name or 'map'}",
             'saving_map': self.saving_map, **self.battery_view()})

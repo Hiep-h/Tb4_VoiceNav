@@ -266,8 +266,12 @@ def render_left(view):
             size=15)
     _button(d, rects['here'], f'Ở trạm {sel or "?"}  [I]',
             BLUE if nav and sel else (170, 175, 185), size=15)
-    _button(d, rects['localize'], 'Không biết robot ở đâu: để AMCL tự dò  [L]',
-            BLUE if nav else (170, 175, 185), size=14)
+    if view.get('localizing'):
+        _button(d, rects['localize'], 'Đang tự dò vị trí, robot xoay...  [L: dừng]', AMBER,
+                size=14)
+    else:
+        _button(d, rects['localize'], 'Không biết robot ở đâu: tự dò vị trí  [L]',
+                BLUE if nav else (170, 175, 185), size=14)
     placing = view.get('place_mode')
     _button(d, rects['place'], 'Đang đặt...' if placing else 'Đặt robot  [R]',
             AMBER if placing else (BLUE if nav else (170, 175, 185)), size=15)
