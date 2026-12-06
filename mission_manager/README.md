@@ -93,6 +93,11 @@ Mã băm map không khớp thì `import_stations` dừng (thêm `--force` nếu 
 - **Tiếng bíp của robot** (loa Create 3, `beep:=true`): tới trạm "tinh-tinh"; xin nhường đường
   hoặc trên dock mà không sạc "bíp bíp"; dừng khẩn "bííp" dài trầm; pin yếu 3 nốt đi xuống;
   hỏi pin 1–4 tiếng bíp ngắn (< 25 %, < 50 %, < 75 %, ≥ 75 %).
+- **Vòng đèn 6 bóng của robot** (Create 3, `lightring:=true`), nhìn từ xa biết robot đang làm gì:
+  **đỏ nhấp nháy** dừng khẩn; **đỏ** dừng vì có người / bị chặn / trên dock mà không sạc;
+  **vàng nhấp nháy** chờ bỏ hàng hoặc nhận hàng (lại gần robot); **vàng** tạm dừng; **xanh dương**
+  đang đi (cả về dock); **xanh lá** 5 s sau khi giao xong. Rảnh hoặc đang sạc: trả đèn cho Create 3
+  (nó tự hiện mức sạc, lỗi). Tắt mission_manager cũng trả đèn lại.
 - **Hỏi pin bằng giọng nói**: "pin còn bao nhiêu", "kiểm tra pin"… → "Pin còn 65 phần trăm,
   đang sạc." (đọc ở loa, hiện ở Nhật ký, kèm tiếng bíp theo mức pin). Không cần duyệt.
 - **Trên dock mà không sạc**: robot nằm trên dock hơn 1 phút, pin chưa đầy (< 95 %) mà không
@@ -233,6 +238,8 @@ ros2 topic echo /delivery/status
 | `loading_timeout_s`, `unloading_timeout_s` | `300` | Chờ xác nhận nạp/giao quá lâu thì `FAILED`; `0` = không giới hạn |
 | `nav_ack_timeout_s` | `5` | Navigation Client không trả lời thì `FAILED` |
 | `stop_on_person`, `stop_distance_m`, `stop_bearing_deg`, `clear_after_s` | `true`, `0.8`, `35`, `2` | Dừng khi có người phía trước |
+| `approach_stop_distance_m` | `1.2` | Người **đang đi về phía** robot (cờ `approaching` của camera): dừng sớm ở khoảng này. Cờ đo tốc độ lại gần tương đối, ngưỡng `approach_speed` 0,2 m/s của `person_detector_node` phải lớn hơn tốc độ robot, nếu không người đứng yên cũng bị tính là đang lại gần |
+| `lightring`, `beep` | `true`, `true` | Vòng đèn và tiếng bíp của Create 3 |
 | `camera_topic`, `camera_rate_hz` | `/person_detections/image`, `5` | Ảnh camera cho web. Cần `debug_image:=true` ở `person_detector_node`, hoặc trỏ thẳng tới ảnh camera |
 | `map_topic`, `map_frame`, `base_frame` | `/map`, `map`, `base_link` | Bản đồ và vị trí robot |
 | `ros_request_role` | `operator` | Quyền của lệnh gửi qua `/delivery/request` (`admin`, `operator`, `viewer`, `system`) |

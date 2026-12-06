@@ -844,3 +844,54 @@ def test_refused_voice_go_dock_says_why(clock):
     mm.pop_speech()
     r = mm.handle_voice({'request_id': 'v2', 'intent': 'GO_DOCK', 'text': 'về sạc'})
     assert r['decision'] == c.REJECTED and mm.pop_speech()[-1] == r['reason']
+
+
+# ----- H1 light ring, H2 approaching -----
+
+def test_light_ring_follows_the_delivery(mm, clock):
+    assert mm.light_state() is None                       # idle: Create 3's own lights
+    create(mm)
+    assert mm.light_state() == ('blue', False)
+    mm.on_persons(persons((0.6, 0.0)))
+    assert mm.light_state() == ('red', False)              # stopped for a person
+    clock.t += 3
+    mm.on_persons(persons())
+    clock.t += 3
+    mm.on_persons(persons())
+    nav_done(mm)
+    assert mm.light_state() == ('yellow', True)            # come and load
+    mm.handle({'intent': 'CONFIRM_LOADED'}, AN)
+    mm.handle({'intent': 'PAUSE'}, AN)
+    assert mm.light_state() == ('yellow', False)
+    mm.handle({'intent': 'RESUME'}, AN)
+    nav_done(mm)
+    mm.handle({'intent': 'CONFIRM_UNLOADED'}, AN)
+    assert mm.light_state() == ('green', False)            # just delivered
+    clock.t += 6
+    assert mm.light_state() is None
+    mm.handle({'intent': 'EMERGENCY_STOP'}, AN)
+    assert mm.light_state() == ('red', True)
+
+
+def test_light_ring_red_on_dock_without_charging_and_none_while_charging(mm, clock):
+    mm.on_dock_status(True)
+    mm.on_battery(60, charging=True)
+    assert mm.light_state() is None                        # Create 3 shows the charge
+    mm.power['no_charge'] = True
+    assert mm.light_state() == ('red', False)
+
+
+def test_person_walking_towards_the_robot_stops_it_earlier(mm):
+    create(mm)
+    mm.pop_outbox()
+    walking = {'healthy': True, 'persons': [
+        {'distance_m': 1.1, 'bearing_deg': 0.0, 'approaching': True}]}
+    standing = {'healthy': True, 'persons': [
+        {'distance_m': 1.1, 'bearing_deg': 0.0, 'approaching': False}]}
+    mm.on_persons(standing)
+    assert active(mm).state == c.TO_PICKUP                 # 1.1 m standing: fine
+    mm.on_persons(walking)
+    assert active(mm).state == c.BLOCKED                   # 1.1 m walking at it: stop
+    m2 = c.MissionCore({'A': True}, session='x', stop_distance_m=0.8,
+                       approach_stop_distance_m=0.5)
+    assert m2.approach_stop_distance_m == 0.8              # never closer than the normal stop

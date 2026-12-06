@@ -182,6 +182,14 @@ def response(request_id, decision, reason, delivery_id=None, **extra):
     return out
 
 
+# Create 3 light ring (6 LEDs): what the robot is doing, readable from across the room.
+# None = leave the ring to Create 3 itself (idle, charging: it shows the charge level and
+# its own errors, which we must not hide).
+LIGHT_RGB = {'red': (255, 0, 0), 'yellow': (255, 150, 0), 'blue': (0, 70, 255),
+             'green': (0, 200, 40)}
+LIGHT_DONE_S = 5.0          # green this long after a delivery was completed
+
+
 # Create 3 tunes: (frequency Hz, seconds); 0 Hz = a short pause
 BEEP_TUNES = {
     'arrive': [(880, 0.15), (1175, 0.25)],          # "tinh-tinh": arrived at a station
@@ -205,7 +213,7 @@ class MissionCore:
                  stop_bearing_deg=35.0, clear_after_s=2.0, person_stale_s=2.0,
                  voice_ttl_s=120.0, keep_finished=50, auto_confirm_s=0.0,
                  dock_station=None, low_battery_pct=15.0, resume_battery_pct=30.0,
-                 dock_when_idle_s=0.0, task_timeout_s=90.0):
+                 dock_when_idle_s=0.0, task_timeout_s=90.0, approach_stop_distance_m=1.2):
         if voice_policy not in VOICE_POLICIES:
             raise ValueError(f'voice_policy phải là {VOICE_POLICIES}')
         self.clock = clock
@@ -217,6 +225,9 @@ class MissionCore:
         self.nav_ack_timeout_s = nav_ack_timeout_s
         self.stop_on_person = stop_on_person
         self.stop_distance_m = stop_distance_m
+        # someone walking towards the robot: stop earlier, a robot braking right in front
+        # of a walking person feels unsafe (never closer than stop_distance_m)
+        self.approach_stop_distance_m = max(approach_stop_distance_m, stop_distance_m)
         self.stop_bearing_deg = stop_bearing_deg
         self.clear_after_s = clear_after_s
         self.person_stale_s = person_stale_s
@@ -743,7 +754,9 @@ class MissionCore:
             d = p.get('distance_m')
             if d is None or abs(p.get('bearing_deg') or 0.0) > self.stop_bearing_deg:
                 continue
-            if d < self.stop_distance_m and (close is None or d < close['distance_m']):
+            limit = (self.approach_stop_distance_m if p.get('approaching')
+                     else self.stop_distance_m)
+            if d < limit and (close is None or d < close['distance_m']):
                 close = p
         self.person['nearest'] = close
         if close is not None:
@@ -1070,6 +1083,29 @@ class MissionCore:
     def pop_responses(self):
         out, self.responses = self.responses, []
         return out
+
+    def light_state(self, now=None):
+        """(colour, blink) for the Create 3 light ring, or None to give it back to the
+        robot. Most urgent first: stop > blocked > waiting for people > moving > done."""
+        now = self.clock() if now is None else now
+        order = self.orders.get(self.active) if self.active else None
+        state = order.state if order else None
+        if self.estop:
+            return 'red', True
+        if self.person['blocked'] and (state in MOVING or self.power.get('paused')):
+            return 'red', False                    # someone in the way: stopped for them
+        if state == BLOCKED or self.power['no_charge']:
+            return 'red', False
+        if state in (WAIT_LOADING, WAIT_UNLOADING):
+            return 'yellow', True                  # waiting for a person: come here
+        if state == PAUSED or self.power.get('paused'):
+            return 'yellow', False
+        if state in MOVING or self.power['task']:
+            return 'blue', False
+        done = [o.updated_at for o in self.orders.values() if o.state == COMPLETED]
+        if done and now - max(done) <= LIGHT_DONE_S:
+            return 'green', False
+        return None
 
     def snapshot(self):
         """Everything the web page shows."""

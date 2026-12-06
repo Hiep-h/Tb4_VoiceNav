@@ -19,6 +19,7 @@ import math
 import os
 import socket
 import threading
+import time
 
 import numpy as np
 import rclpy
@@ -33,8 +34,8 @@ from std_msgs.msg import Bool, String
 
 from mission_manager.auth import LoginLimiter, Sessions, Store
 from mission_manager.bridge import Bridge
-from mission_manager.core import (BEEP_TUNES, ROLES, SYSTEM, VOICE_POLICIES, Actor,
-                                  MissionCore, battery_beeps)
+from mission_manager.core import (BEEP_TUNES, LIGHT_RGB, ROLES, SYSTEM, VOICE_POLICIES,
+                                  Actor, MissionCore, battery_beeps)
 
 VOICE_INTENT_TOPIC = '/voice/intent'
 NAV_COMMAND_TOPIC = '/navigation/command'
@@ -158,6 +159,7 @@ class MissionManagerNode(Node):
         p('nav_ack_timeout_s', 5.0)
         p('stop_on_person', True)
         p('stop_distance_m', 0.8)
+        p('approach_stop_distance_m', 1.2)   # person walking towards the robot
         p('stop_bearing_deg', 35.0)
         p('clear_after_s', 2.0)
         p('camera_topic', '/person_detections/image')
@@ -175,6 +177,7 @@ class MissionManagerNode(Node):
         p('resume_battery_pct', 30.0)
         p('dock_when_idle_s', 0.0)
         p('beep', True)
+        p('lightring', True)      # Create 3 LED ring shows red / yellow / blue / green
         p('cmd_vel_topic', '/cmd_vel')
         # Humble TB4: Twist; Jazzy and later: TwistStamped. auto = from ROS_DISTRO
         p('cmd_vel_stamped', 'auto')
@@ -216,6 +219,7 @@ class MissionManagerNode(Node):
             nav_ack_timeout_s=float(get('nav_ack_timeout_s')),
             stop_on_person=_bool(get('stop_on_person')),
             stop_distance_m=float(get('stop_distance_m')),
+            approach_stop_distance_m=float(get('approach_stop_distance_m')),
             stop_bearing_deg=float(get('stop_bearing_deg')),
             clear_after_s=float(get('clear_after_s')),
             auto_confirm_s=float(get('auto_confirm_s')),
@@ -248,7 +252,7 @@ class MissionManagerNode(Node):
         self._cmd_vel_pub = self.create_publisher(TwistStamped if self._stamped else Twist,
                                                   get('cmd_vel_topic'), 10)
         self._zero_until = 0.0
-        self._setup_create3(_bool(get('beep')))
+        self._setup_create3(_bool(get('beep')), _bool(get('lightring')))
 
         role = get('ros_request_role')
         if role not in ROLES + ('system',):
@@ -491,10 +495,13 @@ class MissionManagerNode(Node):
                 msg = Twist()
             self._cmd_vel_pub.publish(msg)
 
-    def _setup_create3(self, beep):
-        """Dock/Undock actions, /dock_status and /cmd_audio if irobot_create_msgs is there."""
+    def _setup_create3(self, beep, lightring=False):
+        """Dock/Undock actions, /dock_status, /cmd_audio and /cmd_lightring if
+        irobot_create_msgs is there."""
         self._dock_clients = {}
-        self._audio_pub = None
+        self._audio_pub = self._light_pub = None
+        self._light_on = False          # we override the ring now
+        self._light_blink = False
         try:
             from irobot_create_msgs.action import Dock, Undock
             from irobot_create_msgs.msg import AudioNoteVector, DockStatus
@@ -509,6 +516,44 @@ class MissionManagerNode(Node):
                                  qos_profile_sensor_data)
         if beep:
             self._audio_pub = self.create_publisher(AudioNoteVector, '/cmd_audio', 10)
+        if lightring:
+            try:
+                from irobot_create_msgs.msg import LightringLeds
+            except ImportError:            # old message package: keep dock and beeps
+                self.get_logger().warn('Không có LightringLeds: tắt vòng đèn')
+                return
+            self._light_pub = self.create_publisher(LightringLeds, '/cmd_lightring', 10)
+            self.create_timer(0.5, self._update_light)   # also the blink rate
+
+    def _send_light(self, rgb, override):
+        from irobot_create_msgs.msg import LedColor, LightringLeds
+        msg = LightringLeds()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.override_system = bool(override)
+        msg.leds = [LedColor(red=rgb[0], green=rgb[1], blue=rgb[2]) for _ in range(6)]
+        self._light_pub.publish(msg)
+
+    def _update_light(self):
+        """Re-sent every 0.5 s while overriding; given back to Create 3 when idle."""
+        with self.bridge.lock:
+            want = self.bridge.core.light_state()
+        if want is None:
+            if self._light_on:
+                self._send_light((0, 0, 0), False)
+                self._light_on = False
+            return
+        colour, blink = want
+        dark = blink and self._light_blink          # blink: colour, dark, colour, ...
+        self._light_blink = not self._light_blink if blink else False
+        self._send_light((0, 0, 0) if dark else LIGHT_RGB[colour], True)
+        self._light_on = True
+
+    def release_light(self):
+        """On shutdown: never leave the ring stuck on our last colour."""
+        if self._light_pub is not None and self._light_on:
+            for _ in range(3):
+                self._send_light((0, 0, 0), False)
+                time.sleep(0.05)
 
     def _dock_cancelled(self, seq):
         return getattr(self, '_dock_cancel_seq', 0) >= seq
@@ -616,6 +661,8 @@ def main(args=None):
         pass
     finally:
         node.stop_web()
+        if rclpy.ok():
+            node.release_light()
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()

@@ -170,7 +170,7 @@ def ros_checks(stage, timeout, camera=CAMERA_TOPIC):
         detail = 'có' if msg is not None else f'không nhận được trong {timeout:.0f} s'
         if topic == '/battery_state' and msg is not None:
             pct = None
-            if msg.percentage == msg.percentage:             # not NaN
+            if msg.percentage == msg.percentage and msg.percentage >= 0:   # NaN / -1: unknown
                 pct = msg.percentage * 100 if msg.percentage <= 1.0 else msg.percentage
             checks.append(battery_check(pct, stage))
             continue
