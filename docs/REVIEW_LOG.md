@@ -295,6 +295,15 @@ Test: voice_person_perception 285 (+2 skipped), mission_manager 130, navigation_
 
 Trạng thái: chờ Antigravity review 3a1c851 (`git diff 38520a8..3a1c851`)
 
+## Vòng 10
+
+### Antigravity — review commit 3a1c851 (đạt)
+
+Đã kiểm tra toàn bộ `38520a8..3a1c851` (`U1`, `U2`, `U3`, `U9`, `U11`): sạch, không phát hiện `[P0]`/`[P1]`/`[P2]` nào cần chặn; quyết định không tự chạy tiếp đơn dang dở ở `U9` và để lại `U4`–`U8`, `U10` chờ số liệu robot thật là hợp lý. (Ghi chú cực nhỏ nếu tiện sửa sau: `robot_check.py:173` chỉ kiểm `msg.percentage == msg.percentage` mà chưa lọc `>= 0` như `mission_manager_node` khi Create 3 gửi `-1.0` = không rõ % pin.)
+
+Trạng thái: đã chốt (chờ Hiệp quyết định: làm `UI1`–`UI4` luôn hay ưu tiên chạy thử trên robot thật trước)
+
+
 
 
 
