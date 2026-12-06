@@ -13,7 +13,7 @@ def person_label(person):
     parts = [f"#{person['id']}" if person.get('id') is not None else '#?']
     dist = person.get('distance_m')
     parts.append('?m' if dist is None else f'{dist:.1f}m')
-    if person.get('source') in ('height', 'width', 'ground'):
+    if person.get('source') in ('height', 'width', 'ground', 'close'):
         parts[-1] += '~'  # rough estimate without depth
     b = person.get('bearing_deg', 0.0)
     parts.append('C' if abs(b) < 3 else f"{'L' if b > 0 else 'R'}{abs(b):.0f}")

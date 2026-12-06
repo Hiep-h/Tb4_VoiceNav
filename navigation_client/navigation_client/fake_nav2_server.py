@@ -30,11 +30,10 @@ class FakeNav2Server(Node):
     def __init__(self):
         super().__init__('fake_nav2_server')
         self.declare_parameter('action_name', 'navigate_to_pose')
-        self.declare_parameter('speed', 0.4)
-        self.declare_parameter('start_x', 0.0)
-        self.declare_parameter('start_y', 0.0)
-        self.declare_parameter('start_yaw', 0.0)
-        self.declare_parameter('fail_after_s', 0.0)
+        from rcl_interfaces.msg import ParameterDescriptor
+        loose = ParameterDescriptor(dynamic_typing=True)   # speed:=1 (int) must not crash
+        for name in ('speed', 'start_x', 'start_y', 'start_yaw', 'fail_after_s'):
+            self.declare_parameter(name, 0.4 if name == 'speed' else 0.0, loose)
         self.declare_parameter('publish_tf', True)
         self.declare_parameter('map_frame', 'map')
         self.declare_parameter('base_frame', 'base_link')

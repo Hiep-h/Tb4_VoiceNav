@@ -203,3 +203,23 @@ def test_nav_cmd_words():
     assert describe({'state': 'MOVING', 'station_id': 'B', 'distance_remaining_m': 1.234,
                      'eta_s': 3.1}) == 'MOVING, trạm B, còn 1.23 m, ~3 s'
     assert describe({'state': 'FAILED', 'reason': 'TIMEOUT'}) == 'FAILED, lý do TIMEOUT'
+
+
+def test_rejected_replacement_cancels_the_old_goal():
+    nav, backend, clock, _ = make()
+    nav.navigate_to('A')
+    nav.on_accepted('nav-1', True)
+    nav.navigate_to('B')                       # preempts: no cancel sent first
+    assert backend.cancelled == []
+    nav.on_accepted('nav-2', False)
+    assert backend.cancelled == ['nav-1'] and nav.state == core.FAILED
+
+
+def test_lost_cancel_does_not_stay_moving_forever():
+    nav, backend, clock, _ = make()
+    nav.navigate_to('A')
+    nav.on_accepted('nav-1', True)
+    nav.cancel_navigation()
+    clock.t += nav.CANCEL_WAIT_S + 1
+    nav.tick()
+    assert nav.state == core.CANCELED

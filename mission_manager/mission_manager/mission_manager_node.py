@@ -440,7 +440,12 @@ class MissionManagerNode(Node):
                 self._zero_until = self._now() + 1.5   # zero velocity for 1.5 s
                 self._beep('stop')
             elif action in ('DOCK', 'UNDOCK'):
-                self._dock_action(action)
+                # waiting for the action server must not hold the bridge lock (e-stop,
+                # person stop and the zero-velocity loop all need it)
+                threading.Thread(target=self._dock_action, args=(action,),
+                                 daemon=True).start()
+            elif action == 'CANCEL_DOCK':
+                self._cancel_dock()
             else:
                 self._nav_pub.publish(String(data=dumps(cmd)))
                 self.get_logger().info(f'→ Navigation Client: {cmd}')
@@ -509,6 +514,7 @@ class MissionManagerNode(Node):
             self.bridge.feed_dock_result(action, False)
             return
         self.get_logger().info(f'→ /{action.lower()}')
+        self._dock_cancel = False
         future = client.send_goal_async(kind.Goal())
 
         def accepted(fut):
@@ -516,13 +522,30 @@ class MissionManagerNode(Node):
             if handle is None or not handle.accepted:
                 self.bridge.feed_dock_result(action, False)
                 return
+            self._dock_handle = handle
+            if getattr(self, '_dock_cancel', False):     # e-stop came before the accept
+                handle.cancel_goal_async()
             handle.get_result_async().add_done_callback(done)
 
         def done(fut):
-            result = fut.result().result
-            docked = bool(getattr(result, 'is_docked', action == 'DOCK'))
+            from action_msgs.msg import GoalStatus
+            self._dock_handle = None
+            res = fut.result()
+            if res is None or res.status != GoalStatus.STATUS_SUCCEEDED:
+                # aborted / cancelled: is_docked defaults to False, which must not read
+                # as "undocked" (the robot would drive off with Nav2 while still docked)
+                self.bridge.feed_dock_result(action, False)
+                return
+            docked = bool(getattr(res.result, 'is_docked', action == 'DOCK'))
             self.bridge.feed_dock_result(action, docked if action == 'DOCK' else not docked)
         future.add_done_callback(accepted)
+
+    def _cancel_dock(self):
+        self._dock_cancel = True
+        handle = getattr(self, '_dock_handle', None)
+        if handle is not None:
+            self.get_logger().info('→ hủy /dock hoặc /undock')
+            handle.cancel_goal_async()
 
     def _beep(self, kind):
         if self._audio_pub is None:

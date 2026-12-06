@@ -47,6 +47,7 @@ class NavBackend:
 
 
 class NavigationCore:
+    CANCEL_WAIT_S = 15.0    # no answer to a cancel after this: report it anyway
 
     def __init__(self, stations, backend, clock, goal_timeout_s=0.0, on_change=None):
         self.stations = stations
@@ -65,6 +66,8 @@ class NavigationCore:
         self.eta_s = None
         self.recoveries = 0
         self._cancel_reason = None   # why we cancelled (TIMEOUT vs user)
+        self._cancel_at = None       # when the cancel was sent (give up waiting after a while)
+        self._replaced_goal = None   # goal preempted by the current one, until it is accepted
 
     # ---- operations from Mission Manager
 
@@ -81,6 +84,11 @@ class NavigationCore:
             return self._reply(False, request_id, NAV2_UNAVAILABLE)
         goal_id = f'nav-{next(self._ids)}'
         preempted = self.state == MOVING
+        # Nav2 preempts the running goal with the new one (no cancel first: a cancel in
+        # flight makes bt_navigator drop the new goal too). Remember it in case the new
+        # goal is rejected, so the old one does not keep driving unnoticed.
+        self._replaced_goal = self.goal_id if preempted else None
+        self._cancel_at = None
         self.started_at = self.clock()
         self.distance_remaining_m = None
         self.eta_s = None
@@ -94,6 +102,7 @@ class NavigationCore:
         if self.state != MOVING:
             return self._reply(False, request_id, NOT_MOVING)
         self._cancel_reason = None
+        self._cancel_at = self.clock()
         self.backend.cancel(self.goal_id)
         return self._reply(True, request_id, CANCEL_REQUESTED, self.goal_id)
 
@@ -112,10 +121,19 @@ class NavigationCore:
 
     def tick(self):
         """Call periodically: cancels a goal that runs past goal_timeout_s."""
+        now = self.clock()
         if (self.state == MOVING and self.goal_timeout_s > 0 and self._cancel_reason is None
-                and self.clock() - self.started_at > self.goal_timeout_s):
+                and now - self.started_at > self.goal_timeout_s):
             self._cancel_reason = TIMEOUT
+            self._cancel_at = now
             self.backend.cancel(self.goal_id)
+        if self.state == MOVING and self._cancel_at is not None and \
+                now - self._cancel_at > self.CANCEL_WAIT_S:
+            # Nav2 never confirmed the cancel (message lost / server gone): do not stay
+            # MOVING forever
+            self._cancel_at = None
+            self._set(FAILED if self._cancel_reason == TIMEOUT else CANCELED,
+                      TIMEOUT if self._cancel_reason == TIMEOUT else None)
 
     # ---- callbacks from the backend
 
@@ -123,7 +141,12 @@ class NavigationCore:
         if goal_id != self.goal_id or self.state != MOVING:
             return
         if not accepted:
+            if getattr(self, '_replaced_goal', None):
+                self.backend.cancel(self._replaced_goal)   # do not let the old goal run on
+                self._replaced_goal = None
             self._set(FAILED, GOAL_REJECTED)
+        else:
+            self._replaced_goal = None
 
     def on_feedback(self, goal_id, distance_remaining_m=None, eta_s=None, recoveries=None):
         if goal_id != self.goal_id or self.state != MOVING:

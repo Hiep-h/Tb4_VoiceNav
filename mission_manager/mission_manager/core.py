@@ -232,7 +232,8 @@ class MissionCore:
         self.spoken = []             # (t, text) last sentences, for the web
         self.estop = False
         self.power = {'percent': None, 'charging': False, 'docked': None, 'task': None,
-                      'task_since': None, 'waiting_charge': False, 'undock_failed': False}
+                      'task_since': None, 'waiting_charge': False, 'undock_failed': False,
+                      'paused': False}
         self.idle_since = self.clock()
         self._dock_retry_at = 0.0
 
@@ -474,7 +475,10 @@ class MissionCore:
         self.estop = True
         if self.power['task'] == 'TO_DOCK':
             self._stop_nav()
-            self.power['task'] = None
+        elif self.power['task'] in ('DOCKING', 'UNDOCKING'):
+            self.outbox.append({'action': 'CANCEL_DOCK'})   # Create 3 /dock, /undock
+        if self.power['task']:
+            self.power.update(task=None, task_since=None, paused=False)
         text = f'DỪNG KHẨN ({actor.label})'
         if self.active:
             order = self.orders[self.active]
@@ -517,6 +521,8 @@ class MissionCore:
         return response(rid, ACCEPTED, 'Robot về trạm sạc')
 
     def _undock_request(self, rid, req, actor, now):
+        if self.estop:
+            return response(rid, REJECTED, 'Đang dừng khẩn')
         if self.power['task']:
             return response(rid, REJECTED, f"Robot {TASK_TEXT[self.power['task']]}")
         if self.power['docked'] is False:
@@ -532,12 +538,16 @@ class MissionCore:
         if self.dock_station and self.stations.get(self.dock_station):
             self.power['task'] = 'TO_DOCK'
             self._nav_to(self.dock_station, now)
+        elif self.dock_station:
+            # configured but not marked: docking here would try in the middle of the room
+            self._dock_failed(f'Trạm sạc {self.dock_station} chưa có vị trí: đánh dấu nó '
+                              'trong cửa sổ trạm')
         else:
             self.power['task'] = 'DOCKING'
             self.outbox.append({'action': 'DOCK'})
 
     def _undock(self, now):
-        self.power.update(task='UNDOCKING', task_since=now, undock_failed=False)
+        self.power.update(task='UNDOCKING', task_since=now, undock_failed=False, paused=False)
         self.outbox.append({'action': 'UNDOCK'})
 
     # ---------- voice ----------
@@ -675,15 +685,18 @@ class MissionCore:
         now = self.clock()
         if not isinstance(msg, dict):
             return
+        if not msg.get('healthy', True):
+            # detector behind (slow YOLO) or camera lost: not "nobody there". Keep the
+            # current block; tick() lets it go after person_stale_s (Nav2 still avoids).
+            return
         self.person['last_seen'] = now
         close = None
-        if msg.get('healthy', True):
-            for p in msg.get('persons') or []:
-                d = p.get('distance_m')
-                if d is None or abs(p.get('bearing_deg') or 0.0) > self.stop_bearing_deg:
-                    continue
-                if d < self.stop_distance_m and (close is None or d < close['distance_m']):
-                    close = p
+        for p in msg.get('persons') or []:
+            d = p.get('distance_m')
+            if d is None or abs(p.get('bearing_deg') or 0.0) > self.stop_bearing_deg:
+                continue
+            if d < self.stop_distance_m and (close is None or d < close['distance_m']):
+                close = p
         self.person['nearest'] = close
         if close is not None:
             self.person['clear_since'] = None
@@ -694,7 +707,15 @@ class MissionCore:
             self._maybe_clear(now)
 
     def _block(self, person):
-        if not self.stop_on_person or not self.active:
+        if not self.stop_on_person:
+            return
+        if not self.active and self.power['task'] == 'TO_DOCK' and not self.power.get('paused'):
+            self._stop_nav()                       # going to the dock: stop for people too
+            self.power['paused'] = True
+            self._log(f"Có người cách {person['distance_m']:.1f} m, dừng đường về trạm sạc")
+            self._say('Xin nhường đường cho robot.')
+            return
+        if not self.active:
             return
         order = self.orders[self.active]
         if order.state not in MOVING:
@@ -712,6 +733,10 @@ class MissionCore:
         if now - self.person['clear_since'] < self.clear_after_s:
             return
         self.person.update(blocked=False, clear_since=None, nearest=None)
+        if self.power.get('paused') and self.power['task'] == 'TO_DOCK' and not self.estop:
+            self.power.update(paused=False, task_since=now)
+            self._log('Hết người cản, đi tiếp về trạm sạc')
+            self._nav_to(self.dock_station, now)
         if self.active and self.orders[self.active].state == BLOCKED:
             order = self.orders[self.active]
             self._event(order, 'Hết người cản, đi tiếp')
@@ -728,6 +753,14 @@ class MissionCore:
     def on_dock_result(self, action, ok):
         """Result of the Dock / Undock action (action = 'DOCK' or 'UNDOCK')."""
         now = self.clock()
+        expected = {'DOCK': 'DOCKING', 'UNDOCK': 'UNDOCKING'}.get(action)
+        if self.power['task'] != expected:
+            # cancelled (emergency stop) or timed out already: only record the dock state
+            if action == 'DOCK' and ok:
+                self.power['docked'] = True
+            elif action == 'UNDOCK' and ok:
+                self.power['docked'] = False
+            return
         self.power.update(task=None, task_since=None)
         if action == 'DOCK':
             if ok:
@@ -796,7 +829,15 @@ class MissionCore:
                 now - p['task_since'] > self.task_timeout_s:
             if p['task'] == 'TO_DOCK':
                 self._stop_nav()
-            self._dock_failed(f"Quá lâu: robot {TASK_TEXT[p['task']]}")
+            if p['task'] == 'UNDOCKING':
+                self.outbox.append({'action': 'CANCEL_DOCK'})
+                p.update(task=None, task_since=None, undock_failed=True)
+                self._log('Quá lâu: robot không rời được dock. Bấm "Rời dock" để thử lại')
+                self._say('Không rời được dock.')
+            else:
+                if p['task'] == 'DOCKING':
+                    self.outbox.append({'action': 'CANCEL_DOCK'})
+                self._dock_failed(f"Quá lâu: robot {TASK_TEXT[p['task']]}")
         pct = p['percent']
         if pct is not None:
             if not p['waiting_charge'] and pct < self.low_battery_pct and not p['charging']:
@@ -937,7 +978,7 @@ class MissionCore:
 
     def pop_outbox(self):
         out, self.outbox = self.outbox, []
-        return out
+        return _drop_cancel_before_new_goal(out)
 
     def pop_changed(self):
         ids, self.changed = self.changed, []
@@ -985,3 +1026,16 @@ def _station(value):
 
 def _nav_reason(reason):
     return NAV_REASON_TEXT.get(reason, reason or 'không rõ lý do')
+
+
+def _drop_cancel_before_new_goal(commands):
+    """CANCEL followed by NAVIGATE_TO in the same batch: send only the new goal. Nav2
+    preempts the running goal by itself; a cancel still in flight makes bt_navigator
+    drop the new goal as well (Humble), so the robot would stop instead of re-routing."""
+    out = []
+    for i, cmd in enumerate(commands):
+        if cmd.get('action') == 'CANCEL' and any(
+                later.get('action') == 'NAVIGATE_TO' for later in commands[i + 1:]):
+            continue
+        out.append(cmd)
+    return out

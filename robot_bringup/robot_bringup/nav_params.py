@@ -8,7 +8,10 @@ these values change:
                      FollowPath.max_vel_theta                   <= max_turn
                      FollowPath.trans_stopped_velocity          <= max_speed / 2
   behavior_server    max_rotational_vel                         <= max_turn
+                     min_rotational_vel                         <= max_turn (Spin clamps
+                                                                  between them: lo <= hi)
   velocity_smoother  max_velocity [x, y, theta] (when present)  <= max_speed, max_turn
+                     min_velocity [x, y, theta] (reverse, turn right) >= -max_speed, -max_turn
   costmaps           robot_radius, inflation_radius (only when given: a tray makes the
                      robot wider than 0.175 m)
 
@@ -70,6 +73,9 @@ def limit_params(data, max_speed=DEFAULT_MAX_SPEED, max_turn=DEFAULT_MAX_TURN,
     behavior = _params(data, 'behavior_server')
     if _lower(behavior, 'max_rotational_vel', max_turn):
         changed.append(f'behavior_server.max_rotational_vel={behavior["max_rotational_vel"]}')
+    if behavior and isinstance(behavior.get('max_rotational_vel'), (int, float)) and \
+            _lower(behavior, 'min_rotational_vel', behavior['max_rotational_vel']):
+        changed.append(f'behavior_server.min_rotational_vel={behavior["min_rotational_vel"]}')
 
     smoother = _params(data, 'velocity_smoother')
     if smoother and isinstance(smoother.get('max_velocity'), list) and \
@@ -79,6 +85,13 @@ def limit_params(data, max_speed=DEFAULT_MAX_SPEED, max_turn=DEFAULT_MAX_TURN,
         if new != [vx, vy, vt]:
             smoother['max_velocity'] = new
             changed.append(f'velocity_smoother.max_velocity={new}')
+    if smoother and isinstance(smoother.get('min_velocity'), list) and \
+            len(smoother['min_velocity']) == 3:
+        vx, vy, vt = smoother['min_velocity']          # negative: reversing, turning right
+        new = [max(vx, -(max_speed or -vx)), vy, max(vt, -(max_turn or -vt))]
+        if new != [vx, vy, vt]:
+            smoother['min_velocity'] = new
+            changed.append(f'velocity_smoother.min_velocity={new}')
 
     for costmap in ('local_costmap', 'global_costmap'):
         cfg = ((data.get(costmap) or {}).get(costmap) or {}).get('ros__parameters')

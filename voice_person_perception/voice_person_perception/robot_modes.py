@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import os
 import signal
+import functools
 import subprocess
+import threading
 import time
 
 IDLE = 'IDLE'
@@ -60,30 +62,46 @@ class Proc:
 
     def start(self):
         os.makedirs(os.path.dirname(self.log_path), exist_ok=True)
-        log = open(self.log_path, 'w', encoding='utf-8')
-        log.write('$ ' + ' '.join(self.cmd) + '\n')
-        log.flush()
-        self.proc = self._popen(self.cmd, stdout=log, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL, start_new_session=True)
-        log.close()
+        with open(self.log_path, 'w', encoding='utf-8') as log:   # closed even if Popen fails
+            log.write('$ ' + ' '.join(self.cmd) + '\n')
+            log.flush()
+            self.proc = self._popen(self.cmd, stdout=log, stderr=subprocess.STDOUT,
+                                    stdin=subprocess.DEVNULL, start_new_session=True)
 
     def running(self):
         return self.proc is not None and self.proc.poll() is None
 
     def stop(self, wait_s=10.0):
         """Ctrl+C first (nodes shut down cleanly), then harder."""
-        if not self.running():
+        if self.proc is None:
             return
-        for sig, wait in ((signal.SIGINT, wait_s), (signal.SIGTERM, 3.0), (signal.SIGKILL, 2.0)):
+        if self.running():
+            for sig, wait in ((signal.SIGINT, wait_s), (signal.SIGTERM, 3.0),
+                              (signal.SIGKILL, 2.0)):
+                try:
+                    self._killpg(self.proc.pid, sig)
+                except (ProcessLookupError, PermissionError):
+                    break
+                try:
+                    self.proc.wait(timeout=wait)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        # the launch process may be gone while its nodes (same process group) live on
+        for sig in (signal.SIGTERM, signal.SIGKILL):
             try:
                 self._killpg(self.proc.pid, sig)
-            except (ProcessLookupError, PermissionError):
-                return
-            try:
-                self.proc.wait(timeout=wait)
-                return
-            except subprocess.TimeoutExpired:
-                continue
+            except (ProcessLookupError, PermissionError, OSError):
+                break
+            time.sleep(0.5)
+
+
+def _locked(method):
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
 
 
 class RobotModes:
@@ -99,6 +117,8 @@ class RobotModes:
         self.initial_pose = None
         self._next_pose = 0.0
         self._started = 0.0
+        # start/stop run in a worker thread while the GUI calls tick() every frame
+        self._lock = threading.RLock()
 
     # ----- control
 
@@ -111,6 +131,7 @@ class RobotModes:
             self.procs.append(p)
         self._started = self.clock()
 
+    @_locked
     def start_mapping(self):
         self.stop()
         self._start(mapping_commands(self._has), 'mapping')
@@ -118,6 +139,7 @@ class RobotModes:
         if not self._has('robot_bringup'):
             self.detail = 'không có robot_bringup: dùng SLAM gốc của TurtleBot 4'
 
+    @_locked
     def start_navigation(self, map_yaml, initial_pose=None):
         """initial_pose (x, y, yaw): where the robot stands on this map, sent to AMCL."""
         self.stop()
@@ -130,6 +152,7 @@ class RobotModes:
         self.initial_pose = initial_pose
         self._next_pose = self.clock() + 5.0     # give map server and AMCL time to come up
 
+    @_locked
     def stop(self):
         for p in self.procs:
             p.stop()
@@ -137,6 +160,7 @@ class RobotModes:
         self.state = IDLE
         self.initial_pose = None
 
+    @_locked
     def set_initial_pose(self, pose):
         """The robot is here (e.g. at the selected station): send it to AMCL again."""
         self.initial_pose = pose
@@ -146,6 +170,16 @@ class RobotModes:
 
     def tick(self, nav_ready, localized):
         """Returns a list of things for the GUI to do now: 'initial_pose'."""
+        # a start/stop is running in the worker thread: do not read its half-stopped
+        # processes as a crash, and never wait for it here (the GUI would freeze)
+        if not self._lock.acquire(blocking=False):
+            return []
+        try:
+            return self._tick(nav_ready, localized)
+        finally:
+            self._lock.release()
+
+    def _tick(self, nav_ready, localized):
         now = self.clock()
         todo = []
         if self.procs and not all(p.running() for p in self.procs):

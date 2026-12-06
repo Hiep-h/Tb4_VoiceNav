@@ -716,6 +716,8 @@ class StationMarkerGui(Node):
         if key in (65535, 65288, 65439, 8, 127):  # Delete / Backspace (GTK and Qt codes)
             self.clear_pose()
             return True
+        if not sg.is_char_key(key):
+            return True                  # arrows, Home, Menu...: never a command
         key &= 0xFF
         if key in (ord('q'), ord('Q'), 27):
             return False

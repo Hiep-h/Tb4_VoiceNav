@@ -109,8 +109,10 @@ def test_size_distance_full_body_and_close_up():
     # sitting at the laptop: feet cut off, shoulders 250 px wide -> 500 * 0.5 / 250 = 1.0 m
     d, src = size_distance_m((200, 80, 450, 480), shape, fx)
     assert src == 'width' and abs(d - 1.0) < 1e-6
-    # head cut off: no estimate
-    assert size_distance_m((200, 0, 450, 480), shape, fx) == (None, None)
+    # head and feet cut off, box fills the frame: right in front of the lens
+    assert size_distance_m((200, 0, 450, 480), shape, fx)[1] == 'close'
+    # head cut off, small box high in the frame: no estimate
+    assert size_distance_m((200, 0, 450, 200), shape, fx) == (None, None)
     # implausible (tiny box -> 40 m) rejected
     assert size_distance_m((300, 100, 302, 121), shape, fx) == (None, None)
 
@@ -158,3 +160,9 @@ def test_size_distance_ground_when_head_cut_off():
     assert src == 'ground' and abs(d - 500 * 0.24 / 160) < 1e-6
     # off by default: falls back to None as before
     assert size_distance_m((200, 0, 450, 400), shape, fx) == (None, None)
+
+
+def test_person_filling_the_frame_is_close_not_unknown():
+    from voice_person_perception.person_math import size_distance_m
+    d, src = size_distance_m((100, 0, 500, 480), (480, 640), 500.0)   # head and feet cut
+    assert src == 'close' and d <= 0.5

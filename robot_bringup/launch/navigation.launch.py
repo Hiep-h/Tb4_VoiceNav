@@ -33,8 +33,9 @@ def setup(context):
     get = lambda name: LaunchConfiguration(name).perform(context)  # noqa: E731
     map_yaml = os.path.abspath(os.path.expanduser(get('map')))
     if not os.path.isfile(map_yaml):
-        return [LogInfo(msg=f'[robot_bringup] KHÔNG THẤY MAP {map_yaml}: lưu map trước '
-                            '(station_marker_gui, phím M) hoặc sửa map:=')]
+        # fail the launch: a silent "nothing started" looked like Nav2 hanging
+        raise RuntimeError(f'[robot_bringup] KHÔNG THẤY MAP {map_yaml}: lưu map trước '
+                           '(station_marker_gui, phím M) hoặc sửa map:=')
     source = get('nav2_params')
     source = nav.tb4_nav2_yaml() if source in ('', 'default') else os.path.expanduser(source)
     target = os.path.expanduser('~/.ros/robot_bringup/nav2_limited.yaml')

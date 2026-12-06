@@ -189,10 +189,15 @@ class PersonDetectorNode(Node):
     def _publish(self):
         now_mono = time.monotonic()
         frame_age = None if self._last_frame_rx is None else now_mono - self._last_frame_rx
-        healthy = frame_age is not None and frame_age < float(
-            self.get_parameter('stale_after_s').value)
-        fresh = now_mono - self._persons_rx < float(self.get_parameter('result_ttl_s').value)
-        persons = self._persons if (healthy and fresh) else []
+        result_age = now_mono - self._persons_rx
+        stale = float(self.get_parameter('stale_after_s').value)
+        # healthy = a detection result (not just a camera frame) is recent. A slow YOLO
+        # (CPU, > result_ttl_s per frame) must read as "detector behind", never as
+        # "nobody there"; results are kept for at least two inference periods.
+        healthy = frame_age is not None and frame_age < stale and result_age < stale
+        ttl = max(float(self.get_parameter('result_ttl_s').value),
+                  2.0 / max(0.1, float(self.get_parameter('infer_rate_hz').value)))
+        persons = self._persons if (healthy and result_age < ttl) else []
         stamp = self.get_clock().now().nanoseconds * 1e-9
         msg = String()
         msg.data = contract.dumps(contract.make_person_message(stamp, persons, healthy,

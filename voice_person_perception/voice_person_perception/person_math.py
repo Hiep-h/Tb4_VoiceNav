@@ -67,6 +67,10 @@ def size_distance_m(bbox, frame_shape, fx, person_height_m=1.7, shoulder_m=0.5,
         dist, source = fx * camera_height_m / below, 'ground'
     elif head_visible and x2 - x1 > 1:
         dist, source = fx * shoulder_m / (x2 - x1), 'width'
+    elif not head_visible and not feet_visible and y2 - y1 > 0.8 * h:
+        # head and feet both cut off: someone right in front of the lens (also inside the
+        # stereo blind zone). The most dangerous case must not read as "no distance".
+        return float(min_m), 'close'
     else:
         return None, None
     return (float(dist), source) if min_m <= dist <= max_m else (None, None)

@@ -37,7 +37,8 @@ class Nav2Backend(core.NavBackend):
     def send(self, goal_id, pose, frame):
         goal = NavigateToPose.Goal()
         goal.pose.header.frame_id = frame
-        goal.pose.header.stamp = self.node.get_clock().now().to_msg()
+        # stamp 0 = "latest TF": a fixed goal in the map frame needs no time, and the
+        # laptop clock is not the robot's (now() over wifi gives extrapolation errors)
         goal.pose.pose.position.x = pose.x
         goal.pose.pose.position.y = pose.y
         qx, qy, qz, qw = pose.quaternion()
@@ -99,8 +100,11 @@ class NavigationClientNode(Node):
         super().__init__('navigation_client')
         self.declare_parameter('stations_file', 'auto')
         self.declare_parameter('action_name', '/navigate_to_pose')
-        self.declare_parameter('goal_timeout_s', 0.0)   # 0 = no limit
-        self.declare_parameter('status_rate_hz', 1.0)
+        # dynamic typing: goal_timeout_s:=120 (an int from the command line) must not crash
+        from rcl_interfaces.msg import ParameterDescriptor
+        loose = ParameterDescriptor(dynamic_typing=True)
+        self.declare_parameter('goal_timeout_s', 0.0, loose)   # 0 = no limit
+        self.declare_parameter('status_rate_hz', 1.0, loose)
         get = lambda name: self.get_parameter(name).value  # noqa: E731
 
         path = get('stations_file')

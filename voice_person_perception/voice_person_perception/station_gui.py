@@ -91,6 +91,17 @@ def occupancy_to_image(data, width, height):
     return Image.fromarray(np.flipud(img), mode='L')
 
 
+def is_char_key(key):
+    """True for a plain character from cv2.waitKeyEx. Special keys (X11 keysyms
+    0xFF00-0xFFFF: arrows, Home, Menu; Qt codes 0x01000000+) must be ignored: masked to
+    a byte, Left (0xFF51) would read as 'Q' (quit, stops SLAM/Nav2) and Menu as 'g'."""
+    if key is None or key < 0:
+        return False
+    if key >= 0x01000000 or (key & 0xFF00) == 0xFF00:
+        return False
+    return True
+
+
 WALL_WARN_M = 0.4   # robot radius 0.17 m + Nav2 inflation: closer stations are hard to reach
 
 

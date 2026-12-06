@@ -85,7 +85,9 @@ def test_second_order_waits_in_queue_then_starts(mm):
     mm.handle({'intent': 'CANCEL'}, AN)          # cancels the active one
     assert mm.active == r['delivery_id'] and active(mm).state == c.TO_PICKUP
     out = mm.pop_outbox()
-    assert out[-2]['action'] == 'CANCEL' and out[-1]['station_id'] == 'B'
+    # no CANCEL right before the new goal: Nav2 preempts (a cancel in flight drops both)
+    assert [o['action'] for o in out[-2:]] != ['CANCEL', 'NAVIGATE_TO']
+    assert out[-1]['station_id'] == 'B' and all(o['action'] != 'CANCEL' for o in out)
 
 
 @pytest.mark.parametrize('src,dst,word', [
@@ -598,7 +600,7 @@ def test_new_order_cancels_trip_to_dock(clock):
     mm.pop_outbox()
     create(mm)
     out = mm.pop_outbox()
-    assert out[0]['action'] == 'CANCEL' and out[-1]['station_id'] == 'A'
+    assert out == [out[-1]] and out[-1]['station_id'] == 'A'   # preempts the dock trip
     assert mm.power['task'] is None
 
 
@@ -654,3 +656,73 @@ def test_dock_failure_backs_off(clock):
     clock.t += 60
     mm.tick()
     assert mm.power['task'] == 'TO_DOCK'
+
+
+# ----- safety fixes (review 05/12) -----
+
+def test_undock_refused_during_emergency_stop(clock):
+    mm = dock_mm(clock)
+    mm.on_dock_status(True)
+    mm.handle({'intent': 'EMERGENCY_STOP'}, AN)
+    mm.pop_outbox()
+    assert mm.handle({'intent': 'UNDOCK'}, AN)['decision'] == c.REJECTED
+    assert mm.pop_outbox() == []
+
+
+def test_emergency_stop_cancels_dock_and_undock_actions(clock):
+    mm = dock_mm(clock)
+    mm.on_dock_status(True)
+    mm.handle({'intent': 'UNDOCK'}, AN)
+    mm.pop_outbox()
+    mm.handle({'intent': 'EMERGENCY_STOP'}, AN)
+    out = mm.pop_outbox()
+    assert {'action': 'CANCEL_DOCK'} in out and mm.power['task'] is None
+    mm.on_dock_result('UNDOCK', False)                  # the cancelled action reports back
+    assert not mm.power['undock_failed'] and mm.pop_speech() == ['Dừng khẩn cấp.']
+
+
+def test_person_stops_robot_on_its_way_to_the_dock(clock):
+    mm = dock_mm(clock)
+    mm.on_dock_status(False)
+    mm.handle({'intent': 'GO_DOCK'}, AN)
+    mm.pop_outbox()
+    mm.on_persons(persons((0.6, 0.0)))
+    assert mm.pop_outbox()[-1]['action'] == 'CANCEL' and mm.power['paused']
+    mm.on_persons(persons())
+    clock.t += 2.5
+    mm.on_persons(persons())
+    assert nav_last(mm)['station_id'] == 'S' and not mm.power['paused']
+    nav_done(mm)
+    assert mm.pop_outbox() == [{'action': 'DOCK'}]
+
+
+def test_undock_timeout_does_not_retry_forever(clock):
+    mm = dock_mm(clock, task_timeout_s=10.0)
+    mm.on_dock_status(True)
+    create(mm)
+    mm.pop_outbox()
+    clock.t += 11
+    mm.tick()
+    assert mm.pop_outbox() == [{'action': 'CANCEL_DOCK'}] and mm.power['undock_failed']
+    clock.t += 1
+    mm.tick()
+    assert mm.pop_outbox() == []                        # waits for the "Rời dock" button
+
+
+def test_dock_station_without_pose_does_not_dock_in_the_middle_of_the_room(clock):
+    mm = MissionCore({'A': True, 'B': True, 'S': False}, clock=clock, session='t',
+                     dock_station='S')
+    mm.on_dock_status(False)
+    mm.handle({'intent': 'GO_DOCK'}, AN)
+    assert mm.pop_outbox() == [] and mm.power['task'] is None
+
+
+def test_unhealthy_detector_does_not_clear_a_block(mm, clock):
+    create(mm)
+    mm.pop_outbox()
+    mm.on_persons(persons((0.6, 0.0)))
+    assert active(mm).state == c.BLOCKED
+    for _ in range(5):                       # slow YOLO: "healthy: false, persons: []"
+        clock.t += 1
+        mm.on_persons(persons(healthy=False))
+    assert active(mm).state == c.BLOCKED       # old code resumed here after 2 s

@@ -24,7 +24,8 @@ def test_default_limits_slow_the_tb4_down(data):
     assert fp['max_vel_x'] == 0.15 and fp['max_speed_xy'] == 0.15
     assert fp['max_vel_theta'] == 0.5 and fp['trans_stopped_velocity'] == 0.075
     assert data['behavior_server']['ros__parameters']['max_rotational_vel'] == 0.5
-    assert len(changed) == 6
+    assert len(changed) == 7    # + velocity_smoother.min_velocity (reverse, turn right)
+    assert data['velocity_smoother']['ros__parameters']['min_velocity'] == [-0.15, 0.0, -0.5]
     assert data['velocity_smoother']['ros__parameters']['max_velocity'][0] == 0.15
     # nothing else touched
     assert fp['min_vel_x'] == 0.0 and fp['acc_lim_x'] == 2.5
@@ -64,3 +65,10 @@ def test_write_limited_roundtrip(tmp_path):
 @pytest.mark.parametrize('text,value', [('none', None), ('', None), ('0.2', 0.2), (' AUTO', None)])
 def test_optional_float(text, value):
     assert nav.optional_float(text) == value
+
+
+def test_slow_turn_keeps_spin_min_below_max_and_limits_reverse(data):
+    nav.limit_params(data, max_speed=0.15, max_turn=0.3)
+    beh = data['behavior_server']['ros__parameters']
+    assert beh['max_rotational_vel'] == 0.3 and beh['min_rotational_vel'] <= 0.3
+    assert data['velocity_smoother']['ros__parameters']['min_velocity'] == [-0.15, 0.0, -0.3]

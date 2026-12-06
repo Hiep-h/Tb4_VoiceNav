@@ -105,3 +105,11 @@ def test_wall_clearance_and_warning():
     assert sg.clearance_warning('B', view, {'x': 2.0, 'y': 2.0}) is None
     assert 'vùng xám' in sg.clearance_warning('C', view, {'x': 2.0, 'y': 0.2})
     assert 'ngoài map' in sg.clearance_warning('D', view, {'x': 9.0, 'y': 9.0})
+
+
+def test_special_keys_are_not_commands():
+    for k in (0xFF51, 0xFF52, 0xFF50, 0xFF67, 0x01000012, -1):   # Left Up Home Menu QtLeft none
+        assert not sg.is_char_key(k)
+    for c in 'qQ g12 ':
+        assert sg.is_char_key(ord(c))
+    assert sg.is_char_key(0x100000 | ord('q'))                   # with a modifier flag

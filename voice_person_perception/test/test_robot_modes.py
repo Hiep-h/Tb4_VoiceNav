@@ -31,7 +31,11 @@ class Clock:
 def killpg_for(stubborn=0):
     def killpg(pid, sig):
         p = next(i for i in FakePopen.instances if i.pid == pid)
+        if p.code is not None and not getattr(p, 'orphans', False):
+            raise ProcessLookupError(pid)          # the whole group is gone
         p.signals.append(sig)
+        if getattr(p, 'orphans', False) and p.code is not None:
+            p.orphans = False                      # nodes left behind die now
         if len(p.signals) > stubborn:
             p.code = -sig
     return killpg
@@ -107,3 +111,31 @@ def test_fallback_warns_about_speed(tmp_path):
     m, _ = modes(tmp_path, has_bringup=False)
     m.start_navigation('/m/lab.yaml')
     assert len(m.procs) == 2 and 'KHÔNG giới hạn tốc độ' in m.text()
+
+
+def test_nodes_left_after_the_launch_died_are_killed(tmp_path):
+    m, _ = modes(tmp_path)
+    m.start_mapping()
+    p = FakePopen.instances[0]
+    p.code, p.orphans = 1, True                # launch crashed, its nodes still running
+    m.stop()
+    assert p.signals == [signal.SIGTERM] and m.state == rm.IDLE
+
+
+def test_tick_does_not_wait_for_a_stop_in_another_thread(tmp_path):
+    m, _ = modes(tmp_path)
+    m.start_mapping()
+    import threading
+    held, done = threading.Event(), threading.Event()
+
+    def worker():                              # another thread busy stopping SLAM
+        with m._lock:
+            FakePopen.instances[0].code = -2   # looks dead half-way through the stop
+            held.set()
+            done.wait(2)
+    t = threading.Thread(target=worker)
+    t.start()
+    held.wait(2)
+    assert m.tick(False, False) == [] and 'launch đã tắt' not in m.detail
+    done.set()
+    t.join()
