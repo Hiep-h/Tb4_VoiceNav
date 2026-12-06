@@ -90,7 +90,9 @@ OWNER_ONLY = (CHANGE_DESTINATION, CANCEL)  # operators: only their own orders
 VOICE_CONFIRM = 'confirm'  # voice orders wait until a logged-in user approves them
 VOICE_TRUST = 'trust'      # voice acts like an operator (demo only)
 VOICE_POLICIES = (VOICE_CONFIRM, VOICE_TRUST)
-VOICE_NEEDS_APPROVAL = (CREATE_DELIVERY, CHANGE_DESTINATION, CANCEL, RESUME)
+VOICE_NEEDS_APPROVAL = (CREATE_DELIVERY, CHANGE_DESTINATION, CANCEL, RESUME, GO_DOCK)
+# what a voice message may ask for: the contract's six, plus "về sạc"
+VOICE_INTENTS = INTENTS[:6] + (GO_DOCK,)
 
 # navigation (navigation_client/protocol.py)
 NAV_IDLE, NAV_MOVING = 'IDLE', 'MOVING'
@@ -564,7 +566,7 @@ class MissionCore:
             return out
         intent = str(msg.get('intent', '')).upper()
         actor = Actor('voice', VOICE, 'VOICE')
-        if intent not in INTENTS[:6]:
+        if intent not in VOICE_INTENTS:
             out = response(rid, INVALID, f'Không hiểu lệnh: "{msg.get("text", "")}"')
         elif self.voice_policy == VOICE_TRUST and intent not in (PAUSE, GET_STATUS) \
                 and not msg.get('needs_confirm'):

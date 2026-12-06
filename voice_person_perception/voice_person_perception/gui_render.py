@@ -117,6 +117,8 @@ def describe_command(cmd, names=None):
         return 'Hủy đơn', AMBER
     if intent == contract.INTENT_GET_STATUS:
         return 'Hỏi trạng thái đơn hàng', BLUE
+    if intent == contract.INTENT_GO_DOCK:
+        return 'Về trạm sạc', BLUE
     return 'Không hiểu lệnh (không có trạm này?)', GREY
 
 

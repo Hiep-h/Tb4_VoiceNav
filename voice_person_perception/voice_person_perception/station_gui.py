@@ -277,7 +277,7 @@ def render_left(view):
     for line in gr.wrap(d, msg, gr.font(15, True), PANEL_W - 30)[:2]:
         d.text((16, y), line, font=gr.font(15, True), fill=view.get('message_colour', DARK))
         y += 19
-    d.text((16, PANEL_H - 20), 'Chọn trạm: bấm dòng hoặc phím A-D  |  Q: thoát (tắt SLAM/Nav2)',
+    d.text((16, PANEL_H - 20), 'Chọn trạm: bấm dòng / phím chữ  |  K: lưu trạm sạc  |  Q: thoát',
            font=gr.font(12), fill=GREY)
     return img, rects
 

@@ -173,3 +173,8 @@ def test_di_is_go_not_station_d(text):
     r = say(text)
     assert r.destination != 'D' or r.needs_confirm
     assert not (r.intent == 'CREATE_DELIVERY' and r.destination == 'D')
+
+
+@pytest.mark.parametrize('text', ['về sạc', 'robot về trạm sạc đi', 'đi sạc pin', 've dock'])
+def test_go_charge(text):
+    assert say(text).intent == 'GO_DOCK'

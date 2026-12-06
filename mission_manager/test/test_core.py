@@ -743,3 +743,11 @@ def test_person_stop_is_armed_again_on_the_next_dock_trip(clock):
     mm.pop_outbox()
     mm.on_persons(persons((0.6, 0.0)))
     assert mm.pop_outbox()[-1]['action'] == 'CANCEL'   # stops again for the person
+
+
+def test_voice_go_dock(clock):
+    mm = dock_mm(clock)
+    mm.voice_policy = c.VOICE_TRUST
+    mm.on_dock_status(False)
+    r = mm.handle_voice({'request_id': 'v1', 'intent': 'GO_DOCK', 'text': 'về sạc'})
+    assert r['decision'] == c.ACCEPTED and nav_last(mm)['station_id'] == 'S'

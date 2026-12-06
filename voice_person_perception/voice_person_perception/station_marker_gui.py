@@ -25,6 +25,7 @@ Running the robot from the same window (robot_modes.py, robot_bringup):
   pose (~/.ros/robot_bringup/last_pose.json) is sent to AMCL by itself.
 - "để AMCL tự dò" / L: global localization (robot moved, nobody knows where): drive
   around until the robot dot settles.
+- K: save the robot's pose as the charging station S (added if missing).
 - Stations closer than 0.4 m to a wall (or off the free floor) are flagged in red.
 - "Đi thử tới" / G: drive to the selected station with Nav2 (G again cancels).
 - "Dừng" / 0: stops what this window started. Quitting stops it too.
@@ -233,6 +234,26 @@ class StationMarkerGui(Node):
         todo = wp.missing_pose(self.data)
         if todo:
             self.selected = todo[0]  # move on to the next unmarked station
+
+    DOCK_ID = 'S'
+    DOCK_ALIASES = ['trạm sạc', 'chỗ sạc', 'điểm sạc', 'dock']
+
+    def mark_dock(self):
+        """K: save the robot's pose as the charging station S (adds S if missing).
+        Stand the robot just in front of the dock (after /undock it is there by itself),
+        facing away from it; Nav2 drives to S, Create 3's /dock does the last part."""
+        robot, why = self.robot_pose()
+        if robot is None:
+            self.say(why, gr.RED)
+            return
+        added = wp.upsert(self.data, self.DOCK_ID, name='trạm sạc',
+                          aliases=self.DOCK_ALIASES) == 'added'
+        self.selected = self.DOCK_ID
+        self.set_pose(*robot, how='trạm sạc, vị trí robot')
+        self.selected = self.DOCK_ID
+        if added:
+            self.say(f'Đã thêm trạm sạc S tại x={robot[0]:.2f} y={robot[1]:.2f}. Chạy demo với '
+                     'dock_station:=S initial_station:=S.', gr.GREEN)
 
     def save_robot_pose(self):
         robot, why = self.robot_pose()
@@ -774,6 +795,8 @@ class StationMarkerGui(Node):
             self.toggle_place()
         elif key in (ord('l'), ord('L')):
             self.global_localize()
+        elif key in (ord('k'), ord('K')):
+            self.mark_dock()
         elif 0 < key < 128 and chr(key).upper() in [str(d['id']).upper()
                                                     for d in self.data['destinations']]:
             match = [d['id'] for d in self.data['destinations']
