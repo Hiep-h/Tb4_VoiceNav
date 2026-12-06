@@ -42,10 +42,15 @@ def _words(*phrases):
 _PAUSE_RE = _words('dừng lại', 'tạm dừng', 'dừng', 'ngừng', 'đứng lại', 'đứng yên',
                    'khẩn cấp', 'chờ đã', 'đợi đã', 'khoan đã', 'stop')
 _PAUSE_PLAIN_RE = _words('dung lai', 'tam dung', 'ngung', 'dung yen', 'stop')
-_CHANGE_RE = _words('đổi', 'chuyển', 'thay')
-_CHANGE_PLAIN_RE = _words('doi dich', 'doi sang', 'chuyen', 'thay doi')
-_CANCEL_RE = _words('hủy', 'huỷ', 'bỏ qua', 'không cần', 'thôi')
+# "chuyển hàng / chuyển đồ" means deliver, not "change the destination"
+_CHANGE_RE = re.compile(r'(?<!\w)(đổi|thay|chuyển(?!\s+(hàng|đồ|gói|thùng|giúp)))(?!\w)')
+_CHANGE_PLAIN_RE = re.compile(
+    r'(?<!\w)(doi dich|doi sang|thay doi|chuyen(?!\s+(hang|do|goi|thung|giup)))(?!\w)')
+_CANCEL_RE = _words('hủy', 'huỷ', 'bỏ qua', 'không cần')
 _CANCEL_PLAIN_RE = _words('huy', 'bo qua', 'khong can')
+# "thôi" alone cancels ("thôi, không giao nữa"), but "giao đến B thôi" is an order
+_CANCEL_WEAK_RE = _words('thôi')
+_CANCEL_WEAK_PLAIN_RE = _words('thoi')
 _RESUME_RE = _words('tiếp tục', 'đi tiếp', 'chạy tiếp', 'tiếp đi', 'giao tiếp')
 _RESUME_PLAIN_RE = _words('tiep tuc', 'di tiep', 'chay tiep')
 _STATUS_RE = _words('trạng thái', 'đến đâu', 'tới đâu', 'ở đâu', 'bao giờ', 'khi nào',
@@ -61,11 +66,19 @@ DEST_MARKERS_PLAIN = {'den', 'toi', 'sang', 've', 'vao', 'qua'}
 
 # How a single-letter station id may be heard when said without "trạm":
 # "đến B" may come back as "đến b", "đến bê" or "đến bờ".
-SPOKEN_LETTERS = {
-    'a': ('a',),
+SPOKEN_LETTERS = {          # text without accents (ASR gave none): ambiguous, so these
+    'a': ('a',),            # always ask to confirm (see match_stations)
     'b': ('b', 'be', 'bo'),
     'c': ('c', 'xe', 'ce', 'xi'),
     'd': ('d', 'de', 'do'),
+}
+# With accents the reading must be exact: "về ạ" (polite particle), "ra xe" (vehicle),
+# "về đó" (there) and "ra bể" are ordinary words, not stations A, C, D, B.
+SPOKEN_LETTERS_ACCENTED = {
+    'a': ('a',),
+    'b': ('b', 'bê', 'bờ', 'bi'),
+    'c': ('c', 'xê', 'cê', 'xi', 'xờ'),
+    'd': ('d', 'đê', 'dê', 'đờ', 'đi'),
 }
 LETTER_SCORE = 1.0          # "đến b": the letter itself after a marker
 SPOKEN_LETTER_SCORE = 0.9   # "đến bê": a reading of it (asks to confirm)
@@ -138,6 +151,11 @@ def best_alias_match(alias, utterance_tokens):
             # does not have rules the window out.
             if any(_is_strict(t) and t not in alias_tokens for t in window):
                 continue
+            # every word of the alias must be heard ("ra xe" is not "trạm xe": "ra" is
+            # not "trạm"; "đi về ạ" is not "điểm a"). Tone slips still pass ("tràm").
+            if any(len(t) >= 3 and max(fuzz.ratio(t, w) for w in window) < 75
+                   for t in alias_tokens):
+                continue
             score = fuzz.ratio(alias, ' '.join(window))
             if score > best:
                 best, start = score, i
@@ -182,10 +200,14 @@ def match_stations(text, destinations):
             if s / 100.0 > score:
                 score, start = s / 100.0, i
         letter = dest.id.lower()
-        for reading in SPOKEN_LETTERS.get(letter, ()):  # bare letter after a marker
-            value = LETTER_SCORE if reading == letter else SPOKEN_LETTER_SCORE
-            for i in range(1, len(plain)):
-                if plain[i] == reading and words[i - 1] in markers and value > score:
+        readings = (SPOKEN_LETTERS_ACCENTED if has_accents else SPOKEN_LETTERS)
+        for reading in readings.get(letter, ()):   # bare letter after a marker
+            value = LETTER_SCORE if reading == letter and has_accents else \
+                SPOKEN_LETTER_SCORE                 # no accents: "a" may be "ạ", ask
+            for i in range(1, len(words)):
+                if words[i] == reading and words[i - 1] in markers and value > score:
+                    if reading == 'đi' and i + 1 < len(words):
+                        continue                    # "về đi" ends the sentence; "ra đi làm" no
                     score, start = value, i
         # role: the word right before the match ("từ | trạm A", "đến | b")
         out.append(StationMatch(dest.id, score, start,
@@ -204,11 +226,18 @@ class ParseResult:
     source: str | None = None
 
 
+def _has_accents(text):
+    folded = _nfc_lower(text)
+    return 'đ' in folded or any(unicodedata.category(c) == 'Mn'
+                                for c in unicodedata.normalize('NFD', folded))
+
+
 def _search(accented_re, plain_re, text):
     folded = _nfc_lower(text)
     if accented_re.search(folded):
         return True
-    return folded == normalize(text) and plain_re.search(normalize(text)) is not None
+    # unaccented ASR output ("dung lai."): punctuation must not hide it
+    return not _has_accents(text) and plain_re.search(normalize(text)) is not None
 
 
 def parse_utterance(text, destinations, asr_conf=1.0, accept=0.75,
@@ -216,7 +245,9 @@ def parse_utterance(text, destinations, asr_conf=1.0, accept=0.75,
     asr_conf = min(max(asr_conf, 0.0), 1.0)
 
     def keyword(intent):
-        return ParseResult(intent, None, asr_conf, False, [])
+        # a stop always goes through; anything else heard badly is confirmed first
+        unsure = intent != INTENT_PAUSE and asr_conf < min_asr_conf
+        return ParseResult(intent, None, asr_conf, unsure, [])
 
     if _search(_PAUSE_RE, _PAUSE_PLAIN_RE, text):
         return keyword(INTENT_PAUSE)
@@ -230,7 +261,8 @@ def parse_utterance(text, destinations, asr_conf=1.0, accept=0.75,
         dest = _pick_destination(found, change=True)
         return _station_result(INTENT_CHANGE_DESTINATION, None, dest, found, matches,
                                candidates, asr_conf, confident, margin, min_asr_conf)
-    if _search(_CANCEL_RE, _CANCEL_PLAIN_RE, text):
+    if _search(_CANCEL_RE, _CANCEL_PLAIN_RE, text) or (
+            not found and _search(_CANCEL_WEAK_RE, _CANCEL_WEAK_PLAIN_RE, text)):
         return keyword(INTENT_CANCEL)
     if not found and _search(_RESUME_RE, _RESUME_PLAIN_RE, text):
         return keyword(INTENT_RESUME)
@@ -254,8 +286,10 @@ def _pick_destination(found, change=False):
         pool = unmarked or found
         return max(pool, key=lambda m: m.start)  # "đổi từ B sang C": the later one
     if len(found) >= 2 and unmarked:
-        # "trạm A trạm B": first is the source, last the destination
-        return max(found, key=lambda m: m.start)
+        # "trạm A trạm B": first is the source, last the destination. A station said
+        # with "từ" is never the destination ("giao trạm B từ trạm A" -> B).
+        pool = [m for m in found if m.role != 'source']
+        return max(pool, key=lambda m: m.start)
     if unmarked:
         return max(unmarked, key=lambda m: m.score)
     return None  # only "từ trạm A": no destination given

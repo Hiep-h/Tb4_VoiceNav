@@ -124,3 +124,45 @@ def test_candidates_are_sorted_and_named():
     assert r.candidates[0]['station'] == 'B'
     scores = [c['score'] for c in r.candidates]
     assert scores == sorted(scores, reverse=True)
+
+
+# ----- review 05/12: ordinary Vietnamese must not become a station -----
+
+@pytest.mark.parametrize('text', ['đi về ạ', 'vào ạ', 'ra xe', 'vào xe', 'về đó',
+                                  'ra lấy đồ', 'để', 'ra bể', 'về bộ phận kế toán'])
+def test_everyday_words_are_not_stations(text):
+    r = say(text)
+    assert r.intent == 'UNKNOWN' or r.needs_confirm, (text, r)
+    assert not (r.intent == 'CREATE_DELIVERY' and not r.needs_confirm)
+
+
+def test_unaccented_bare_letter_always_asks():
+    assert say('di ve a').needs_confirm and say('den b').needs_confirm
+
+
+@pytest.mark.parametrize('text, src, dst', [
+    ('giao đến trạm B thôi', None, 'B'),                  # "thôi" here is not cancel
+    ('chuyển hàng từ trạm A đến trạm B', 'A', 'B'),        # "chuyển hàng" is deliver
+    ('giao trạm B từ trạm A', 'A', 'B'),                   # "từ" station is never the dest
+    ('giao đến trạm B.', None, 'B'),
+])
+def test_review_orders(text, src, dst):
+    r = say(text)
+    assert (r.intent, r.source, r.destination) == ('CREATE_DELIVERY', src, dst)
+
+
+def test_thoi_alone_still_cancels_and_change_still_works():
+    assert say('thôi').intent == 'CANCEL'
+    assert say('thôi không giao nữa').intent == 'CANCEL'
+    r = say('chuyển sang trạm C')
+    assert (r.intent, r.destination) == ('CHANGE_DESTINATION', 'C')
+
+
+def test_punctuation_does_not_hide_unaccented_keywords():
+    assert say('dung lai.').intent == 'PAUSE' and say('tiep tuc!').intent == 'RESUME'
+
+
+def test_badly_heard_resume_or_cancel_needs_confirm_but_stop_never_does():
+    assert say('tiếp tục', asr_conf=0.1).needs_confirm
+    assert say('hủy', asr_conf=0.1).needs_confirm
+    assert not say('dừng lại', asr_conf=0.1).needs_confirm
