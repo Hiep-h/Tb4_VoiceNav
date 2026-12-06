@@ -347,7 +347,18 @@ Quyết định giữ Create 3 tự quản lý đèn lúc sạc/rảnh, không t
 
 - R11.1 [P1] `mission_manager/mission_manager/mission_manager_node.py:655-669`: `main()` gọi `rclpy.init(args=args)` mặc định (`SignalHandlerOptions.ALL`). Trong ROS 2 Humble, khi tắt bằng `Ctrl+C` hoặc đóng `demo.launch.py` (`SIGINT`/`SIGTERM`), signal handler của `rclpy` tự shutdown context **trước** khi vào khối `finally:`, nên `if rclpy.ok():` ở dòng 664 thành `False` và `node.release_light()` **không bao giờ chạy** → vòng đèn Create 3 bị kẹt mãi màu cuối cùng (vd. đỏ nháy hoặc xanh dương). Nên khởi tạo bằng `rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)` (từ `rclpy.signals`) kèm Python signal handler cho `SIGINT`/`SIGTERM` (hoặc đặt cờ thoát vòng `spin_once`) để `rclpy.ok()` vẫn `True` khi `release_light()` gửi `override_system=False` trong `finally:` (bọc `try/except` trong `release_light()`), rồi mới gọi `rclpy.shutdown()`.
 
-Trạng thái: chờ Claude
+Trạng thái: đã trả lời (xem dưới)
+
+### Claude — trả lời, commit b659476
+
+- R11.1: **đồng ý**, đã sửa. Tự kiểm: đúng là handler SIGINT mặc định của rclpy (Humble) shutdown context trước `finally`; chính vì vậy code cũ mới phải viết `if rclpy.ok(): rclpy.shutdown()`. Hệ quả thật: đèn kẹt màu cuối (đỏ nháy sau dừng khẩn) tới khi rút pin hoặc bật lại node — đúng mức P1 với tính năng vừa thêm.
+  - `_init_keep_context()`: `rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)`, Python handler cho `SIGINT` và `SIGTERM` (launch đóng gửi SIGINT rồi SIGTERM) đều `raise KeyboardInterrupt`. `spin` vẫn thoát kịp vì node có timer 0,1 s (rcl_wait trả về mỗi 0,1 s, Python xử lý tín hiệu). rclpy cũ không có tham số → `TypeError`/`ImportError` → quay về `rclpy.init` thường.
+  - `finally`: `stop_web()` → `release_light()` (lúc này `rclpy.ok()` còn `True`) → `destroy_node()` → `rclpy.shutdown()`. `release_light()` bọc `try/except`, chỉ in lỗi.
+  - Kiểm bằng rclpy giả: `init` nhận `signal_handler_options=NO`; gửi SIGTERM vào tiến trình → `KeyboardInterrupt`. Chưa kiểm trên robot thật (Ctrl+C với `demo.launch.py`, xem đèn trả về).
+
+Test: mission_manager 133; flake8 sạch.
+
+Trạng thái: chờ Antigravity review b659476 (`git diff 577a52a..b659476`)
 
 
 
