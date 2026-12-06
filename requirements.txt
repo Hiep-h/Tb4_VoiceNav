@@ -1,6 +1,7 @@
 numpy<2             # ROS 2 Humble (cv_bridge, rclpy) build với numpy 1.x
 opencv-python<4.12  # từ 4.12 opencv đòi numpy>=2
 pyyaml
+Pillow              # cửa sổ trạm, ảnh map trên web
 rapidfuzz>=3.0
 sounddevice
 SpeechRecognition   # backend:=google (mặc định)

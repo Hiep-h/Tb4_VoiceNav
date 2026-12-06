@@ -147,3 +147,48 @@ def test_make_backend_lazy_does_not_build_backup_inline(monkeypatch):
                         lambda *a, **k: built.append(1) or _Engine(('b', 1.0)))
     fb = make_backend('google', fallback='whisper', lazy_fallback=True)
     assert fb.wait_backup(2) and built == [1]
+
+
+def test_offline_google_is_skipped_for_a_while():
+    primary = _Engine(error=OSError('no network'))
+    fb = FallbackBackend(primary, _Engine(('đi ra bếp', 0.6)), 'google', 'whisper')
+    now = [0.0]
+    fb.clock = lambda: now[0]
+    fb.transcribe(AUDIO)
+    fb.transcribe(AUDIO)
+    assert primary.calls == 1 and fb.last_engine == 'whisper'   # no 5 s wait each time
+    primary.error, primary.result = None, ('về trạm A', 0.9)
+    now[0] = fb.retry_s + 1
+    assert fb.transcribe(AUDIO) == ('về trạm A', 0.9)            # network back: Google again
+
+
+def test_vosk_reuses_its_recognizer(monkeypatch):
+    import json
+    import types
+    import voice_person_perception.asr_backends as ab
+    built = []
+
+    class Rec:
+        def __init__(self, *a):
+            built.append(self)
+            self.resets = 0
+
+        def SetWords(self, on):
+            pass
+
+        def Reset(self):
+            self.resets += 1
+
+        def AcceptWaveform(self, data):
+            pass
+
+        def FinalResult(self):
+            return json.dumps({'text': 'trạm a', 'result': [{'conf': 0.8}]})
+
+    fake = types.SimpleNamespace(SetLogLevel=lambda n: None, Model=lambda p: object(),
+                                 KaldiRecognizer=Rec)
+    monkeypatch.setitem(__import__('sys').modules, 'vosk', fake)
+    vb = ab.VoskBackend('m', 16000, ['trạm a'])
+    vb.transcribe(AUDIO)
+    vb.transcribe(AUDIO)
+    assert len(built) == 1 and built[0].resets == 1

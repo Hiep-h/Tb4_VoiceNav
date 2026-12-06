@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import time
 
 import numpy as np
 
@@ -45,13 +46,24 @@ class VoskBackend:
         self._rate = sample_rate
         # grammar: list of allowed phrases (see vocab.vosk_grammar) or None.
         self._grammar = json.dumps(grammar, ensure_ascii=False) if grammar else None
+        self._rec = None
 
-    def transcribe(self, audio):
+    def _recognizer(self):
+        """One recognizer reused with Reset(): building one compiles the grammar each
+        time (slow on the robot's CPU). Old vosk without Reset(): a new one each time."""
+        if self._rec is not None and hasattr(self._rec, 'Reset'):
+            self._rec.Reset()
+            return self._rec
         if self._grammar:
             rec = self._vosk.KaldiRecognizer(self._model, self._rate, self._grammar)
         else:
             rec = self._vosk.KaldiRecognizer(self._model, self._rate)
         rec.SetWords(True)
+        self._rec = rec
+        return rec
+
+    def transcribe(self, audio):
+        rec = self._recognizer()
         rec.AcceptWaveform(audio.astype(np.int16).tobytes())
         result = json.loads(rec.FinalResult())
         text = result.get('text', '').replace(UNK, ' ').strip()
@@ -165,6 +177,11 @@ class FallbackBackend:
         self._on_fallback = on_fallback
         self._on_backup_ready = on_backup_ready
         self.last_engine = primary_name
+        # after a primary failure (no network), go straight to the backup for a while
+        # instead of waiting for Google's timeout (~5 s) on every sentence
+        self.retry_s = 60.0
+        self.clock = time.monotonic
+        self._primary_off_until = 0.0
         self._backup = None
         self._backup_error = None
         self._loader = None
@@ -193,11 +210,15 @@ class FallbackBackend:
         return self.backup_ready
 
     def transcribe(self, audio):
+        if self._backup is not None and self.clock() < self._primary_off_until:
+            self.last_engine = self._names[1]
+            return self._backup.transcribe(audio)
         try:
             result = self._primary.transcribe(audio)
             self.last_engine = self._names[0]
             return result
         except Exception as exc:
+            self._primary_off_until = self.clock() + self.retry_s
             if self._on_fallback:
                 self._on_fallback(exc)
             if self._backup is None:

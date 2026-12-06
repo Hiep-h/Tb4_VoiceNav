@@ -1,0 +1,30 @@
+# Unit tests without ROS: every package keeps its logic in plain Python modules,
+# so pytest runs on a normal runner in a few seconds. Lint with flake8.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04          # same Python (3.10) as ROS 2 Humble
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install "numpy<2" "opencv-python-headless<4.12" pyyaml rapidfuzz Pillow \
+            fastapi uvicorn httpx pytest flake8
+      - name: Lint
+        run: flake8 --max-line-length 99 mission_manager navigation_client robot_bringup voice_person_perception
+      - name: Test
+        run: |
+          set -e
+          for p in voice_person_perception navigation_client mission_manager robot_bringup; do
+            echo "== $p"
+            (cd $p && python -m pytest -q -p no:anyio)
+          done

@@ -114,6 +114,8 @@ function fillStations(select, { blank = null, except = null, keep = true } = {})
 
 function showLogin() {
   clearInterval(pollTimer); pollTimer = null;
+  if (camTimer) { clearInterval(camTimer); camTimer = null; }   // no camera polling after logout
+  setOffline(false);
   me = null;
   $('#app-view').hidden = true;
   $('#login-view').hidden = false;
@@ -181,11 +183,28 @@ $$('.tab').forEach(t => t.addEventListener('click', () => openTab(t.dataset.tab)
 
 /* ---------- polling & rendering ---------- */
 
+let lastOk = Date.now();
+
+function setOffline(on, seconds) {
+  const b = $('#offline-banner');
+  if (!b) return;
+  b.hidden = !on;
+  if (on) $('#offline-text').textContent =
+    `Không nhận được dữ liệu ${seconds} s. Kiểm tra wifi và máy đang chạy demo.launch.py; ` +
+    'số liệu trên trang có thể đã cũ.';
+}
+
 async function poll() {
   if (!me) return;
   try {
     snap = await api('GET', '/api/state');
-  } catch (e) { return; }
+  } catch (e) {
+    const s = Math.round((Date.now() - lastOk) / 1000);
+    if (s >= 3) setOffline(true, s);       // say so instead of showing stale numbers
+    return;
+  }
+  lastOk = Date.now();
+  setOffline(false);
   render();
 }
 
@@ -560,7 +579,9 @@ function drawMap() {
   }
 
   const a = snap.active;
-  const target = a && ['TO_PICKUP', 'WAIT_LOADING'].includes(a.state) ? a.source_station
+  // paused / blocked on the way to the pickup: still heading for the source station
+  const leg = a && ['PAUSED', 'BLOCKED'].includes(a.state) ? a.resume_state : a && a.state;
+  const target = a && ['TO_PICKUP', 'WAIT_LOADING'].includes(leg) ? a.source_station
     : a ? a.destination_station : null;
   const stations = stationList().filter(s => s.pose && s.pose.x !== undefined);
 
