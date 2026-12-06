@@ -149,6 +149,7 @@ class StationMarkerGui(Node):
         self.glocal = GlobalLocalizer()
         self._glocal_lock = threading.RLock()
         self._spin_seq = 0
+        self._reinit_seq = 0                     # only the newest L's reinit answer counts
         self._spin_live = None                   # seq of the Spin goal we still want
         self._spin_client = self._spin_handle = None
         try:
@@ -375,14 +376,19 @@ class StationMarkerGui(Node):
         for action in actions:
             if action == 'reinit':
                 from std_srvs.srv import Empty
+                with self._glocal_lock:
+                    self._reinit_seq += 1
+                    rseq = self._reinit_seq
                 future = self._global_cli.call_async(Empty.Request())
 
-                def reinit_done(fut):
+                def reinit_done(fut, rseq=rseq):
                     try:
                         ok = fut.result() is not None
                     except Exception:  # noqa: BLE001 - AMCL gone
                         ok = False
                     with self._glocal_lock:
+                        if rseq != self._reinit_seq:     # answer to an older L: ignore
+                            return
                         follow = self.glocal.on_reinit_done(time.monotonic(), ok)
                     self._do_glocal(follow)
                 future.add_done_callback(reinit_done)
@@ -424,9 +430,11 @@ class StationMarkerGui(Node):
         except AttributeError:
             pass
         with self._glocal_lock:
+            if not self.glocal.active:           # stopped between reinit and here
+                return
             self._spin_seq += 1
             seq = self._spin_live = self._spin_seq
-        future = self._spin_client.send_goal_async(goal)
+            future = self._spin_client.send_goal_async(goal)
 
         def accepted(fut):
             handle = fut.result()
@@ -487,7 +495,7 @@ class StationMarkerGui(Node):
             return
         # no map pose yet: it is standing at S, use that as its start ("gốc")
         if dock is not None and 'pose' in dock:
-            self._go_home = True
+            self._go_home, self._home_tries = True, 0
             self.say('Robot đã rời dock: đặt vị trí robot ở trạm sạc S '
                      '(khi Nav2 chạy).', gr.BLUE)
         else:
@@ -836,10 +844,10 @@ class StationMarkerGui(Node):
             return
         home = self.dock_pose()
         if home is None or robot is not None:
-            self._go_home = False                # nothing to do / already localized
+            self._go_home, self._home_tries = False, 0   # nothing to do / localized
             return
         if self.modes.state in (rm.NAV_STARTING, rm.NAV_READY):
-            self._go_home = False
+            self._go_home, self._home_tries = False, 0
             self.place_robot(home, 'vừa rời dock, ở trạm sạc S')
             return
         now = time.monotonic()                   # external Nav2: resend until it sticks
@@ -1062,9 +1070,13 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
+        had_spin = node._spin_handle is not None or node.glocal.active
         node.stop_glocal()
+        cancelled = had_spin
         if node.goal_handle is not None:
             node.cancel_goal()
+            cancelled = True
+        if cancelled:
             time.sleep(0.3)              # let the cancel reach Nav2 before shutting down
         if node.modes.running:
             print('Đang tắt SLAM/Nav2 do cửa sổ này bật ...')
