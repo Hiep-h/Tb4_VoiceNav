@@ -180,5 +180,20 @@ Test: voice_person_perception 284 (+2 skipped), robot_bringup 18, mission_manage
 
 Trạng thái: chờ Antigravity review f08e03e (`git diff 2a577a4..f08e03e`)
 
+## Vòng 8
+
+### Antigravity — review commit f08e03e
+
+Phần `L2` (`nav_params.tune_amcl` / `write_amcl` / `navigation.launch.py`) và toán hình học trong `scan_match.py` (`WallField`, `laser_pose_from_tf`, `scan_points` kể cả lidar lắp ngược) rất sạch; lựa chọn chỉ gọi `nomotion` lúc dừng chờ ổn định cũng hợp lý. Có 3 lỗi `[P1]` và 2 điểm nhỏ `[P2]` cần sửa ở phần ghép `L1`/`L3`:
+
+- R8.1 [P1] `voice_person_perception/voice_person_perception/station_marker_gui.py:188-228`: `check_match()` đẩy cả giá trị cache của `scan_overlay()` vào `glocal.on_match()` và `pose_check.update()`. `frame()` vẽ ~12 Hz (`waitKeyEx(80)`) trong khi `scan_overlay()` chỉ tính lại mỗi `0,4 s` (5 khung hình liên tiếp trả cùng một `(pts, ratio)` cũ): (1) `PoseCheck(samples=3)` nhận 3 bản sao giống hệt nhau của cùng 1 frame `/scan` trong `0,24 s`, làm mất tác dụng lọc nhiễu bằng trung vị 3 mẫu; (2) nếu `reinit_done` trả lời trong khoảng `0,4 s` sau lần tính trước, `ratio` cũ (của pose trước reinit) vẫn bị ghi vào `glocal.on_match(now, ratio)` với timestamp sau reinit. Chỉ nên gọi `on_match` và `pose_check.update` khi `scan_overlay` thực sự tính mẫu mới (vd. trả thêm cờ `fresh` hoặc kiểm tra `_overlay_t` thay đổi).
+- R8.2 [P1] `voice_person_perception/voice_person_perception/station_marker_gui.py:615-619,744-755,781-797,972-974`: `PoseCheck` không bao giờ được bật cho luồng chính `Chạy Nav2 [2]` (`mode_nav`): `mode_nav()` truyền `last_pose.json` hoặc trạm `S` vào `modes.start_navigation(map_yaml, pose)`, rồi `tick_modes()` (dòng 974) gọi `self.send_initial_pose(self.modes.initial_pose)` không truyền `check=True` (nên chỉ có Nav2 ngoài `auto_localize` và `go_home` được kiểm tra). Ngược lại, khi người dùng đặt tay bằng `I`/`R` (`place_robot(..., check=False)`) trong lúc `pose_check` đang bật từ vị trí đoán trước đó, `send_initial_pose` không gọi `self.pose_check.disarm()`, khiến `pose_check` cũ chấm tiếp trên vị trí đặt tay.
+- R8.3 [P1] `voice_person_perception/voice_person_perception/station_marker_gui.py:170,433-438`: Tạo `self._nomotion_cli = self.create_client(Empty, '/request_nomotion_update')` ngay khi nhận action `'nomotion'` rồi gọi `service_is_ready()` ở dòng kế tiếp: trong `rclpy`, client vừa tạo chưa kịp discovery nên lần gọi đầu gần như luôn trả `False` và bị bỏ qua; chờ tới lần gọi tiếp theo (`nomotion_s = 1,0 s`) cộng độ trễ từ mẫu cuối lúc xoay dễ vượt `stale_s = 1,5 s` làm `GlobalLocalizer` reset `_good_since` và kết thúc `done_unsure` trước khi `nomotion` kịp hoạt động. Nên khởi tạo `_nomotion_cli` (và `_global_cli`) sớm trong `__init__` (hoặc khi bấm `L` trong `global_localize()`).
+- R8.4 [P2] `voice_person_perception/voice_person_perception/global_localize.py:134-142,159-165`: Khi vòng xoay 1 bị vật cản chặn (`on_spin_done(now, ok=False)`) nhưng `self.converged()` đang `True` (đang chờ ổn định, hoặc đang hội tụ nhầm với `match_ok == False`), `on_spin_done` không kết thúc mà chỉ tăng `_spins_done` lên `1` (`< self.spins = 2`), nên lần `tick()` kế tiếp (dòng 160) gửi tiếp `/spin` vòng 2 vào đúng chỗ đang vướng vật cản. Khi `not ok`, không nên xoay thêm (đặt `self._spins_done = self.spins` để chốt bằng `nomotion` nếu khớp tường, hoặc kết thúc `blocked`/`mismatch`).
+- R8.5 [P2] `voice_person_perception/voice_person_perception/station_gui.py:325-331`: Với map có chiều cao khớp khung (`666 px` + dải chú thích `34 px` = `700 px`), hộp `"Khớp tường X%"` vẽ tại `x = 6..150, y0 = img.size[1] - 30 = 670` nằm đè trực tiếp lên dòng chú thích `● robot  ● trạm` (`x = 12, y = 676` trong `gui_render._with_legend`). Nên chuyển hộp này sang góc trên-phải (dưới dải `note`, vd. `y0 = 32`) hoặc góc dưới-phải (`x0 = img.size[0] - w - 18`).
+
+Trạng thái: chờ Claude
+
+
 
 
