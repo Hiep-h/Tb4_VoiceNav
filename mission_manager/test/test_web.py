@@ -263,3 +263,33 @@ def test_stats_and_csv(setup):
     assert c.get('/api/stats?period=today').json()['total'] == 0
     csv_text = c.get('/api/history.csv').text
     assert 'o1,A,B,COMPLETED' in csv_text and '60.0' in csv_text
+
+
+# ----- review 05/12 -----
+
+def test_without_login_accounts_cannot_be_touched(setup):
+    app, bridge, store, _ = setup
+    c = TestClient(create_app(bridge, store, STATIC, require_login=False))
+    assert c.get('/api/state').status_code == 200            # robot control still open
+    assert c.get('/api/users').status_code == 403
+    r = c.post('/api/users', headers=H, json={'username': 'hack', 'password': 'x' * 8,
+                                              'role': 'admin'})
+    assert r.status_code == 403 and store.get_user('hack') is None
+    assert c.post('/api/me/password', headers=H, json={'old': '', 'new': 'x'}).status_code == 403
+
+
+def test_empty_new_password_is_refused(setup):
+    c = client(setup[0], 'admin', 'admin123')
+    r = c.patch('/api/users/an', headers=H, json={'password': ''})
+    assert r.status_code == 400
+
+
+def test_approved_voice_request_is_no_longer_pending(setup):
+    app, bridge, _, _ = setup
+    bridge.feed_voice({'request_id': 'voice-9', 'intent': 'CREATE_DELIVERY',
+                       'source_station': 'A', 'destination_station': 'B', 'text': 'A đến B'})
+    c = client(app, 'an')
+    c.post('/api/voice/voice-9/approve', headers=H, json={})
+    entry = next(v for v in c.get('/api/state').json()['voice_log']
+                 if v['request_id'] == 'voice-9')
+    assert entry['pending'] is False and entry['decision'] == 'ACCEPTED'

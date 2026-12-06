@@ -169,6 +169,10 @@ class AsrNode(Node):
         self._stream.start()
 
     def _on_audio(self, indata, frames, time_info, status):
+        if self._muted:
+            # drop at capture time: audio queued while the robot speaks would otherwise be
+            # recognised after unmuting (the robot hearing itself)
+            return
         try:
             self._audio_q.put_nowait(indata[:, 0].copy())
         except queue.Full:

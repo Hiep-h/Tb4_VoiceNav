@@ -85,6 +85,7 @@ class Bridge:
             for entry in self.voice_log:
                 if entry['request_id'] == voice_id:
                     entry['decision'] = out['decision']
+                    entry['pending'] = False          # the web shows pending first
                     entry['reason'] = ('Đã duyệt: ' if approve else 'Không duyệt: ') + \
                         str(out.get('reason', ''))
             self.store.audit(actor, {'intent': (item or {}).get('intent', 'VOICE') +

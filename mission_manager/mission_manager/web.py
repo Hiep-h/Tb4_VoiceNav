@@ -62,6 +62,14 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
             raise HTTPException(403, 'Chỉ quản trị được làm việc này')
         return actor
 
+    def accounts(actor: Actor = Depends(admin)):
+        # without login every visitor on the wifi is "admin": they may drive the robot,
+        # but must not create accounts that keep working once login is switched on
+        if not require_login:
+            raise HTTPException(403, 'Đang tắt đăng nhập: quản lý tài khoản bằng lệnh '
+                                     '"ros2 run mission_manager mission_users"')
+        return actor
+
     async def body(request: Request):
         try:
             data = await request.json()
@@ -118,6 +126,8 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
 
     @app.post('/api/me/password')
     async def my_password(request: Request, actor: Actor = Depends(current)):
+        if not require_login:
+            raise HTTPException(403, 'Đang tắt đăng nhập')
         data = await body(request)
         if store.check_login(actor.user, str(data.get('old', ''))) is None:
             raise HTTPException(400, 'Mật khẩu cũ không đúng')
@@ -222,31 +232,34 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
     # ----- accounts (admin) -----
 
     @app.get('/api/users')
-    def users(actor: Actor = Depends(admin)):
+    def users(actor: Actor = Depends(accounts)):
         return store.list_users()
 
     @app.post('/api/users')
-    async def add_user(request: Request, actor: Actor = Depends(admin)):
+    async def add_user(request: Request, actor: Actor = Depends(accounts)):
         data = await body(request)
         name = store.add_user(str(data.get('username', '')), str(data.get('password', '')),
                               str(data.get('role', '')))
         return store.get_user(name)
 
     @app.patch('/api/users/{username}')
-    async def edit_user(username: str, request: Request, actor: Actor = Depends(admin)):
+    async def edit_user(username: str, request: Request,
+                        actor: Actor = Depends(accounts)):
         data = await body(request)
         if store.get_user(username) is None:
             raise HTTPException(404, f'Không có tài khoản {username}')
         if data.get('role'):
             store.set_role(username, str(data['role']))
             sessions.drop_user(username)        # log in again with the new role
+        if 'password' in data and not str(data.get('password') or '').strip():
+            raise HTTPException(400, 'Mật khẩu mới không được để trống')
         if data.get('password'):
             store.set_password(username, str(data['password']))
             sessions.drop_user(username)
         return store.get_user(username)
 
     @app.delete('/api/users/{username}')
-    def delete_user(username: str, actor: Actor = Depends(admin)):
+    def delete_user(username: str, actor: Actor = Depends(accounts)):
         if username == actor.user:
             raise HTTPException(400, 'Không tự xóa tài khoản đang dùng')
         store.delete_user(username)

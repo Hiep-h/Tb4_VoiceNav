@@ -469,7 +469,7 @@ class MissionManagerNode(Node):
 
     def _on_battery(self, msg):
         pct = msg.percentage
-        if pct != pct:       # NaN: unknown
+        if pct != pct or pct < 0:       # NaN or -1: unknown (not "-100 %, battery low")
             return
         charging = msg.power_supply_status == 1   # POWER_SUPPLY_STATUS_CHARGING
         self.bridge.feed_battery(pct * 100.0 if pct <= 1.0 else pct, charging)

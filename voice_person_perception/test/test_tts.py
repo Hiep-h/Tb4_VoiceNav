@@ -50,3 +50,24 @@ def test_gtts_only_raises_when_it_fails(tmp_path, monkeypatch):
         t.Speaker('gtts', cache_dir=str(tmp_path)).audio_file('a')
     with pytest.raises(ValueError):
         t.Speaker('festival', cache_dir=str(tmp_path))
+
+
+def test_gtts_is_skipped_for_a_while_then_replaces_the_espeak_stand_in(tmp_path, monkeypatch):
+    tries = []
+    online = [False]
+
+    def gtts(text, path, lang):
+        tries.append(text)
+        if not online[0]:
+            raise OSError('no internet')
+        open(path, 'wb').write(b'ID3')
+
+    monkeypatch.setattr(t, 'synth_gtts', gtts)
+    monkeypatch.setattr(t, 'synth_espeak', lambda text, path, lang: open(path, 'wb').write(b'R'))
+    sp = t.Speaker('auto', cache_dir=str(tmp_path), log=lambda m: None)
+    now = [0.0]
+    sp.clock = lambda: now[0]
+    assert sp.audio_file('a').endswith('.wav') and sp.audio_file('b').endswith('.wav')
+    assert tries == ['a']                        # offline: not waiting on gTTS every time
+    online[0], now[0] = True, sp.GTTS_RETRY_S + 1
+    assert sp.audio_file('a').endswith('.mp3')   # back online: the real voice again

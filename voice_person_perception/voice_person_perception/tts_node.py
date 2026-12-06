@@ -67,8 +67,10 @@ def synth_espeak(text, path, lang='vi', speed=150):
     exe = shutil.which('espeak-ng') or shutil.which('espeak')
     if exe is None:
         raise RuntimeError('Chưa cài espeak-ng (sudo apt install espeak-ng)')
-    subprocess.run([exe, '-v', lang, '-s', str(speed), '-w', path, text], check=True,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    tmp = path + '.part.wav'                 # atomic: a killed espeak leaves no bad cache
+    subprocess.run([exe, '-v', lang, '-s', str(speed), '-w', tmp, text], check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+    os.replace(tmp, path)
 
 
 class Speaker:
@@ -82,31 +84,44 @@ class Speaker:
         self.cache_dir = os.path.expanduser(cache_dir)
         os.makedirs(self.cache_dir, exist_ok=True)
         self.log = log
+        self.clock = time.monotonic
+        self._gtts_off_until = 0.0     # after a network error, skip gTTS for a while
+
+    GTTS_RETRY_S = 60.0
 
     def audio_file(self, text):
         """Path of the audio for `text`, making it if needed."""
         mp3 = cache_path(self.cache_dir, text, self.lang, 'mp3')
         wav = cache_path(self.cache_dir, text, self.lang, 'wav')
-        for path in (mp3, wav):
-            if os.path.isfile(path) and os.path.getsize(path) > 0:
-                return path
-        if self.engine in ('auto', 'gtts'):
+        ok = lambda p: os.path.isfile(p) and os.path.getsize(p) > 0  # noqa: E731
+        if ok(mp3) or (self.engine == 'espeak' and ok(wav)):
+            return mp3 if ok(mp3) else wav
+        if self.engine in ('auto', 'gtts') and self.clock() >= self._gtts_off_until:
             try:
-                synth_gtts(text, mp3, self.lang)
+                synth_gtts(text, mp3, self.lang)   # also replaces an espeak stand-in
                 return mp3
             except Exception as exc:  # no internet, gtts not installed...
                 if self.engine == 'gtts':
                     raise
-                self.log(f'gTTS lỗi ({exc}), dùng espeak')
-        synth_espeak(text, wav, self.lang)
+                self._gtts_off_until = self.clock() + self.GTTS_RETRY_S
+                self.log(f'gTTS lỗi ({exc}), dùng espeak {self.GTTS_RETRY_S:.0f} s')
+        if self.engine == 'gtts':
+            raise RuntimeError('gTTS đang lỗi mạng')
+        if not ok(wav):
+            synth_espeak(text, wav, self.lang)
         return wav
 
-    def say(self, text):
-        path = self.audio_file(text)
+    def play(self, path, text=''):
         cmd = pick_player(path)
         if cmd is None:
             raise RuntimeError('Không có trình phát âm thanh (sudo apt install mpg123)')
-        subprocess.run(cmd, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # a stuck player must not keep the microphone muted forever
+        limit = 10.0 + 0.3 * len(text)
+        subprocess.run(cmd, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=limit)
+
+    def say(self, text):
+        self.play(self.audio_file(text), text)
 
 
 def main(args=None):
@@ -149,10 +164,13 @@ def main(args=None):
             while True:
                 text = self.q.get()
                 try:
+                    # make the audio first (gTTS may wait on the network): the robot must
+                    # keep hearing "dừng lại" meanwhile; mute only while it really speaks
+                    path = self.speaker.audio_file(text)
                     if self.mute:
                         self.mute_pub.publish(Bool(data=True))
                     self.get_logger().info(f'Nói: {text}')
-                    self.speaker.say(text)
+                    self.speaker.play(path, text)
                 except Exception as exc:
                     self.get_logger().error(f'Không nói được "{text}": {exc}')
                 finally:
