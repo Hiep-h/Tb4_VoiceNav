@@ -45,7 +45,7 @@ import numpy as np
 import rclpy
 from geometry_msgs.msg import PoseWithCovarianceStamped
 from nav_msgs.msg import OccupancyGrid
-from sensor_msgs.msg import BatteryState
+from sensor_msgs.msg import BatteryState, LaserScan
 from rclpy.node import Node
 from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
                        qos_profile_sensor_data)
@@ -57,6 +57,7 @@ from voice_person_perception import station_gui as sg
 from voice_person_perception import waypoints as wp
 from voice_person_perception.dock_watch import DockWatcher
 from voice_person_perception.fileio import atomic_write, shutdown, sigterm_as_ctrl_c
+from voice_person_perception import scan_match as smatch
 from voice_person_perception.global_localize import GlobalLocalizer, std_from_covariance
 
 WINDOW = 'TB4 - danh dau tram'
@@ -159,6 +160,14 @@ class StationMarkerGui(Node):
             self._spin_client = ActionClient(self, Spin, '/spin')
         except ImportError:
             pass
+        # /scan drawn on the map + how well it fits the walls (checks L and remembered poses)
+        self._scan = None
+        self.create_subscription(LaserScan, '/scan', self._on_scan, qos_profile_sensor_data)
+        self._field = self._field_view = None
+        self._overlay = (None, None)             # (map points, match ratio)
+        self._overlay_t = 0.0
+        self.pose_check = smatch.PoseCheck()
+        self._nomotion_cli = None
         self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self._on_amcl_pose,
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                                             reliability=ReliabilityPolicy.RELIABLE))
@@ -170,7 +179,53 @@ class StationMarkerGui(Node):
             self.grid = msg
             self.grid_version += 1
 
+    def _on_scan(self, msg):
+        with self.lock:
+            self._scan = (msg, time.monotonic())
+
     # ---- state
+
+    def scan_overlay(self, view):
+        """(Nx2 map points of the latest /scan, share of them on a map wall) at the pose
+        AMCL/SLAM gives now; (None, None) without a fresh scan, a map or the TF. Worked
+        out at most every 0.4 s (the window redraws at ~12 Hz)."""
+        now = time.monotonic()
+        if now - self._overlay_t < 0.4:
+            return self._overlay
+        self._overlay_t = now
+        self._overlay = (None, None)
+        with self.lock:
+            scan = self._scan
+        if scan is None or now - scan[1] > 2.0 or not isinstance(view, gr.MapView) \
+                or not self.nav_running():
+            return self._overlay
+        msg = scan[0]
+        try:
+            tf = self.tf_buffer.lookup_transform(self.map_frame, msg.header.frame_id, Time())
+        except Exception:
+            return self._overlay
+        if self._field_view is not view:             # new /map or map file
+            self._field = smatch.WallField(view.grey, view.res, view.origin)
+            self._field_view = view
+        t, q = tf.transform.translation, tf.transform.rotation
+        x, y, yaw, mirror = smatch.laser_pose_from_tf(t.x, t.y, q.x, q.y, q.z, q.w)
+        pts = smatch.scan_points(msg.ranges, msg.angle_min, msg.angle_increment, (x, y, yaw),
+                                 msg.range_min, msg.range_max, mirror=mirror)
+        self._overlay = (pts, self._field.match(pts))
+        return self._overlay
+
+    def check_match(self, view):
+        """Feed the scan match to L and to the check of a pose the program gave AMCL."""
+        pts, ratio = self.scan_overlay(view)
+        now = time.monotonic()
+        with self._glocal_lock:
+            self.glocal.on_match(now, ratio)
+        verdict = self.pose_check.update(now, ratio)
+        if verdict and verdict[0] == 'bad':
+            self.say(f'Vị trí robot có vẻ sai: tia laser chỉ khớp {verdict[1]:.0%} tường '
+                     '(robot bị dời chỗ?). Bấm L để tự dò, hoặc chọn trạm bấm I / bấm R.',
+                     gr.AMBER)
+        return pts, ratio
 
     def robot_pose(self):
         """(x, y, yaw) or None, and the reason when None."""
@@ -356,6 +411,7 @@ class StationMarkerGui(Node):
                      'bấm lại.', gr.RED)
             return
         self._auto_done, self._go_home = True, False
+        self.pose_check.disarm()                 # L checks the match itself
         if self.modes.state in (rm.NAV_STARTING, rm.NAV_READY):
             self.modes.initial_pose = None       # do not pull it back to an old guess
         self.say('Đang tự dò vị trí: robot xoay chậm tại chỗ (tối đa 2 vòng). Để chỗ quanh '
@@ -374,7 +430,13 @@ class StationMarkerGui(Node):
 
     def _do_glocal(self, actions):
         for action in actions:
-            if action == 'reinit':
+            if action == 'nomotion':             # robot still: update from this scan
+                from std_srvs.srv import Empty
+                if self._nomotion_cli is None:
+                    self._nomotion_cli = self.create_client(Empty, '/request_nomotion_update')
+                if self._nomotion_cli.service_is_ready():
+                    self._nomotion_cli.call_async(Empty.Request())
+            elif action == 'reinit':
                 from std_srvs.srv import Empty
                 with self._glocal_lock:
                     self._reinit_seq += 1
@@ -409,6 +471,11 @@ class StationMarkerGui(Node):
                 self.say('Chưa chắc vị trí' + why + ': chỗ này giống nhiều chỗ khác trên map. '
                          'Lái robot tới gần góc rẽ / cửa rồi bấm L lại, hoặc chỉ bằng R.',
                          gr.AMBER)
+            elif action == 'done_mismatch':
+                m = self.glocal.last_match or 0.0
+                self.say(f'AMCL chắc một chỗ nhưng tia laser chỉ khớp {m:.0%} tường: có thể '
+                         'nhầm sang chỗ giống nhau. Lái robot tới gần góc rẽ / cửa rồi bấm L '
+                         'lại, hoặc chỉ bằng R.', gr.AMBER)
             elif action == 'done_blocked':
                 self.say('Không xoay được (vật cản quá gần robot): dời robot ra chỗ thoáng '
                          'rồi bấm L lại, hoặc chỉ bằng R.', gr.RED)
@@ -545,9 +612,9 @@ class StationMarkerGui(Node):
         self.say('Bấm vào chỗ robot đang đứng trên map, giữ chuột kéo theo hướng mặt robot.',
                  gr.AMBER)
 
-    def place_robot(self, pose, how):
+    def place_robot(self, pose, how, check=False):
         self.stop_glocal()
-        self.send_initial_pose(pose)
+        self.send_initial_pose(pose, check=check)
         if self.modes.state in (rm.NAV_STARTING, rm.NAV_READY):
             self.modes.set_initial_pose(pose)
         self._auto_done = True                       # the user said where it is
@@ -711,8 +778,9 @@ class StationMarkerGui(Node):
         threading.Thread(target=lambda: (self.modes.stop(), self.say('Đã tắt SLAM/Nav2.')),
                          daemon=True).start()
 
-    def send_initial_pose(self, pose, loose=False):
-        """loose: a remembered pose - wider spread so AMCL can still settle."""
+    def send_initial_pose(self, pose, loose=False, check=False):
+        """loose: a remembered pose - wider spread so AMCL can still settle. check: the
+        program guessed it (last pose, S): warn if the scan does not fit the walls there."""
         x, y, yaw = pose
         msg = PoseWithCovarianceStamped()
         msg.header.frame_id = self.map_frame
@@ -725,6 +793,8 @@ class StationMarkerGui(Node):
         cov[35] = math.radians(30 if loose else 15) ** 2
         msg.pose.covariance = cov
         self.initial_pub.publish(msg)
+        if check:
+            self.pose_check.arm(time.monotonic())   # does the scan fit there? (a moment)
 
     def robot_here(self):
         item = wp.find(self.data, self.selected) if self.selected else None
@@ -848,14 +918,14 @@ class StationMarkerGui(Node):
             return
         if self.modes.state in (rm.NAV_STARTING, rm.NAV_READY):
             self._go_home, self._home_tries = False, 0
-            self.place_robot(home, 'vừa rời dock, ở trạm sạc S')
+            self.place_robot(home, 'vừa rời dock, ở trạm sạc S', check=True)
             return
         now = time.monotonic()                   # external Nav2: resend until it sticks
         if now < getattr(self, '_home_next', 0.0):
             return
         self._home_tries = getattr(self, '_home_tries', 0) + 1
         self._home_next = now + 3.0
-        self.send_initial_pose(home)
+        self.send_initial_pose(home, check=True)
         self._auto_done = True
         if self._home_tries == 1:
             self.say('Đã báo AMCL vị trí robot (vừa rời dock, ở trạm sạc S).', gr.GREEN)
@@ -881,7 +951,7 @@ class StationMarkerGui(Node):
             return
         self._auto_tries = getattr(self, '_auto_tries', 0) + 1
         self._auto_next = now + 3.0
-        self.send_initial_pose(self._auto_pose, loose=True)
+        self.send_initial_pose(self._auto_pose, loose=True, check=True)
         self.say('Đặt robot theo vị trí lần trước. Sai thì chọn trạm bấm I, hoặc bấm R '
                  'rồi chỉ trên map.', gr.BLUE)
 
@@ -940,6 +1010,7 @@ class StationMarkerGui(Node):
             'map_target': f"{self._short(self.maps_dir)}/{self.map_name or 'map'}",
             'saving_map': self.saving_map, **self.battery_view()})
         self.view = self.mapview()
+        scan_pts, match = self.check_match(self.view)
         self.check_all_stations()
         preview = None
         if self.pick_mode and self.drag_start is not None:
@@ -950,7 +1021,7 @@ class StationMarkerGui(Node):
                 f'Bấm vào map để đặt trạm {self.selected}, kéo để chọn hướng'
                 if self.pick_mode else None)
         right = sg.render_right(self.view, self.data['destinations'], robot, self.selected,
-                                preview, note)
+                                preview, note, scan=scan_pts, match=match)
         return gr.to_bgr(sg.compose(left, right))
 
     @staticmethod

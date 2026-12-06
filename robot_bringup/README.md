@@ -30,6 +30,17 @@ tăng:
 | `robot_radius` (2 costmap) | 0.175 m | giữ | `robot_radius:=` (khay rộng hơn đế) |
 | `inflation_radius` | 0.45 m | giữ | `inflation_radius:=` |
 
+AMCL dùng `localization.yaml` của TB4, chỉnh 3 chỗ (ghi ra
+`~/.ros/robot_bringup/localization_tuned.yaml`) để tự dò vị trí (phím L) trên cả map đỡ trượt:
+
+| Tham số AMCL | TB4 gốc | Ở đây | Lý do |
+|---|---|---|---|
+| `max_particles` | 2000 | 4000 (`amcl_max_particles:=`) | rải khắp map vẫn đủ dày; chắc rồi KLD tự giảm hạt |
+| `update_min_a` | 0.2 rad | 0.1 rad | xoay chậm vẫn cập nhật laser đủ dày |
+| `laser_min_range` | -1 | 0.18 m | bỏ tia dính thân robot/khay (giống `slam_clean.yaml`) |
+
+`amcl_tune:=false` giữ nguyên TB4 gốc. Đưa file riêng `localization_params:=` thì dùng nguyên file đó.
+
 Tham số khác: `nav2_params:=` (file nav2.yaml riêng), `localization_params:=` (AMCL riêng),
 `rviz:=true`, `use_sim_time:=true` (mô phỏng).
 

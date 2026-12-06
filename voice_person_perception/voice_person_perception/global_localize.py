@@ -13,11 +13,23 @@ GlobalLocalizer drives that:
                                     until the reinit answered (an old, wrong but tight
                                     pose must not read as "found")
     on_spin_done(now, ok)           the Nav2 Spin behaviour finished
-    tick(now)                       -> actions: 'spin', 'cancel_spin', 'done_ok',
-                                       'done_unsure', 'done_blocked'
+    on_match(now, ratio)            share of laser points on a map wall (scan_match), or
+                                    None when it cannot be computed
+    tick(now)                       -> actions: 'spin', 'cancel_spin', 'nomotion',
+                                       'done_ok', 'done_unsure', 'done_mismatch',
+                                       'done_blocked'
 
 "Found" needs min_good_samples fresh /amcl_pose messages in a row, all tight, the last
 one at most stale_s old, held for settle_s: one lucky sample then silence is not enough.
+And when the scan fits the map walls badly (fresh match below good_match) a tight
+covariance is not trusted: AMCL may sit in a look-alike place ('mismatch'). With no
+scan the covariance alone decides, as before.
+
+After the last turn the robot stands still while settling, and AMCL only updates
+(and publishes /amcl_pose) after motion: 'nomotion' asks for an update from the current
+scan (/request_nomotion_update) every nomotion_s while waiting to settle. Not while
+turning: the motion updates are enough, and many updates of one view would make the
+guesses collapse too early.
 """
 
 from __future__ import annotations
@@ -27,7 +39,8 @@ IDLE, SPINNING, DONE = 'IDLE', 'SPINNING', 'DONE'
 
 class GlobalLocalizer:
     def __init__(self, spins=2, good_xy=0.25, good_yaw=0.25, settle_s=2.0, timeout_s=90.0,
-                 min_good_samples=3, stale_s=1.5, reinit_timeout_s=5.0):
+                 min_good_samples=3, stale_s=1.5, reinit_timeout_s=5.0, good_match=0.5,
+                 match_stale_s=3.0, nomotion_s=1.0):
         self.spins = spins            # full turns at most
         self.good_xy = good_xy        # localized when std x/y below this (m)...
         self.good_yaw = good_yaw      # ...and std yaw below this (rad)
@@ -36,6 +49,9 @@ class GlobalLocalizer:
         self.min_good_samples = min_good_samples
         self.stale_s = stale_s
         self.reinit_timeout_s = reinit_timeout_s
+        self.good_match = good_match
+        self.match_stale_s = match_stale_s
+        self.nomotion_s = nomotion_s
         self.state = IDLE
         self.result = None            # 'ok' | 'unsure' | 'blocked'
         self._reset()
@@ -49,6 +65,9 @@ class GlobalLocalizer:
         self._good_count = 0
         self._last_pose_t = None
         self.last_std = None          # (std_xy, std_yaw) of the latest /amcl_pose
+        self.last_match = None        # latest scan-to-wall match (0..1)
+        self._match_t = None
+        self._nomotion_t = None
 
     @property
     def active(self):
@@ -89,10 +108,28 @@ class GlobalLocalizer:
         else:
             self._good_since, self._good_count = None, 0
 
+    def on_match(self, now, ratio):
+        """Ignored before the reinit answered (it would be the old pose's match)."""
+        if self.state == SPINNING and self._reinit_ok and ratio is not None:
+            self.last_match, self._match_t = ratio, now
+
+    def match_ok(self, now):
+        """True/False from a fresh match, None when there is none (no /scan)."""
+        if self._match_t is None or now - self._match_t > self.match_stale_s:
+            return None
+        return self.last_match >= self.good_match
+
     def _found(self, now):
         return (self._good_since is not None and now - self._good_since >= self.settle_s
                 and self._good_count >= self.min_good_samples
-                and now - self._last_pose_t <= self.stale_s)
+                and now - self._last_pose_t <= self.stale_s
+                and self.match_ok(now) is not False)
+
+    def _not_found(self, now):
+        """How it ended without 'ok': sure of a place the scan does not fit, or unsure."""
+        if self.converged() and self.match_ok(now) is False:
+            return 'mismatch'
+        return 'unsure'
 
     def on_spin_done(self, now, ok):
         """ok False: the Spin behaviour aborted (obstacle too close to turn)."""
@@ -118,15 +155,21 @@ class GlobalLocalizer:
             return out + self._finish('ok')
         if now - self._started > self.timeout_s:
             out = ['cancel_spin'] if self._spinning else []
-            return out + self._finish('unsure')
+            return out + self._finish(self._not_found(now))
         if not self._spinning:
             if self._spins_done < self.spins:
                 self._spinning = True
                 return ['spin']
-            if self._good_since is not None:      # good, still settling: wait for it
-                return []
-            return self._finish('unsure')
+            if self._good_since is not None and self.match_ok(now) is not False:
+                return self._nomotion(now)        # good, still settling: wait for it
+            return self._finish(self._not_found(now))
         return []
+
+    def _nomotion(self, now):
+        if self._nomotion_t is not None and now - self._nomotion_t < self.nomotion_s:
+            return []
+        self._nomotion_t = now
+        return ['nomotion']
 
     def _finish(self, result):
         self.state, self.result = DONE, result

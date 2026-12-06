@@ -373,6 +373,12 @@ Trong cửa sổ trạm:
    Spin, có tránh vật cản, tối đa 2 vòng) tới khi chắc chắn → "Đã tự định vị". Đứng ở đoạn hành
    lang giống nhiều chỗ khác thì báo "Chưa chắc vị trí": lái tới gần góc rẽ/cửa rồi bấm L lại,
    hoặc chỉ bằng R. Vật cản quá gần không xoay được thì báo. Bấm L lần nữa để dừng.
+   **Chấm đỏ** trên map là tia laser `/scan` đặt theo vị trí robot hiện tại (như RViz); góc dưới
+   trái ghi **"Khớp tường X%"** (xanh ≥ 50%, cam dưới). L chỉ báo "Đã tự định vị" khi AMCL chắc
+   **và** tia khớp tường; AMCL chắc mà tia lệch thì báo "có thể nhầm sang chỗ giống nhau". Vị
+   trí lần trước / trạm sạc S gửi tự động mà tia lệch (robot bị dời) thì cửa sổ nhắc bấm L / I / R.
+   Lưu ý: trượt dọc hành lang thẳng thì tường hai bên vẫn khớp, nên số này bắt lệch ngang, lệch
+   hướng, sai chỗ hẳn; không bắt được lệch dọc hành lang dài.
    Trạm cách tường dưới 0,4 m (hoặc nằm trên vùng xám/tường) được báo đỏ: Nav2 khó tới, dời ra.
 5. **Dừng [0]** hoặc đóng cửa sổ: tắt SLAM/Nav2 do cửa sổ bật. Log ở `~/.ros/robot_bringup/`.
 
