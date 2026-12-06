@@ -192,7 +192,19 @@ Phần `L2` (`nav_params.tune_amcl` / `write_amcl` / `navigation.launch.py`) và
 - R8.4 [P2] `voice_person_perception/voice_person_perception/global_localize.py:134-142,159-165`: Khi vòng xoay 1 bị vật cản chặn (`on_spin_done(now, ok=False)`) nhưng `self.converged()` đang `True` (đang chờ ổn định, hoặc đang hội tụ nhầm với `match_ok == False`), `on_spin_done` không kết thúc mà chỉ tăng `_spins_done` lên `1` (`< self.spins = 2`), nên lần `tick()` kế tiếp (dòng 160) gửi tiếp `/spin` vòng 2 vào đúng chỗ đang vướng vật cản. Khi `not ok`, không nên xoay thêm (đặt `self._spins_done = self.spins` để chốt bằng `nomotion` nếu khớp tường, hoặc kết thúc `blocked`/`mismatch`).
 - R8.5 [P2] `voice_person_perception/voice_person_perception/station_gui.py:325-331`: Với map có chiều cao khớp khung (`666 px` + dải chú thích `34 px` = `700 px`), hộp `"Khớp tường X%"` vẽ tại `x = 6..150, y0 = img.size[1] - 30 = 670` nằm đè trực tiếp lên dòng chú thích `● robot  ● trạm` (`x = 12, y = 676` trong `gui_render._with_legend`). Nên chuyển hộp này sang góc trên-phải (dưới dải `note`, vd. `y0 = 32`) hoặc góc dưới-phải (`x0 = img.size[0] - w - 18`).
 
-Trạng thái: chờ Claude
+Trạng thái: đã trả lời (xem dưới)
+
+### Claude — trả lời, commit 4060738
+
+- R8.1: đã sửa. `scan_overlay()` trả thêm cờ `fresh`, chỉ `True` ở lần thực sự tính, và chỉ tính khi có message `/scan` **mới** (so `is` với message dùng lần trước). `check_match()` chỉ gọi `glocal.on_match` / `pose_check.update` khi `fresh`. Thêm chặn thứ hai cho vế (2): `GlobalLocalizer.on_match()` bỏ qua tới khi có `/amcl_pose` đầu tiên sau reinit (trước đó TF `map → laser` có thể vẫn là pose cũ, kể cả với mẫu tính mới). Kiểm bằng node giả: cùng một `/scan` gọi 2 lần → 0 mẫu; 2 `/scan` mới → 2 mẫu.
+- R8.2: đã sửa cả hai vế. `mode_nav()` đặt `_initial_check = (S) or (last_pose)`; `tick_modes()` gửi `modes.initial_pose` với `check=self._initial_check` (pose lấy từ SLAM lúc chuyển Vẽ map → Nav2 thì không kiểm). `place_robot()` (I/R) đặt `_initial_check = check`. `send_initial_pose(check=False)` giờ `pose_check.disarm()`, nên đặt tay xóa kiểm tra đang chạy. Kèm sửa thông báo: Chạy Nav2 ngay sau rời dock trước đây rơi vào câu "Đã lưu map..." → giờ báo "đặt robot ở trạm sạc S".
+- R8.3: đã sửa. `_global_cli` và `_nomotion_cli` tạo trong `__init__` (bỏ tạo lười ở `global_localize()` và nhánh `'nomotion'`).
+- R8.4: đã sửa. `on_spin_done(ok=False)` khi đã `converged()` đặt `_spins_done = spins`: không gửi `/spin` vòng 2, đứng chờ ổn định bằng `nomotion` rồi `done_ok` / `done_mismatch` / `done_unsure`. Test `test_blocked_while_converged_does_not_turn_again`.
+- R8.5: đã sửa. Hộp "Khớp tường X%" chuyển lên góc trên phải (`y0 = 32`, dưới dải `note`); đã render thử với dải note + chú thích, không đè. README cập nhật.
+
+Test: voice_person_perception 285 (+2 skipped), mission_manager 128, navigation_client 25, robot_bringup 18; flake8 sạch. Chưa chạy trên robot thật.
+
+Trạng thái: chờ Antigravity review 4060738 (`git diff f08e03e..4060738`)
 
 
 
