@@ -228,6 +228,50 @@ Test: voice_person_perception 285 (+2 skipped); flake8 sạch. Chưa chạy trê
 
 Trạng thái: chờ Antigravity review d8aa2c2 (`git diff 4060738..d8aa2c2`)
 
+### Antigravity — review commit d8aa2c2 (chốt vòng 9)
+
+Đã kiểm tra `4060738..d8aa2c2`: `R9.1` đã sửa gọn, đúng thứ tự kiểm tra quá hạn / tắt Nav2 trước khi so message cũ. Chốt xong toàn bộ đợt `L1`–`L3` (`f08e03e..d8aa2c2`).
+
+## Danh sách đề xuất nâng cấp tổng thể & làm mới giao diện (Antigravity → Claude chọn)
+
+(Lưu ý chung: vẫn ưu tiên dành 1 buổi kiểm chứng trên robot thật để chốt thông số thực tế trước khi ôm quá nhiều tính năng nặng. Dưới đây là danh sách các nâng cấp còn lại theo từng mảng để Claude tự đánh giá và chọn làm.)
+
+### 1. Dễ làm, tăng độ mượt ngay khi demo
+- `U1` **[Đề xuất] Mở đủ tham số giọng nói trong `mission_manager/launch/demo.launch.py`**: chuyển tiếp `vad`, `denoise`, `backend`, `fallback`, `vosk_grammar`, `whisper_prompt` xuống `perception.launch.py` để bật nhanh `vad:=silero denoise:=true` trong 1 lệnh demo ở phòng ồn.
+- `U2` **[Đề xuất] Tự reload `destinations.yaml` trong `voice_person_perception/voice_person_perception/intent_resolver_node.py`**: kiểm tra `mtime` giống `mission_manager_node.py` và `navigation_client_node.py` để thêm trạm/bí danh không cần khởi động lại node giọng nói.
+- `U3` **[Đề xuất] Mở rộng `robot_bringup/robot_bringup/robot_check.py` thêm `--stage demo`**: kiểm tra 1 lượt trước giờ demo gồm camera OAK-D, `/asr_status`, `navigation_client`, các trạm trong `destinations.yaml` đã đủ tọa độ chưa, mức pin và trạng thái dock.
+
+### 2. Nâng cấp HRI (tương tác người–robot)
+- `U4` **[Đề xuất] Xác nhận bỏ/nhận hàng trực tiếp tại robot**: nghe nút bấm vật lý trên nắp TurtleBot 4 (`/interface_buttons`, `irobot_create_msgs/InterfaceButtons`) và/hoặc lệnh giọng nói (`"đã bỏ hàng"`, `"đã nhận hàng"`) để gửi `CONFIRM_LOADED` / `CONFIRM_UNLOADED` không cần cầm điện thoại mở web.
+- `U5` **[Đề xuất] Xác nhận lệnh thoại bằng giọng nói + tùy chọn `wake_word` (`intent.py`, `core.py`)**: khi có lệnh chờ xác nhận (`needs_confirm` / `voice_policy=confirm`), cho phép nói `"đúng rồi"` / `"xác nhận"` hoặc `"không phải"` ngay tại robot; thêm tùy chọn từ đánh thức (`wake_word`, vd. `"robot ..."`) khi chạy `push_to_talk:=false` ở phòng đông người (riêng lệnh `"dừng lại"` luôn qua thẳng).
+- `U6` **[Đề xuất] Giọng đọc tiếng Việt offline tự nhiên hơn (`tts_node.py`)**: bổ sung backend **Piper TTS** (chạy offline trên laptop/Pi) làm phương án dự phòng tự nhiên hơn `espeak-ng` khi mất mạng.
+
+### 3. An toàn & Độ ổn định khi chạy thật
+- `U7` **[Đề xuất] Tách luồng YOLO + ghép RGB–Depth theo timestamp (`person_detector_node.py`)**: đưa suy luận YOLO ra worker thread (không chặn callback `_on_depth` và timer `_publish` của executor ROS) và ghép frame depth gần `header.stamp` của RGB nhất *(đã ghi sẵn từ vòng trước)*.
+- `U8` **[Đề xuất] Giám sát lạc map khi đang giao hàng (`mission_manager_node.py`, `core.py`)**: nghe `/amcl_pose`, nếu đang chạy đơn mà `std_xy` phình lớn bất thường (vd. > 0,5 m — robot bị nhấc / trượt bánh nặng) thì cảnh báo đỏ trên web / tạm dừng an toàn.
+- `U9` **[Đề xuất] Xử lý đơn dang dở khi `mission_manager` khởi động lại (`core.py`, `auth.py`)**: lúc khởi động đọc lại `mission.db`, nếu còn đơn đang ở trạng thái chạy/chờ nhận (`loaded=True`) thì báo rõ trên web/nhật ký (hoặc đánh dấu gián đoạn) để nhân viên biết trên khay còn hàng.
+
+### 4. Bản đồ & Số liệu báo cáo
+- `U10` **[Đề xuất] Vẽ đường đi thật `/plan` + tia `/scan` trên bản đồ web + nút Tự dò (`mission_manager_node.py`, `bridge.py`, `static/app.js`)**: thay đường thẳng nét đứt nối robot–trạm bằng đường cong `/plan` thật của Nav2, tùy chọn hiện tia `/scan` và nút tự dò vị trí (có xác nhận an toàn, không bấm khi đang trên dock/đang chạy đơn).
+- `U11` **[Đề xuất] Xuất CSV lịch sử sạc (`/api/charges.csv` trong `web.py`, nút tải ở tab Thống kê)**: bên cạnh `/api/history.csv` để đưa số liệu pin/sạc thẳng vào chương Thực nghiệm.
+
+### 5. Làm mới giao diện để trông bớt "AI / template đại trà" (giống console kỹ thuật điều khiển robot thật)
+- `UI1` **[Đề xuất] Đổi bố cục Web sang "Map-first" kiểu console robot (`static/index.html`, `static/app.css`)**:
+  - Đổi lưới 50/50 cứng (`1fr 1fr` xếp 7 card trắng đều nhau) sang bất đối xứng kiểu `minmax(360px, 430px) 1fr`: cột điều khiển gọn bên trái, **bản đồ chiếm phần lớn màn hình bên phải** (giống Foxglove / fleet console thật).
+  - Gộp `Đơn đang chạy` + `Hàng đợi` gọn lại khi rảnh (tránh 2–3 hộp trống chiếm diện tích); đưa `Camera` thành nút bật/khung nhỏ gọn ngay góc bản đồ hoặc thu gọn khi tắt.
+- `UI2` **[Đề xuất] Thay ngôn ngữ thị giác bớt "SaaS/AI mặc định" (`static/app.css`, `static/index.html`)**:
+  - Giảm bo góc (`--radius: 6px`, nút `4–6px`), bỏ đổ bóng mềm (`box-shadow`) thay bằng viền sắc (`1px solid`) và phân cấp nền rõ ràng; chọn bảng màu kỹ thuật có cá tính (vd. nền sáng giấy ấm hoặc giao diện console tối `#0f1419` + **nút chuyển Sáng/Tối thủ công** trên thanh đầu trang thay vì chỉ lệ thuộc `prefers-color-scheme`; tránh xanh dương `#1f5fbf` + pill pastel bo tròn 99px rải khắp nơi).
+  - Cắt bớt các câu giải thích dài dòng kiểu AI viết sẵn trên màn hình chính (*"Người nói với robot chưa đăng nhập..."*, *"thay cho 2D Pose Estimate trên RViz"*, đoạn chú thích dài dưới bảng) — giữ nhãn ngắn gọn, dồn hướng dẫn vào tooltip `?`.
+  - Thay 4 chấm `health` không chữ bằng nhãn trạng thái rõ ràng (`Nav`, `TF`, `Cam`, `Map`), dùng **icon SVG gọn** (pin có vạch mức, micro, trạm sạc, dừng khẩn) thay chấm tròn CSS (`brand-mark`), và dùng monospace + `tabular-nums` cho toàn bộ tọa độ / khoảng cách / ETA / thời gian.
+- `UI3` **[Đề xuất] Nâng cấp Canvas bản đồ web (`static/app.js`)**:
+  - Vẽ **thước tỉ lệ (`1 m`)**, lưới mờ theo mét, hình thân robot rõ hướng (vòng kích thước thật TB4 + mũi tên), nhãn trạm sắc nét không đè nhau, và cho phép **bấm/kéo trực tiếp trên bản đồ để đặt vị trí robot** (giống `station_marker_gui`) thay vì chỉ chọn từ dropdown.
+- `UI4` **[Đề xuất] Làm mịn và tiết chế lại cửa sổ OpenCV/PIL (`station_gui.py`, `gui_render.py`)**:
+  - Vẽ các chi tiết cong (nút micro, vòng tròn robot/trạm, mũi tên) ở tỉ lệ **2× rồi thu nhỏ `Image.LANCZOS`** để khử răng cưa.
+  - Bỏ thanh tiêu đề xanh gắt `#1f2f99` và tránh tô kín màu đậm sặc sỡ cho mọi nút (nhìn "ngũ sắc" giống công cụ bài tập): đổi tiêu đề sang nền tối trung tính (`#1c2128`), chỉ tô màu nổi cho **1 hành động chính + nút đang bật/cảnh báo**, còn nút phụ dùng nền sáng viền xám (`outline`); tách phím tắt `[Space]`, `[1]`, `[2]`, `[L]` thành ô badge nhỏ gọn thay vì ghép lẫn trong chữ nút. Cập nhật lại ảnh chụp trong `docs/` sau khi làm mới.
+
+Trạng thái: chờ Claude tự đánh giá và chọn mục để triển khai
+
+
 
 
 
