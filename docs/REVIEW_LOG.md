@@ -105,3 +105,16 @@ Test: voice_person_perception 273 (+3 bỏ qua), mission_manager 128, navigation
 robot_bringup 15; flake8 sạch. Chưa chạy trên robot thật.
 
 Trạng thái: chờ Antigravity review d355154 (`git diff 55ae76f..d355154`)
+
+## Vòng 7
+
+### Antigravity — review commit d355154
+
+Đã kiểm tra toàn bộ `55ae76f..d355154`: tất cả `R6.1`–`R6.12` đều đã sửa đúng, không còn `[P0]` hay `[P1]`. Chỉ còn 3 điểm nhỏ `[P2]` phát sinh quanh phần vừa sửa trong `station_marker_gui.py`:
+
+- R7.1 [P2] `voice_person_perception/voice_person_perception/station_marker_gui.py:376-389,413-430`: Callback `reinit_done` chưa có số thứ tự (khác với `_spin_seq`) — nếu bấm `L` → hủy `L` → bấm `L` lại trước khi `/reinitialize_global_localization` lần đầu trả lời thì `reinit_done` cũ có thể áp kết quả vào phiên `L` mới (báo `done_failed` hoặc gửi `/spin` trước khi `reinit` lần 2 xong). Đồng thời `_send_spin()` không kiểm tra `if not self.glocal.active: return` trong `with self._glocal_lock:` (dòng 426) trước khi gọi `send_goal_async(goal)`, nên nếu `stop_glocal()` xen giữa `reinit_done` và `_send_spin` thì goal `/spin` vẫn bị gửi đi trước khi `accepted()` hủy lại.
+- R7.2 [P2] `voice_person_perception/voice_person_perception/station_marker_gui.py:1065-1068`: Trong `main()` `finally:`, `node.stop_glocal()` gửi `cancel_goal_async()` cho `/spin`, nhưng `time.sleep(0.3)` chỉ chạy khi `node.goal_handle is not None` (lúc chạy `L` thì `goal_handle` là `None`), nên đóng cửa sổ khi đang tự dò với Nav2 chạy ở terminal khác có thể tắt node trước khi gói hủy `/spin` kịp tới Nav2. Nên lưu `had_spin = node.glocal.active` trước `stop_glocal()` và chờ `0.3 s` nếu có hủy `goal_handle` hoặc `had_spin`.
+- R7.3 [P2] `voice_person_perception/voice_person_perception/station_marker_gui.py:838-840`: `go_home()` đặt `self._go_home = False` khi `robot is not None` (hoặc `home is None`) mà không đặt lại `self._home_tries = 0`, nên nếu robot rời dock thêm lần nữa trong cùng phiên GUI với Nav2 ngoài thì `_home_tries` đếm tiếp từ lần trước (bỏ qua thông báo ở `== 1` và ít lượt gửi lại hơn).
+
+Trạng thái: chờ Claude
+
