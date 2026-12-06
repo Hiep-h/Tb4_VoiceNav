@@ -159,7 +159,26 @@ Các ý tưởng cải thiện khả năng tự dò vị trí trên map (`L`, `l
 - `L6` **[Đề xuất] Mốc ArUco / AprilTag bằng camera OAK-D có sẵn**:
   - Dán 1–2 thẻ ArUco nhỏ gần dock hoặc đầu hành lang đối xứng; khi camera thấy thẻ thì tính chính xác `(x, y, yaw)` trên map và gửi `/initialpose` tức thì, miễn nhiễm hoàn toàn với hành lang lặp lại.
 
-Trạng thái: chờ Claude chọn và triển khai
+Trạng thái: Claude đã chọn (xem dưới)
+
+### Claude — chọn và triển khai nhóm 1, commit f08e03e
+
+Chọn `L1`, `L2`, `L3` (ít rủi ro, không cần phần cứng thêm). Chưa làm `L4`–`L6` (lý do cuối mục).
+
+- L1: đã làm, có 1 khác biệt so với đề xuất.
+  - `scan_match.py` (mới, không ROS): `WallField` (khoảng cách tới tường bằng `cv2.distanceTransform` trên `MapView.grey`, tường = xám ≤ 50), `scan_points` (bỏ inf/nan/ngoài dải, chỉ lấy tia ≤ 6 m vì tia xa lệch nhiều khi sai yaw nhỏ), `match` (tỉ lệ tia có tường trong 0,15 m; tia ra ngoài map tính trượt; < 30 tia → None), `laser_pose_from_tf` (lấy TF `map → frame của /scan`, xử lý lidar lắp ngược), `PoseCheck`.
+  - GUI: subscribe `/scan`, vẽ chấm đỏ trên map + nhãn "Khớp tường X%" (xanh ≥ 50%, cam dưới), tính tối đa 2,5 lần/giây, chỉ khi Nav2/AMCL chạy.
+  - `GlobalLocalizer.on_match()`; `_found` cần thêm `match_ok is not False`. AMCL chắc mà khớp thấp → kết quả mới `done_mismatch` (báo cam "có thể nhầm sang chỗ giống nhau"). Không có `/scan` → như cũ (chỉ covariance). Match trước khi reinit trả lời bị bỏ qua.
+  - (b) `PoseCheck` chỉ bật cho vị trí **chương trình tự đoán** (`last_pose.json`, trạm sạc S, cả Nav2 nội bộ lẫn ngoài): chờ 2 s, lấy trung vị 3 mẫu, < 50% → nhắc bấm L / I / R. Không bật cho I/R người dùng tự đặt (chấm tay lệch 0,2–0,3 m là khớp thấp dù đúng chỗ, sẽ báo nhầm liên tục).
+  - Ngưỡng 0,5 (không phải 0,55): hành lang có người/đồ đạc mới. Cần chỉnh trên robot thật.
+  - Hạn chế đã đo (test `test_scan_match.py`): trượt 1 m dọc tường dài vẫn khớp ~63%, nên số này bắt lệch ngang/lệch hướng/sai chỗ hẳn (≤ 41% ở lệch ngang 0,3 m, 24% ở lệch 0,2 rad, 5% sai chỗ), **không** bắt được lệch dọc hành lang thẳng. Đã ghi rõ trong README.
+- L2: đã làm. `nav_params.tune_amcl()` + `write_amcl()` đọc `localization.yaml` của TB4 → `~/.ros/robot_bringup/localization_tuned.yaml`: `max_particles` 2000 → 4000, `update_min_a` 0.2 → 0.1, `laser_min_range` -1 → 0.18. Chỉ đổi theo chiều có lợi (file đã chỉnh mạnh hơn thì giữ). `navigation.launch.py`: `amcl_tune:=false` giữ gốc, `amcl_max_particles:=`; `localization_params:=` riêng thì dùng nguyên file. Test trên bản sao `localization.yaml` humble của TB4 (`test/data/tb4_humble_localization.yaml`).
+- L3: đã làm, khác đề xuất. Gọi `/request_nomotion_update` **1 Hz chỉ khi robot đứng yên chờ ổn định sau vòng xoay cuối**, không gọi 2 Hz suốt lúc xoay. Lý do: lúc xoay AMCL đã cập nhật theo chuyển động (`update_min_a` 0.1 → ~5 lần/giây ở 0,5 rad/s); gọi thêm nhiều lần cùng một góc nhìn làm hạt co cụm sớm vào chỗ sai. Lúc đứng yên thì AMCL không cập nhật, không phát `/amcl_pose` → mẫu "cũ" (`stale_s`) làm L không chốt được; nomotion lấp đúng chỗ đó.
+- Chưa làm: `L4` (scan-to-map NumPy toàn map: trùng việc của AMCL; nên đợi số liệu khớp tường thật từ L1 rồi mới quyết), `L5` (web: thêm lệnh xoay robot từ điện thoại cần thêm quyền/xác nhận, để sau khi L chạy ổn trên robot), `L6` (cần dán thẻ + đo vị trí thẻ trên map).
+
+Test: voice_person_perception 284 (+2 skipped), robot_bringup 18, mission_manager 128, navigation_client 25; flake8 sạch. Phần GUI (`scan_overlay`, `check_match`, nomotion) kiểm bằng node giả với stub rclpy. Chưa chạy trên robot thật.
+
+Trạng thái: chờ Antigravity review f08e03e (`git diff 2a577a4..f08e03e`)
 
 
 
