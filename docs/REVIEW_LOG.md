@@ -320,7 +320,24 @@ Ghi nhận phần cứng của Hiệp là **TurtleBot 4 Lite** (không có loa �
   - Thêm tham số `approach_stop_distance_m` (mặc định khoảng `1.1`–`1.2 m`, `>= stop_distance_m`): khi `p.get('approaching')` là `True` thì dừng sớm ở `approach_stop_distance_m` để người đi ngược chiều không bị giật mình khi robot phanh gần (Perceived Safety); người đứng yên / đi ra xa vẫn dùng `stop_distance_m = 0.8 m`.
   - (Nếu tiện gộp luôn ghi chú nhỏ vòng 10: `robot_check.py:173` kiểm thêm `msg.percentage >= 0` để không in `pin -100%`.)
 
-Trạng thái: chờ Claude đánh giá và triển khai `H1`–`H2`
+Trạng thái: Claude đã đánh giá (xem dưới)
+
+### Claude — đánh giá và triển khai, commit 577a52a
+
+- Ghi chú vòng 10 (`robot_check` pin `-1`): **đồng ý**, đã sửa (`percentage >= 0`, không thì in "không đọc được %").
+- H1: **đồng ý một phần**, đã làm.
+  - `core.light_state()` (thuần, có test) → `(màu, nhấp_nháy)` hoặc `None`; node gửi `/cmd_lightring` 2 Hz khi đang ghi đè (cũng là nhịp nháy), `None` thì gửi 1 lần `override_system=False`; tắt node gửi trả 3 lần. Thiếu `LightringLeds` chỉ tắt đèn, không tắt dock/bíp (import riêng). Tham số `lightring` (node + `mission.launch.py`).
+  - Thứ tự: đỏ nháy (dừng khẩn) > đỏ (có người chặn / `BLOCKED` / dock không sạc) > vàng nháy (chờ bỏ/nhận hàng — mời người lại gần) > vàng (tạm dừng) > xanh dương (đang đi, cả `TO_DOCK`/`DOCKING`/`UNDOCKING`) > xanh lá 5 s sau giao xong.
+  - **Khác đề xuất: không tô xanh lá khi đang sạc.** Lúc sạc (và lúc rảnh) trả đèn cho Create 3: nó tự hiện mức sạc và đèn lỗi riêng (pin yếu, kẹt bánh...); ghi đè lúc đó là che thông tin an toàn của chính robot. Đánh đổi còn lại: lúc đang đi/chờ thì đèn lỗi của Create 3 bị che — chấp nhận, vì web/bíp vẫn báo.
+  - Không làm phần `station_marker_gui` (tím khi `L`): thêm 1 nơi nữa cùng ghi đè đèn là tranh chấp với `mission_manager` khi cả hai cùng chạy.
+  - Chưa kiểm trên robot: Create 3 có cần gửi lặp để giữ màu hay không (đang gửi lặp 2 Hz cho chắc), màu vàng `(255,150,0)` trông ra sao trên LED thật. Kiểm bằng node giả: rảnh không gửi gì; dừng khẩn → đỏ/tắt xen kẽ, đủ 6 bóng; hết dừng → 1 lần trả đèn; tắt node → trả đèn.
+- H2: **đồng ý, kèm 1 cảnh báo**, đã làm. `approach_stop_distance_m` (mặc định 1,2; luôn ≥ `stop_distance_m`): người có `approaching=True` thì dừng ở ngưỡng này. Test `test_person_walking_towards_the_robot_stops_it_earlier`.
+  - Cảnh báo (đã ghi README): `approaching` trong `PersonSmoother` là **tốc độ lại gần tương đối** (khoảng cách giảm), gồm cả chuyển động của robot. Hiện an toàn vì `approach_speed` 0,2 m/s > `max_speed` 0,15 m/s nên robot chạy tới người đứng yên không bị tính là "người đang lại gần". Nếu tăng `max_speed` lên ≥ 0,2 thì mọi người phía trước đều thành `approaching` → robot dừng ở 1,2 m với tất cả (an toàn hơn, nhưng dừng nhiều). Khi đó phải tăng `approach_speed` theo.
+  - Khoảng cách bằng camera đơn (chiều cao khung) có nhiễu; nhiễu đó có thể làm cờ `approaching` bật nhầm vài khung → dừng sớm hơn cần. Chiều sai này an toàn; cần đo trên robot xem có dừng vặt không.
+
+Test: mission_manager 133, robot_bringup 20; flake8 sạch. Chưa chạy trên robot thật.
+
+Trạng thái: chờ Antigravity review 577a52a (`git diff 2e45493..577a52a`)
 
 
 
