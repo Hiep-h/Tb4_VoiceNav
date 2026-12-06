@@ -166,8 +166,12 @@ class StationMarkerGui(Node):
         self._field = self._field_view = None
         self._overlay = (None, None)             # (map points, match ratio)
         self._overlay_t = 0.0
+        self._initial_check = False              # modes.initial_pose is a guess: check it
         self.pose_check = smatch.PoseCheck()
-        self._nomotion_cli = None
+        # AMCL services for L, made now so discovery is done before L needs them
+        from std_srvs.srv import Empty
+        self._global_cli = self.create_client(Empty, '/reinitialize_global_localization')
+        self._nomotion_cli = self.create_client(Empty, '/request_nomotion_update')
         self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self._on_amcl_pose,
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                                             reliability=ReliabilityPolicy.RELIABLE))
@@ -186,24 +190,29 @@ class StationMarkerGui(Node):
     # ---- state
 
     def scan_overlay(self, view):
-        """(Nx2 map points of the latest /scan, share of them on a map wall) at the pose
-        AMCL/SLAM gives now; (None, None) without a fresh scan, a map or the TF. Worked
-        out at most every 0.4 s (the window redraws at ~12 Hz)."""
+        """(Nx2 map points of the latest /scan, share of them on a map wall, fresh) at the
+        pose AMCL/SLAM gives now; points/ratio None without a new scan, a map or the TF.
+        Worked out at most every 0.4 s and only for a /scan message not used yet (the
+        window redraws at ~12 Hz); fresh is True only on the call that worked it out, so
+        L and the pose check never count one scan twice."""
         now = time.monotonic()
         if now - self._overlay_t < 0.4:
-            return self._overlay
+            return (*self._overlay, False)
         self._overlay_t = now
-        self._overlay = (None, None)
         with self.lock:
             scan = self._scan
+        if scan is not None and scan[0] is getattr(self, '_overlay_msg', None):
+            return (*self._overlay, False)           # same /scan as last time
+        self._overlay = (None, None)
         if scan is None or now - scan[1] > 2.0 or not isinstance(view, gr.MapView) \
                 or not self.nav_running():
-            return self._overlay
+            return (*self._overlay, False)
         msg = scan[0]
         try:
             tf = self.tf_buffer.lookup_transform(self.map_frame, msg.header.frame_id, Time())
         except Exception:
-            return self._overlay
+            return (*self._overlay, False)
+        self._overlay_msg = msg
         if self._field_view is not view:             # new /map or map file
             self._field = smatch.WallField(view.grey, view.res, view.origin)
             self._field_view = view
@@ -212,11 +221,13 @@ class StationMarkerGui(Node):
         pts = smatch.scan_points(msg.ranges, msg.angle_min, msg.angle_increment, (x, y, yaw),
                                  msg.range_min, msg.range_max, mirror=mirror)
         self._overlay = (pts, self._field.match(pts))
-        return self._overlay
+        return (*self._overlay, True)
 
     def check_match(self, view):
         """Feed the scan match to L and to the check of a pose the program gave AMCL."""
-        pts, ratio = self.scan_overlay(view)
+        pts, ratio, fresh = self.scan_overlay(view)
+        if not fresh:
+            return pts, ratio
         now = time.monotonic()
         with self._glocal_lock:
             self.glocal.on_match(now, ratio)
@@ -403,9 +414,6 @@ class StationMarkerGui(Node):
         if self.goal_handle is not None or self.goal_station is not None:
             self.say('Robot đang đi: hủy đường đi (G) trước khi tự dò.', gr.RED)
             return
-        from std_srvs.srv import Empty
-        if getattr(self, '_global_cli', None) is None:
-            self._global_cli = self.create_client(Empty, '/reinitialize_global_localization')
         if not self._global_cli.service_is_ready():
             self.say('AMCL chưa sẵn sàng (/reinitialize_global_localization): đợi chút rồi '
                      'bấm lại.', gr.RED)
@@ -432,8 +440,6 @@ class StationMarkerGui(Node):
         for action in actions:
             if action == 'nomotion':             # robot still: update from this scan
                 from std_srvs.srv import Empty
-                if self._nomotion_cli is None:
-                    self._nomotion_cli = self.create_client(Empty, '/request_nomotion_update')
                 if self._nomotion_cli.service_is_ready():
                     self._nomotion_cli.call_async(Empty.Request())
             elif action == 'reinit':
@@ -617,6 +623,7 @@ class StationMarkerGui(Node):
         self.send_initial_pose(pose, check=check)
         if self.modes.state in (rm.NAV_STARTING, rm.NAV_READY):
             self.modes.set_initial_pose(pose)
+            self._initial_check = check
         self._auto_done = True                       # the user said where it is
         self.say(f'Đã báo AMCL vị trí robot ({how}).', gr.GREEN)
 
@@ -748,6 +755,7 @@ class StationMarkerGui(Node):
             remembered = pose is None and self.load_last_pose(map_yaml) is not None
             if pose is None:
                 pose = self.load_last_pose(map_yaml)  # where it was when last used
+            self._initial_check = home is not None or remembered    # guesses: check them
             with self.lock:
                 self.grid = None                     # show the map server's copy next
                 self.grid_version += 1
@@ -757,7 +765,10 @@ class StationMarkerGui(Node):
                 self.modes.state = rm.IDLE
                 self.say(f'Không bật được Nav2: {exc}', gr.RED)
                 return
-            if remembered:
+            if home is not None:
+                self.say('Đang bật AMCL + Nav2, đặt robot ở trạm sạc S (vừa rời dock).',
+                         gr.BLUE)
+            elif remembered:
                 self.say('Đang bật AMCL + Nav2, đặt robot theo vị trí lần trước. Sai thì '
                          'chọn trạm bấm I, hoặc bấm R rồi chỉ trên map.', gr.BLUE)
             elif pose is None:
@@ -795,6 +806,8 @@ class StationMarkerGui(Node):
         self.initial_pub.publish(msg)
         if check:
             self.pose_check.arm(time.monotonic())   # does the scan fit there? (a moment)
+        else:
+            self.pose_check.disarm()                # the user / SLAM said so: no check
 
     def robot_here(self):
         item = wp.find(self.data, self.selected) if self.selected else None
@@ -971,7 +984,7 @@ class StationMarkerGui(Node):
             self.auto_localize(robot)
         for action in self.modes.tick(self.nav_ready(), robot is not None):
             if action == 'initial_pose' and self.modes.initial_pose is not None:
-                self.send_initial_pose(self.modes.initial_pose)
+                self.send_initial_pose(self.modes.initial_pose, check=self._initial_check)
         state = self.modes.state
         if state != self._shown_state:
             if state == rm.NAV_READY:

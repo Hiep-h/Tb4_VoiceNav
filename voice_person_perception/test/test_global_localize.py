@@ -123,6 +123,9 @@ def test_match_goes_stale_then_unknown():
     g = GlobalLocalizer()
     g.start(0.0)
     g.on_reinit_done(0.1, True)
+    g.on_match(0.5, 0.1)
+    assert g.match_ok(0.6) is None               # no /amcl_pose since the reinit yet
+    g.on_pose(0.9, 1.0, 1.0)
     g.on_match(1.0, 0.1)
     assert g.match_ok(2.0) is False
     assert g.match_ok(5.0) is None
@@ -141,3 +144,14 @@ def test_nomotion_only_while_settling_after_the_last_turn():
     assert g.tick(2.4) == ['nomotion']
     g.on_pose(3.1, 0.1, 0.1)
     assert g.tick(3.2) == ['done_ok']
+
+
+def test_blocked_while_converged_does_not_turn_again():
+    g = GlobalLocalizer(spins=2, settle_s=2.0)
+    g.start(0.0)
+    g.on_reinit_done(0.1, True)
+    g.on_pose(1.0, 0.1, 0.1)
+    assert g.on_spin_done(1.2, False) == []      # sure already: settle instead
+    assert g.tick(1.3) == ['nomotion']           # no second /spin into the obstacle
+    g.on_match(1.4, 0.2)                         # but the scan does not fit
+    assert g.tick(2.5) == ['done_mismatch']

@@ -109,8 +109,9 @@ class GlobalLocalizer:
             self._good_since, self._good_count = None, 0
 
     def on_match(self, now, ratio):
-        """Ignored before the reinit answered (it would be the old pose's match)."""
-        if self.state == SPINNING and self._reinit_ok and ratio is not None:
+        """Ignored until a /amcl_pose came after the reinit: before that the map->laser TF
+        can still be the old pose, and its match would be read as the new one's."""
+        if self.state == SPINNING and self._last_pose_t is not None and ratio is not None:
             self.last_match, self._match_t = ratio, now
 
     def match_ok(self, now):
@@ -137,9 +138,11 @@ class GlobalLocalizer:
             return []
         self._spinning = False
         self._spins_done += 1
-        if not ok and not self.converged():
-            return self._finish('blocked')
-        return []
+        if not ok:
+            if not self.converged():
+                return self._finish('blocked')
+            self._spins_done = self.spins      # blocked: no more turns into that obstacle,
+        return []                              # settle on the spot (nomotion) or finish
 
     def tick(self, now):
         if self.state != SPINNING:

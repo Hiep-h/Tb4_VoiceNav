@@ -301,7 +301,7 @@ def render_right(mapview, stations, robot, selected, preview=None, note=None, sc
                  match=None):
     """mapview: gr.MapView of the live map (or a plan grid). preview: (x, y, yaw) being
     placed with the mouse. scan: Nx2 laser points in map metres (red dots, like RViz);
-    match: share of them on a wall (0..1), shown bottom-left."""
+    match: share of them on a wall (0..1), shown top right."""
     if mapview is None:
         img = Image.new('RGB', (MAP_W, PANEL_H), (250, 251, 253))
         d = ImageDraw.Draw(img)
@@ -326,9 +326,9 @@ def render_right(mapview, stations, robot, selected, preview=None, note=None, sc
     if label:
         f = gr.font(14, True)
         w = d.textlength(label[0], font=f)
-        y0 = img.size[1] - 30
-        d.rectangle([6, y0, 18 + w, y0 + 24], fill=(255, 255, 255), outline=label[1])
-        d.text((12, y0 + 3), label[0], font=f, fill=label[1])
+        x0, y0 = img.size[0] - w - 18, 32          # top right, below the note strip
+        d.rectangle([x0, y0, x0 + w + 12, y0 + 24], fill=(255, 255, 255), outline=label[1])
+        d.text((x0 + 6, y0 + 3), label[0], font=f, fill=label[1])
     if preview is not None:
         px, py = mapview.to_px(preview[0], preview[1])
         d.ellipse([px - 11, py - 11, px + 11, py + 11], outline=AMBER, width=3)
