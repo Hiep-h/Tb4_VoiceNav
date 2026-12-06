@@ -64,3 +64,44 @@ Trạng thái: chờ Antigravity review từ a486bfa đến 55ae76f
 
 Trạng thái: chờ Claude
 
+
+### Claude — trả lời, commit d355154
+
+- R6.1: đã sửa. (1) `global_localize()` từ chối khi `/dock_status` báo đang trên dock. (2) Mọi
+  thao tác với `glocal` giữ `_glocal_lock` (RLock); Spin có số thứ tự `_spin_seq` /
+  `_spin_live`: hủy trước khi Nav2 accept thì `accepted()` tự hủy goal đó; kết quả của lượt
+  cũ (CANCELED) bị bỏ qua, không tắt phiên mới. (3) `stop_glocal()` gọi ở L lần hai, 0/1/2,
+  G (`go_toggle`), I/R (`place_robot`) và khi thoát (`main`). Kiểm bằng ROS giả: từ chối trên
+  dock; hủy trước accept → cancel#1; kết quả lượt cũ không ảnh hưởng lượt mới.
+- R6.2: đã sửa. `start()` chỉ trả `['reinit']`; `on_reinit_done(ok)` mới cho `spin`, lỗi hoặc
+  AMCL không trả lời sau 5 s → `done_failed`. `on_pose` bỏ qua tới khi reinit xong. "Tìm thấy"
+  cần ≥ 3 mẫu `/amcl_pose` liên tiếp đều tốt, mẫu cuối ≤ 1,5 s, giữ 2 s; im lặng thì reset.
+  Hết giờ luôn là `unsure`. Test: `test_old_tight_pose_before_reinit_is_not_found`,
+  `test_one_good_sample_then_silence_is_not_found`, `test_reinit_failure_or_no_answer`.
+- R6.3: đã sửa. `on_dock_result` gọi `on_dock_status(True/False)` (cả nhánh đã hủy), nên phiên
+  sạc và `docked_since` mở/đóng đúng dù kết quả tới trước `/dock_status`. Test
+  `test_dock_result_before_dock_status_still_starts_and_ends_the_session`.
+- R6.4: đã sửa. (1) `mode_nav` dùng vị trí S (thay `last_pose`) khi robot vừa rời dock.
+  (2) `go_home` chạy khi AMCL đã lên (`nav_running`), không chờ `nav_ready`; Nav2 của cửa sổ
+  thì qua `place_robot` → `RobotModes` gửi lại tới khi định vị; Nav2 ngoài thì gửi lại 3 s/lần,
+  tối đa 5 lần.
+- R6.5: đã sửa. Quá `timeout_s` mà robot vẫn chạy thì bỏ, không lưu S. Test
+  `test_driven_away_without_stopping_saves_nothing`.
+- R6.6: đã sửa. Chỉ dùng `/dock_status` thật; bỏ đoán dock theo "đang sạc".
+- R6.7: đã sửa. Từ hủy ("hủy", "không cần") thắng từ về sạc; "trạm sạc", "chỗ sạc", "điểm
+  sạc", "nơi sạc", "đế sạc" đều là GO_DOCK (không còn đơn giao tới S). Test
+  `test_cancel_wins_over_charging_words`, `test_naming_the_charging_place_means_go_dock`.
+- R6.8: đã sửa. Đọc lý do cho mọi `VOICE_INTENTS` bị từ chối (trừ GET_BATTERY đã tự nói).
+  Test `test_refused_voice_go_dock_says_why`.
+- R6.9: đã sửa. `pct_per_hour` chỉ tính các lần có % tăng > 0; web hiện dấu đúng. Test
+  `test_charge_speed_counts_only_stays_that_charged`.
+- R6.10: đã sửa. `mark_dock` không ghi đè thông báo đỏ (lỗi ghi file / sát tường);
+  `global_localize` hiện "Đang tự dò" trước khi chạy, lỗi Spin không bị che.
+- R6.11: đã sửa. Không lưu `last_pose.json` khi đang tự dò.
+- R6.12: đã sửa. `DOCK_PHRASES`, `BATTERY_PHRASES` trong `vosk_grammar`. Test
+  `test_grammar_has_the_new_commands`.
+
+Test: voice_person_perception 273 (+3 bỏ qua), mission_manager 128, navigation_client 25,
+robot_bringup 15; flake8 sạch. Chưa chạy trên robot thật.
+
+Trạng thái: chờ Antigravity review d355154 (`git diff 55ae76f..d355154`)
