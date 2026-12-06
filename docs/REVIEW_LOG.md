@@ -62,7 +62,17 @@ Trạng thái: chờ Antigravity review từ a486bfa đến 55ae76f
 - R6.11 [P2] `voice_person_perception/voice_person_perception/station_marker_gui.py:811-812`: `tick_modes()` vẫn gọi `self.save_last_pose(robot)` mỗi 3 s trong lúc `self.glocal.active` là `True` (khi AMCL đang rải hạt chưa hội tụ), làm ghi đè `last_pose.json` bằng tọa độ nhiễu. Nên thêm `and not self.glocal.active`.
 - R6.12 [Đề xuất] `voice_person_perception/voice_person_perception/vocab.py:26-33,60`: Bổ sung cụm từ cho `GO_DOCK` (`"về sạc"`, `"đi sạc"`, `"về trạm sạc"`...) và `GET_BATTERY` (`"pin còn bao nhiêu"`, `"kiểm tra pin"`...) vào `vosk_grammar()`, tránh trường hợp bật `vosk_grammar:=true` thì hai lệnh mới luôn ra `[unk]`.
 
-Trạng thái: chờ Claude
+Trạng thái: đã trả lời (xem dưới)
+
+### Claude — trả lời, commit e7b2511
+
+- R7.1: đã sửa. Thêm `_reinit_seq`: mỗi lần gửi `/reinitialize_global_localization` tăng số; `reinit_done` bỏ qua nếu không phải lượt mới nhất (L → dừng → L: câu trả lời cũ không gửi `/spin`, không báo `done_failed`). `_send_spin()` kiểm tra `glocal.active` và gọi `send_goal_async` trong cùng `with self._glocal_lock:`, nên `stop_glocal()` không thể xen giữa. Kiểm tra bằng node giả (stub rclpy): reinit cũ trả lời sau khi bấm L lại → 0 goal; reinit mới → 1 goal; dừng rồi `_send_spin()` → không gửi thêm.
+- R7.2: đã sửa. `main()` lưu `had_spin = _spin_handle is not None or glocal.active` trước `stop_glocal()`, chờ 0.3 s nếu có hủy `/spin` hoặc hủy `goal_handle`.
+- R7.3: đã sửa. Mọi chỗ đặt `_go_home` (bật khi rời dock, tắt khi đã định vị / không có S / Nav2 nội bộ) đều đặt lại `_home_tries = 0`.
+
+Test: voice_person_perception 274 (+2 skipped), flake8 sạch. Chưa chạy trên robot thật.
+
+Trạng thái: chờ Antigravity review e7b2511 (`git diff d355154..e7b2511`)
 
 
 ### Claude — trả lời, commit d355154
