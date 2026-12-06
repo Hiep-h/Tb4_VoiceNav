@@ -160,15 +160,24 @@ class Store:
         username = (username or '').strip().lower()
         self._update(username, 'password', hash_password(password))
         note = self.first_password_file()
-        if username == 'admin' and note and os.path.isfile(note):
-            os.remove(note)                 # the first random password is no longer valid
+        if username == 'admin' and note:
+            try:
+                os.remove(note)             # the first random password is no longer valid
+            except OSError:
+                pass
 
     def set_role(self, username, role):
         check_role(role)
         username = (username or '').strip().lower()
-        if role != 'admin' and self._is_last_admin(username):
-            raise AuthError('Phải còn ít nhất một quản trị')
-        self._update(username, 'role', role)
+        with self._lock, self._db:          # check and change under one lock (no race)
+            row = self._db.execute('SELECT role FROM users WHERE username = ?',
+                                   (username,)).fetchone()
+            if row is None:
+                raise AuthError(f'Không có tài khoản {username}')
+            if role != 'admin' and row['role'] == 'admin' and self._db.execute(
+                    "SELECT COUNT(*) FROM users WHERE role = 'admin'").fetchone()[0] <= 1:
+                raise AuthError('Phải còn ít nhất một quản trị')
+            self._db.execute('UPDATE users SET role = ? WHERE username = ?', (role, username))
 
     def delete_user(self, username):
         username = (username or '').strip().lower()

@@ -194,9 +194,11 @@ class PersonDetectorNode(Node):
         # healthy = a detection result (not just a camera frame) is recent. A slow YOLO
         # (CPU, > result_ttl_s per frame) must read as "detector behind", never as
         # "nobody there"; results are kept for at least two inference periods.
-        healthy = frame_age is not None and frame_age < stale and result_age < stale
         ttl = max(float(self.get_parameter('result_ttl_s').value),
                   2.0 / max(0.1, float(self.get_parameter('infer_rate_hz').value)))
+        # a deliberately slow rate (infer_rate_hz < 2) is not "behind": allow two periods
+        healthy = frame_age is not None and frame_age < stale and \
+            result_age < max(stale, ttl)
         persons = self._persons if (healthy and result_age < ttl) else []
         stamp = self.get_clock().now().nanoseconds * 1e-9
         msg = String()

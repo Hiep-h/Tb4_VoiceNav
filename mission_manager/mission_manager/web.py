@@ -158,7 +158,7 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
             limiter.failed(key)
             raise HTTPException(400, 'Mật khẩu cũ không đúng')
         limiter.ok(key)
-        store.set_password(actor.user, str(data.get('new', '')))
+        await run_in_threadpool(store.set_password, actor.user, str(data.get('new', '')))
         sessions.drop_user(actor.user, keep=request.cookies.get(COOKIE))
         return {'ok': True}
 
@@ -266,8 +266,9 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
     @app.post('/api/users')
     async def add_user(request: Request, actor: Actor = Depends(accounts)):
         data = await body(request)
-        name = store.add_user(str(data.get('username', '')), str(data.get('password', '')),
-                              str(data.get('role', '')))
+        name = await run_in_threadpool(
+            store.add_user, str(data.get('username', '')), str(data.get('password', '')),
+            str(data.get('role', '')))
         return store.get_user(name)
 
     @app.patch('/api/users/{username}')
@@ -283,7 +284,7 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
         if 'password' in data and not str(data.get('password') or '').strip():
             raise HTTPException(400, 'Mật khẩu mới không được để trống')
         if data.get('password'):
-            store.set_password(username, str(data['password']))
+            await run_in_threadpool(store.set_password, username, str(data['password']))
             sessions.drop_user(username)
         return store.get_user(username)
 

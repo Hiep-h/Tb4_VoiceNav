@@ -73,6 +73,10 @@ def limit_params(data, max_speed=DEFAULT_MAX_SPEED, max_turn=DEFAULT_MAX_TURN,
         raise ValueError('max_speed phải > 0')
     if max_turn is not None and max_turn <= 0:
         raise ValueError('max_turn phải > 0')
+    if max_accel is not None and max_accel <= 0:
+        raise ValueError('max_accel phải > 0')        # a negative one flips accel/decel
+    if max_turn_accel is not None and max_turn_accel <= 0:
+        raise ValueError('max_turn_accel phải > 0')
     changed = []
 
     ctrl = _params(data, 'controller_server') or {}

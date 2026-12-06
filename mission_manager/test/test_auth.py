@@ -145,3 +145,10 @@ def test_limiter_forgets_old_keys():
     t[0] += 11
     lim.blocked_for(('ip', 'x'))
     assert len(lim._fails) == 0
+
+
+def test_set_role_keeps_one_admin_and_checks_the_name(store):
+    with pytest.raises(AuthError):
+        store.set_role('admin', 'viewer')
+    with pytest.raises(AuthError):
+        store.set_role('khong-co', 'viewer')

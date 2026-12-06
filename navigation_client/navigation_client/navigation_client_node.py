@@ -62,7 +62,7 @@ class Nav2Backend(core.NavBackend):
             self.node.get_logger().error(f'Gửi goal lỗi: {exc}')
             self.core.on_accepted(goal_id, False)
             return
-        if not handle.accepted:
+        if handle is None or not handle.accepted:
             self.core.on_accepted(goal_id, False)
             return
         self.handles[goal_id] = handle

@@ -77,3 +77,10 @@ def test_slow_turn_keeps_spin_min_below_max_and_limits_reverse(data):
     beh = data['behavior_server']['ros__parameters']
     assert beh['max_rotational_vel'] == 0.3 and beh['min_rotational_vel'] <= 0.3
     assert data['velocity_smoother']['ros__parameters']['min_velocity'] == [-0.15, 0.0, -0.3]
+
+
+def test_negative_acceleration_is_refused(data):
+    with pytest.raises(ValueError):
+        nav.limit_params(data, max_accel=-0.5)
+    with pytest.raises(ValueError):
+        nav.limit_params(data, max_turn_accel=0)

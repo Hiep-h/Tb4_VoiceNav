@@ -535,12 +535,20 @@ class MissionManagerNode(Node):
             self._dock_handle = handle
             if self._dock_cancelled(seq):          # e-stop came before the accept
                 handle.cancel_goal_async()
-            handle.get_result_async().add_done_callback(done)
+
+            def finished(fut):
+                if getattr(self, '_dock_handle', None) is handle:   # not a newer one
+                    self._dock_handle = None
+                done(fut)
+            handle.get_result_async().add_done_callback(finished)
 
         def done(fut):
             from action_msgs.msg import GoalStatus
-            self._dock_handle = None
-            res = fut.result()
+            try:
+                res = fut.result()
+            except Exception as exc:  # noqa: BLE001 - action server gone
+                self.get_logger().warn(f'/{action.lower()} lỗi: {exc}')
+                res = None
             if res is None or res.status != GoalStatus.STATUS_SUCCEEDED:
                 # aborted / cancelled: is_docked defaults to False, which must not read
                 # as "undocked" (the robot would drive off with Nav2 while still docked)
