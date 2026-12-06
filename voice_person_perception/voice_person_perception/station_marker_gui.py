@@ -201,12 +201,13 @@ class StationMarkerGui(Node):
         self._overlay_t = now
         with self.lock:
             scan = self._scan
-        if scan is not None and scan[0] is getattr(self, '_overlay_msg', None):
-            return (*self._overlay, False)           # same /scan as last time
-        self._overlay = (None, None)
         if scan is None or now - scan[1] > 2.0 or not isinstance(view, gr.MapView) \
                 or not self.nav_running():
+            self._overlay = (None, None)             # lost /scan, Nav2 off: dots go away
             return (*self._overlay, False)
+        if scan[0] is getattr(self, '_overlay_msg', None):
+            return (*self._overlay, False)           # same /scan as last time
+        self._overlay = (None, None)
         msg = scan[0]
         try:
             tf = self.tf_buffer.lookup_transform(self.map_frame, msg.header.frame_id, Time())
