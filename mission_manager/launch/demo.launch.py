@@ -5,6 +5,8 @@ localization on the saved map + Nav2 + voice + person detection + Mission Manage
     # fully hands-free demo: robot goes on by itself 5 s after arriving
     ros2 launch mission_manager demo.launch.py stations_file:=$DEST initial_station:=A \
         auto_confirm_s:=5
+    # noisy corridor: Silero VAD + noise reduction
+    ros2 launch mission_manager demo.launch.py stations_file:=$DEST vad:=silero denoise:=true
     # Nav2 already running from Đức's script (his tuned AMCL/Nav2, 0.15 m/s):
     bash scripts/humble.sh navigation real maps/humble/real/lab_v1.yaml   # Đức's folder
     ros2 launch mission_manager demo.launch.py nav:=false stations_file:=$DEST initial_station:=A
@@ -71,6 +73,22 @@ def generate_launch_description():
                               description='Nhận diện người bằng OAK-D'),
         DeclareLaunchArgument('push_to_talk', default_value='false',
                               description='true: chỉ nghe khi bấm nút trên voice_gui (gui:=true)'),
+        DeclareLaunchArgument('backend', default_value='google',
+                              description='Nhận dạng giọng: google | whisper | vosk'),
+        DeclareLaunchArgument('fallback', default_value='whisper',
+                              description='Dùng khi backend lỗi (mất mạng); none = không'),
+        DeclareLaunchArgument('model_path', default_value='none',
+                              description='Thư mục model Vosk (khi backend=vosk)'),
+        DeclareLaunchArgument('vosk_grammar', default_value='false',
+                              description='Vosk chỉ nhận câu mẫu sinh từ file trạm'),
+        DeclareLaunchArgument('whisper_prompt', default_value='false',
+                              description='Gợi ý tên trạm cho Whisper'),
+        DeclareLaunchArgument('vad', default_value='energy',
+                              description='Tách câu: energy | webrtc | silero (phòng ồn)'),
+        DeclareLaunchArgument('denoise', default_value='false',
+                              description='Khử ồn nền trước khi nhận dạng'),
+        DeclareLaunchArgument('device_index', default_value='-1',
+                              description='Chỉ số micro; -1 = mặc định'),
         DeclareLaunchArgument('gui', default_value='false',
                               description='Mở voice_gui trên laptop (nút nói)'),
         DeclareLaunchArgument('image_topic', default_value='/oakd/rgb/preview/image_raw',
@@ -113,6 +131,14 @@ def generate_launch_description():
         include('voice_person_perception', 'perception.launch.py', {
             'destinations_file': arg('stations_file'),
             'push_to_talk': arg('push_to_talk'),
+            'backend': arg('backend'),
+            'fallback': arg('fallback'),
+            'model_path': arg('model_path'),
+            'vosk_grammar': arg('vosk_grammar'),
+            'whisper_prompt': arg('whisper_prompt'),
+            'vad': arg('vad'),
+            'denoise': arg('denoise'),
+            'device_index': arg('device_index'),
             'gui': arg('gui'),
             'person': arg('person'),
             'image_topic': arg('image_topic'),

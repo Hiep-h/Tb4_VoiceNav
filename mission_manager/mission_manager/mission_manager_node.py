@@ -230,6 +230,11 @@ class MissionManagerNode(Node):
                              default_source=None if default_source in ('', 'NONE')
                              else default_source)
         self._reload_stations()
+        for o in self.bridge.interrupted:
+            self.get_logger().warn(
+                f"Đơn {o['delivery_id']} ({o['source']} -> {o['destination']}) dừng giữa "
+                'chừng lần chạy trước, đã đóng là FAILED' +
+                (': HÀNG CÓ THỂ CÒN TRÊN KHAY' if o['loaded'] else ''))
 
         self._nav_pub = self.create_publisher(String, NAV_COMMAND_TOPIC, 10)
         self._status_pub = self.create_publisher(String, DELIVERY_STATUS_TOPIC, 10)

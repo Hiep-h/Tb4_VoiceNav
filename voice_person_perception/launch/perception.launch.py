@@ -29,7 +29,7 @@ def generate_launch_description():
         DeclareLaunchArgument('push_to_talk', default_value='false',
                               description='Chỉ nghe sau khi bấm nút (voice_gui / /asr_listen)'),
         DeclareLaunchArgument('vad', default_value='energy',
-                              description='Tách câu: energy (độ to) hoặc webrtc'),
+                              description='Tách câu: energy (độ to) | webrtc | silero (phòng ồn)'),
         DeclareLaunchArgument('denoise', default_value='false',
                               description='Khử ồn nền trước khi nhận dạng'),
         DeclareLaunchArgument('save_audio_dir', default_value='none',

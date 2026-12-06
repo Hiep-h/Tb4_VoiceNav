@@ -233,6 +233,14 @@ class Store:
                                     (int(limit),)).fetchall()
         return [json.loads(r['data']) for r in rows]
 
+    def unfinished_orders(self):
+        """Orders saved in a running/waiting state: the program stopped in the middle."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT data FROM orders WHERE state NOT IN ('COMPLETED', 'FAILED', "
+                "'CANCELLED') ORDER BY updated_at").fetchall()
+        return [json.loads(r['data']) for r in rows]
+
     def save_charge(self, c):
         """A finished stay on the dock: {'start', 'end', 'start_pct', 'end_pct'}."""
         with self._lock, self._db:

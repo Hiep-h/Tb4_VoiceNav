@@ -201,6 +201,14 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
             raise HTTPException(400, out['reason'])
         return out
 
+    @app.post('/api/interrupted/clear')
+    def interrupted_clear(actor: Actor = Depends(operator)):
+        """An operator checked the tray after a restart: hide the warning."""
+        bridge.clear_interrupted()
+        store.audit(actor, {'intent': 'CLEAR_INTERRUPTED'}, {'decision': 'ACCEPTED',
+                                                             'reason': ''})
+        return {'ok': True}
+
     @app.post('/api/voice/listen')
     async def voice_listen(request: Request, actor: Actor = Depends(operator)):
         """Push-to-talk on the robot's microphone: on=true listen, on=false send/cancel."""
@@ -234,6 +242,25 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
                 o.get('last_event', ''))])
         return Response('\ufeff' + buf.getvalue(), media_type='text/csv; charset=utf-8',
                         headers={'Content-Disposition': 'attachment; filename="don_giao.csv"'})
+
+    @app.get('/api/charges.csv')
+    def charges_csv(actor: Actor = Depends(current)):
+        """Each stay on the dock: when, how long, battery before/after (for the report)."""
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(['started_at', 'ended_at', 'duration_min', 'start_pct', 'end_pct',
+                    'gained_pct', 'pct_per_hour'])
+        for c in reversed(store.charges(limit=5000)):
+            start, end = c['started_at'], c['ended_at']
+            a, b = c.get('start_pct'), c.get('end_pct')
+            gained = round(b - a, 1) if a is not None and b is not None else ''
+            hours = (end - start) / 3600.0
+            rate = round(gained / hours, 1) if gained != '' and hours > 0 else ''
+            w.writerow([_iso(start), _iso(end), round((end - start) / 60.0, 1),
+                        '' if a is None else round(a, 1), '' if b is None else round(b, 1),
+                        gained, rate])
+        return Response('\ufeff' + buf.getvalue(), media_type='text/csv; charset=utf-8',
+                        headers={'Content-Disposition': 'attachment; filename="sac_pin.csv"'})
 
     @app.get('/api/map.png')
     def map_png(actor: Actor = Depends(current)):

@@ -349,3 +349,48 @@ def test_charge_speed_counts_only_stays_that_charged():
             {'started_at': 9000, 'ended_at': 12600, 'start_pct': None, 'end_pct': 70}]
     st = charge_stats(rows)
     assert st['pct_per_hour'] == 60.0 and st['avg_gained_pct'] == 30.0
+
+
+# ----- U9 / U11 -----
+
+def _order(did, state, loaded=False):
+    return {'delivery_id': did, 'state': state, 'source_station': 'A',
+            'destination_station': 'B', 'created_at': 100.0, 'updated_at': 110.0,
+            'loaded': loaded, 'last_event': '', 'navigation_state': 'ACTIVE'}
+
+
+def test_orders_left_running_are_closed_and_shown_after_a_restart():
+    store = Store(':memory:')
+    store.add_user('an', 'matkhau1', 'operator')
+    store.add_user('xem', 'matkhau1', 'viewer')
+    store.save_order(_order('d1', 'TO_DROPOFF', loaded=True))
+    store.save_order(_order('d2', 'PENDING'))
+    store.save_order(_order('d3', 'COMPLETED'))
+    bridge = Bridge(MissionCore({'A': True, 'B': True}, session='r'), store,
+                    clock=lambda: 500.0)
+    assert store.unfinished_orders() == []
+    rows = {o['delivery_id']: o for o in store.orders()}
+    assert rows['d1']['state'] == 'FAILED' and rows['d1']['updated_at'] == 500.0
+    assert rows['d1']['last_event'].startswith('INTERRUPTED') and 'khay' in rows['d1'][
+        'last_event']
+    assert rows['d3']['state'] == 'COMPLETED'
+    app = create_app(bridge, store, STATIC)
+    snap = client(app, 'xem').get('/api/state').json()
+    assert [o['delivery_id'] for o in snap['interrupted']] == ['d1', 'd2']
+    assert snap['interrupted'][0]['loaded'] is True
+    assert client(app, 'xem').post('/api/interrupted/clear', headers=H).status_code == 403
+    assert client(app, 'an').post('/api/interrupted/clear', headers=H).status_code == 200
+    assert client(app, 'an').get('/api/state').json()['interrupted'] == []
+
+
+def test_charges_csv(setup):
+    app, bridge, store, _ = setup
+    store.save_charge({'start': 1000.0, 'end': 1000.0 + 1800, 'start_pct': 40.0,
+                       'end_pct': 70.0})
+    store.save_charge({'start': 5000.0, 'end': 5600.0, 'start_pct': None, 'end_pct': 90.0})
+    r = client(app, 'xem').get('/api/charges.csv')
+    assert r.status_code == 200 and 'sac_pin.csv' in r.headers['content-disposition']
+    lines = r.text.lstrip('﻿').strip().splitlines()
+    assert lines[0].startswith('started_at,ended_at,duration_min')
+    assert lines[1].endswith('30.0,40.0,70.0,30.0,60.0')
+    assert lines[2].endswith('10.0,,90.0,,')

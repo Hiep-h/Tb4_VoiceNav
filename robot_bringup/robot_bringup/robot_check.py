@@ -3,6 +3,8 @@
     ros2 run robot_bringup robot_check                     # base: is the robot reachable?
     ros2 run robot_bringup robot_check --stage mapping     # + /map and the robot on it
     ros2 run robot_bringup robot_check --stage navigation  # + AMCL, Nav2 ready
+    ros2 run robot_bringup robot_check --stage demo --stations $DEST
+        # + camera, microphone node, navigation_client, every station has a pose, battery
     ros2 run robot_bringup robot_check --json              # for scripts; exit code 0/1
 
 Each line is ✓ or ✗ with what to do when it fails. It only listens; it never moves the
@@ -18,7 +20,9 @@ import sys
 import time
 from dataclasses import asdict, dataclass
 
-STAGES = ('base', 'mapping', 'navigation')
+STAGES = ('base', 'mapping', 'navigation', 'demo')
+DEMO_BATTERY_PCT = 40          # below: charge before a demo (a delivery run takes a while)
+CAMERA_TOPIC = '/oakd/rgb/preview/image_raw'
 NAV_NODES = ('map_server', 'amcl', 'controller_server', 'planner_server', 'bt_navigator',
              'behavior_server', 'velocity_smoother')   # recoveries; speed limits live here
 
@@ -56,8 +60,45 @@ HINTS = {
     '/map': 'chưa chạy SLAM (slam.launch.py) hoặc map server (navigation.launch.py)',
     'tf_map': 'SLAM chưa chạy, hoặc AMCL chưa có vị trí ban đầu (Robot ở trạm / '
               '2D Pose Estimate / initial_station:=)',
+    CAMERA_TOPIC: 'camera OAK-D chưa chạy trên robot, hoặc topic khác: '
+                  'ros2 run voice_person_perception camera_check',
+    '/asr_status': 'asr_node chưa chạy (perception.launch.py / demo.launch.py) hoặc micro lỗi',
+    '/navigation/status': 'navigation_client chưa chạy (mission.launch.py / demo.launch.py)',
     'nav_action': 'Nav2 chưa chạy xong: ros2 launch robot_bringup navigation.launch.py map:=...',
 }
+
+
+def station_checks(path):
+    """One check per station of destinations.yaml: it needs a pose on the map."""
+    import yaml
+    try:
+        with open(os.path.expanduser(path), encoding='utf-8') as f:
+            items = (yaml.safe_load(f) or {}).get('destinations') or []
+    except (OSError, yaml.YAMLError, AttributeError) as exc:
+        return [Check('File trạm', False, f'{path}: {exc}',
+                      '--stations <destinations.yaml đã đánh dấu trạm>')]
+    if not items:
+        return [Check('File trạm', False, f'{path}: không có trạm nào',
+                      'đánh dấu trạm trong cửa sổ trạm (station_marker_gui)')]
+    out = []
+    for item in items:
+        sid = str(item.get('id', '?'))
+        pose = item.get('pose') if isinstance(item, dict) else None
+        ok = isinstance(pose, dict) and 'x' in pose and 'y' in pose
+        detail = f"x={float(pose['x']):.2f} y={float(pose['y']):.2f}" if ok else 'chưa có vị trí'
+        out.append(Check(f'Trạm {sid}', ok, detail,
+                         'chọn trạm trong cửa sổ trạm rồi bấm Space / bấm trên map',
+                         required=sid != 'S'))       # the dock S is optional
+    return out
+
+
+def battery_check(pct, stage):
+    """Battery line; in the demo stage a low battery is a (non-blocking) warning."""
+    if pct is None:
+        return Check('/battery_state', True, 'có (không đọc được %)')
+    ok = stage != 'demo' or pct >= DEMO_BATTERY_PCT
+    return Check('/battery_state', ok, f'pin {pct:.0f}%',
+                 f'dưới {DEMO_BATTERY_PCT}%: sạc trước khi demo', required=ok)
 
 
 def summarize(checks):
@@ -75,12 +116,13 @@ def summarize(checks):
     return '\n'.join(lines), 1 if failed else 0
 
 
-def ros_checks(stage, timeout):
+def ros_checks(stage, timeout, camera=CAMERA_TOPIC):
     import rclpy
     from nav_msgs.msg import OccupancyGrid, Odometry
     from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
                            qos_profile_sensor_data)
-    from sensor_msgs.msg import BatteryState, LaserScan
+    from sensor_msgs.msg import BatteryState, Image, LaserScan
+    from std_msgs.msg import String
     from tf2_msgs.msg import TFMessage
 
     rclpy.init()
@@ -98,6 +140,10 @@ def ros_checks(stage, timeout):
         topics.append(('/map', OccupancyGrid,
                        QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                                   reliability=ReliabilityPolicy.RELIABLE)))
+    if stage == 'demo':
+        topics += [(camera, Image, qos_profile_sensor_data),
+                   ('/asr_status', String, 10),
+                   ('/navigation/status', String, 10)]
     for topic, kind, qos in topics:
         node.create_subscription(kind, topic, keep(topic), qos)
     dock = None
@@ -109,7 +155,7 @@ def ros_checks(stage, timeout):
     except ImportError:
         pass
     tf_buffer = None
-    if stage != 'base':
+    if stage != 'base':                  # mapping, navigation, demo
         from tf2_ros import Buffer, TransformListener
         tf_buffer = Buffer()
         TransformListener(tf_buffer, node)
@@ -122,14 +168,18 @@ def ros_checks(stage, timeout):
     for topic, _, _ in topics:
         msg = got.get(topic)
         detail = 'có' if msg is not None else f'không nhận được trong {timeout:.0f} s'
-        if topic == '/battery_state' and msg is not None and msg.percentage == msg.percentage:
-            pct = msg.percentage * 100 if msg.percentage <= 1.0 else msg.percentage
-            detail = f'pin {pct:.0f}%'
+        if topic == '/battery_state' and msg is not None:
+            pct = None
+            if msg.percentage == msg.percentage:             # not NaN
+                pct = msg.percentage * 100 if msg.percentage <= 1.0 else msg.percentage
+            checks.append(battery_check(pct, stage))
+            continue
         if topic == '/map' and msg is not None:
             i = msg.info
             detail = f'{i.width}x{i.height} ô, {i.width * i.resolution:.1f} x ' \
                      f'{i.height * i.resolution:.1f} m'
-        checks.append(Check(topic, msg is not None, detail, HINTS.get(topic, '')))
+        hint = HINTS.get(CAMERA_TOPIC if topic == camera else topic, '')
+        checks.append(Check(topic, msg is not None, detail, hint))
     if dock:
         msg = got.get('/dock_status')
         checks.append(Check('/dock_status', True,
@@ -151,7 +201,7 @@ def ros_checks(stage, timeout):
                 pass
         checks.append(Check('TF map → base_link', ok, detail, HINTS['tf_map']))
 
-    if stage == 'navigation':
+    if stage in ('navigation', 'demo'):
         from lifecycle_msgs.srv import GetState
         for name in NAV_NODES:
             client = node.create_client(GetState, f'/{name}/get_state')
@@ -180,10 +230,19 @@ def main(argv=None):
     ap.add_argument('--stage', choices=STAGES, default='base')
     ap.add_argument('--timeout', type=float, default=3.0)
     ap.add_argument('--json', action='store_true')
+    ap.add_argument('--camera', default=CAMERA_TOPIC,
+                    help='topic ảnh màu (image_topic của demo.launch.py)')
+    ap.add_argument('--stations', default=None,
+                    help='destinations.yaml: kiểm mọi trạm đã có vị trí (stage demo)')
     args = ap.parse_args(argv)
     checks = env_checks()
     if checks[0].ok:
-        checks += ros_checks(args.stage, args.timeout)
+        checks += ros_checks(args.stage, args.timeout, args.camera)
+    if args.stations:
+        checks += station_checks(args.stations)
+    elif args.stage == 'demo':
+        checks.append(Check('File trạm', False, 'chưa đưa --stations',
+                            '--stations <destinations.yaml> (file demo.launch.py dùng)'))
     text, code = summarize(checks)
     if args.json:
         print(json.dumps({'stage': args.stage, 'ok': code == 0,

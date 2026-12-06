@@ -47,6 +47,11 @@
     <strong>MẤT KẾT NỐI VỚI ROBOT</strong>
     <span id="offline-text">Trang không nhận được dữ liệu. Kiểm tra wifi và máy đang chạy demo.launch.py.</span>
   </div>
+  <div id="interrupted-banner" class="offline-banner" role="alert" hidden>
+    <strong>ĐƠN BỊ GIÁN ĐOẠN</strong>
+    <span id="interrupted-text"></span>
+    <button id="btn-interrupted" class="btn small operator-only">Đã kiểm tra khay</button>
+  </div>
   <div id="estop-banner" class="estop-banner" role="alert" hidden>
     <strong>ROBOT ĐANG DỪNG KHẨN</strong>
     <span>Kiểm tra an toàn rồi bấm “Bỏ dừng khẩn”, sau đó “Tiếp tục” ở đơn đang chạy.</span>
@@ -192,7 +197,9 @@
       <p class="muted small">Thời gian một đơn = từ lúc tạo tới lúc giao xong (gồm cả thời gian chờ ở trạm). CSV dùng được cho báo cáo (mở bằng Excel).</p>
     </article>
     <article class="card">
-      <div class="card-head"><h2>Sạc pin</h2><span id="charge-now" class="muted"></span></div>
+      <div class="card-head"><h2>Sạc pin</h2>
+        <span class="inline"><span id="charge-now" class="muted"></span>
+          <a class="btn small" href="/api/charges.csv" download>Tải CSV</a></span></div>
       <div id="charge-kpis" class="kpis"></div>
       <div class="table-wrap"><table>
         <thead><tr><th>Bắt đầu</th><th class="num">Thời gian trên dock</th><th class="num">Pin lúc về</th><th class="num">Pin lúc rời</th><th class="num">Tăng</th></tr></thead>

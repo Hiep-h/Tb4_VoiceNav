@@ -67,6 +67,9 @@ class Bridge:
         self.voice_log = deque(maxlen=15)   # what the robot heard and what it did
         self.on_listen = None         # callback(bool): push-to-talk on the robot's microphone
         self.web_urls = {}            # {'local', 'lan'}: shown on the page for phones
+        # orders left running when the program stopped: closed as FAILED, shown on the web
+        # until an operator clears them (goods may still be on the tray)
+        self.interrupted = self._close_interrupted()
 
     # ----- from the web -----
 
@@ -272,11 +275,30 @@ class Bridge:
                 'voice_log': list(self.voice_log),
                 'listen_available': self.on_listen is not None,
                 'web_urls': self.web_urls,
+                'interrupted': self.interrupted,
                 'time': now,
             })
             return snap
 
+    def clear_interrupted(self):
+        with self.lock:
+            self.interrupted = []
+
     # ----- internals -----
+
+    def _close_interrupted(self):
+        out = []
+        now = self.clock()
+        for o in self.store.unfinished_orders():
+            loaded = bool(o.get('loaded'))
+            o.update(state='FAILED', updated_at=now, navigation_state='',
+                     last_event='INTERRUPTED: chương trình dừng giữa chừng (đang '
+                                f"{o.get('state')})" + ('; hàng có thể còn trên khay'
+                                                        if loaded else ''))
+            self.store.save_order(o)
+            out.append({'delivery_id': o['delivery_id'], 'source': o.get('source_station'),
+                        'destination': o.get('destination_station'), 'loaded': loaded})
+        return out
 
     def _flush(self):
         commands = self.core.pop_outbox()

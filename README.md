@@ -335,6 +335,10 @@ ros2 launch mission_manager demo.launch.py map:=$HOME/maps/lab_clean.yaml \
 ```
 Web tự mở; điện thoại cùng wifi dùng địa chỉ in trong log. Nói "mang từ trạm A đến trạm B".
 Nav2 đang chạy bằng script của Đức thì thêm `nav:=false`.
+Kiểm một lượt trước khi mời người thử (terminal khác, demo.launch.py đang chạy): camera, micro,
+navigation_client, Nav2, mọi trạm có vị trí, pin ≥ 40% (dưới chỉ cảnh báo):
+`ros2 run robot_bringup robot_check --stage demo --stations $DEST --camera <topic màu>`.
+Phòng ồn: thêm `vad:=silero denoise:=true` vào lệnh demo.
 
 **Ghi nhớ**: map và `destinations.yaml` đi theo cặp; vẽ map mới thì đánh dấu lại trạm (sửa map
 bằng `map_clean` thì không). Log của SLAM/Nav2 bật từ cửa sổ trạm: `~/.ros/robot_bringup/`.

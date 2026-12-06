@@ -47,16 +47,36 @@ class IntentResolverNode(Node):
         path = self.get_parameter('destinations_file').value
         if path in ('', 'auto'):
             path = _default_destinations_file()
-        with open(path, encoding='utf-8') as f:
-            self._destinations = load_destinations(yaml.safe_load(f))
+        self._path = path
+        self._mtime = os.path.getmtime(path)
+        self._destinations = self._load(path)
         self.get_logger().info(
             f'Đã nạp {len(self._destinations)} điểm đến từ {os.path.abspath(path)}')
+        # a station or alias added in the station window / web: used without a restart
+        self.create_timer(2.0, self._reload_if_changed)
 
         self._seq = 0
         self._session = time.strftime('%H%M%S')  # keeps request_id unique across restarts
         self._last = (None, None, None, -1e9)
         self._pub = self.create_publisher(String, contract.VOICE_INTENT_TOPIC, 10)
         self.create_subscription(String, contract.SPEECH_TEXT_TOPIC, self._on_text, 10)
+
+    @staticmethod
+    def _load(path):
+        with open(path, encoding='utf-8') as f:
+            return load_destinations(yaml.safe_load(f))
+
+    def _reload_if_changed(self):
+        try:
+            mtime = os.path.getmtime(self._path)
+            if mtime == self._mtime:
+                return
+            self._destinations = self._load(self._path)
+            self._mtime = mtime
+            self.get_logger().info(f'Đã đọc lại file trạm: {len(self._destinations)} điểm đến')
+        except Exception as exc:  # noqa: BLE001 - half-written file: keep the old list
+            self.get_logger().warn(f'Đọc lại file trạm lỗi, dùng bản cũ: {exc}',
+                                   throttle_duration_sec=10.0)
 
     def _on_text(self, msg):
         text, asr_conf = msg.data, 1.0

@@ -20,3 +20,29 @@ def test_main_without_ros_fails_cleanly(monkeypatch, capsys):
     monkeypatch.delenv('ROS_DISTRO', raising=False)
     assert rc.main(['--json']) == 1
     assert '"ok": false' in capsys.readouterr().out
+
+
+def test_station_checks(tmp_path):
+    f = tmp_path / 'dest.yaml'
+    f.write_text('destinations:\n'
+                 '- {id: A, pose: {x: 1.0, y: 2.0, yaw: 0}}\n'
+                 '- {id: B}\n'
+                 '- {id: S}\n', encoding='utf-8')
+    checks = rc.station_checks(str(f))
+    assert [(c.name, c.ok, c.required) for c in checks] == [
+        ('Trạm A', True, True), ('Trạm B', False, True), ('Trạm S', False, False)]
+    assert checks[0].detail == 'x=1.00 y=2.00'
+    _, code = rc.summarize(checks)
+    assert code == 1                                   # B has no pose
+    assert not rc.station_checks(str(tmp_path / 'none.yaml'))[0].ok
+    (tmp_path / 'empty.yaml').write_text('destinations: []\n', encoding='utf-8')
+    assert 'không có trạm' in rc.station_checks(str(tmp_path / 'empty.yaml'))[0].detail
+
+
+def test_battery_low_is_a_warning_only_for_demo():
+    low = rc.battery_check(25.0, 'demo')
+    assert not low.ok and not low.required
+    assert rc.summarize([low])[1] == 0                 # warns, does not fail
+    assert rc.battery_check(25.0, 'base').ok
+    assert rc.battery_check(80.0, 'demo').ok
+    assert rc.battery_check(None, 'demo').ok

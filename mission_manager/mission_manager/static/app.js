@@ -222,6 +222,7 @@ function render() {
   renderHealth();
   renderUrl();
   renderPower();
+  renderInterrupted();
   renderVoiceRobot();
   renderActive();
   renderCreate();
@@ -425,6 +426,21 @@ function renderUrl() {
     box.replaceChildren('Điện thoại: ', el('b', {}, lan.replace(/^https?:\/\//, '')));
   }
 }
+
+function renderInterrupted() {
+  // orders left running when mission_manager stopped (closed as FAILED on restart)
+  const list = snap.interrupted || [];
+  $('#interrupted-banner').hidden = !list.length;
+  if (!list.length) return;
+  const parts = list.map(o => `${o.delivery_id} (${o.source} → ${o.destination}` +
+    (o.loaded ? ', hàng có thể còn trên khay' : '') + ')');
+  $('#interrupted-text').textContent =
+    `Chương trình khởi động lại khi đang chạy: ${parts.join('; ')}. Đã đóng là thất bại.`;
+}
+
+$('#btn-interrupted').addEventListener('click', async () => {
+  try { await api('POST', '/api/interrupted/clear'); poll(); } catch (e) { toast(e.message, 'err'); }
+});
 
 function renderPower() {
   const on = !!snap.estop;
