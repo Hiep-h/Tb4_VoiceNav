@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import signal
 import socket
 import threading
 import time
@@ -550,10 +551,14 @@ class MissionManagerNode(Node):
 
     def release_light(self):
         """On shutdown: never leave the ring stuck on our last colour."""
-        if self._light_pub is not None and self._light_on:
+        if self._light_pub is None or not self._light_on:
+            return
+        try:
             for _ in range(3):
                 self._send_light((0, 0, 0), False)
                 time.sleep(0.05)
+        except Exception as exc:  # noqa: BLE001 - shutting down: best effort only
+            print(f'Không trả được vòng đèn cho Create 3: {exc}')
 
     def _dock_cancelled(self, seq):
         return getattr(self, '_dock_cancel_seq', 0) >= seq
@@ -652,8 +657,26 @@ class MissionManagerNode(Node):
             self._status_pub.publish(String(data=dumps(status)))
 
 
+def _init_keep_context(args):
+    """rclpy.init without rclpy's own Ctrl+C handler: that one shuts the context down
+    before `finally` runs, and then the light ring can no longer be given back. Ctrl+C
+    and SIGTERM (a closing launch) raise KeyboardInterrupt in spin instead (timers wake
+    it every 0.1 s); cleanup runs with ROS still up, then we shut down ourselves."""
+    try:
+        from rclpy.signals import SignalHandlerOptions
+        rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
+    except (ImportError, TypeError):            # older rclpy: its default handler
+        rclpy.init(args=args)
+        return
+
+    def stop(signum, frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGINT, stop)
+    signal.signal(signal.SIGTERM, stop)
+
+
 def main(args=None):
-    rclpy.init(args=args)
+    _init_keep_context(args)
     node = MissionManagerNode()
     try:
         rclpy.spin(node)
