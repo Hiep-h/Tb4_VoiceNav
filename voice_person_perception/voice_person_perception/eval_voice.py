@@ -219,7 +219,7 @@ def main(argv=None):
                     help='Vosk chỉ nhận câu mẫu sinh từ destinations.yaml')
     ap.add_argument('--whisper-prompt', action='store_true',
                     help='gợi ý tên điểm đến cho Whisper')
-    ap.add_argument('--vad', choices=['energy', 'webrtc'], default='energy',
+    ap.add_argument('--vad', choices=['energy', 'webrtc', 'silero'], default='energy',
                     help='cách tách câu')
     ap.add_argument('--denoise', action='store_true',
                     help='khử ồn nền (mẫu ồn = 1 s im lặng trước mỗi câu)')

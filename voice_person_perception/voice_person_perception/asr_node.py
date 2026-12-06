@@ -46,6 +46,10 @@ class AsrNode(Node):
         # vad: energy (loudness) or webrtc (WebRTC voice detector + loudness)
         self.declare_parameter('vad', 'energy')
         self.declare_parameter('vad_aggressiveness', 2)
+        # vad:=silero (pip install onnxruntime silero-vad): voice probability threshold,
+        # model file ('' = the one in the silero-vad package)
+        self.declare_parameter('silero_threshold', 0.5)
+        self.declare_parameter('silero_model', '')
         # denoise: subtract the background-noise spectrum before recognition
         self.declare_parameter('denoise', False)
         self.declare_parameter('denoise_strength', 1.5)
@@ -103,7 +107,9 @@ class AsrNode(Node):
                           release_ratio=float(get('release_ratio')), tail_ms=int(get('tail_ms')))
         try:
             self._vad = make_vad(get('vad'), TARGET_RATE,
-                                 aggressiveness=int(get('vad_aggressiveness')), **vad_kwargs)
+                                 aggressiveness=int(get('vad_aggressiveness')),
+                                 silero_threshold=float(get('silero_threshold')),
+                                 silero_model=str(get('silero_model')), **vad_kwargs)
         except (RuntimeError, ValueError) as exc:
             log.error(f'Không dùng được vad={get("vad")}: {exc}. Dùng vad=energy.')
             self._vad = make_vad('energy', TARGET_RATE, **vad_kwargs)

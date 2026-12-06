@@ -11,6 +11,7 @@ ultralytics
 # Tùy chọn:
 # scipy            # resample chất lượng cao khi micro không hỗ trợ 16 kHz
 webrtcvad-wheels    # vad:=webrtc (tùy chọn)
+# onnxruntime           # vad:=silero (tùy chọn); mô hình: pip install --no-deps silero-vad
 # mission_manager (web)
 fastapi>=0.100
 uvicorn>=0.23

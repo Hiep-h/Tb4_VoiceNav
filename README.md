@@ -137,9 +137,18 @@ ros2 launch voice_person_perception fake.launch.py gui:=true
 - **Chỗ ồn:** hai tùy chọn, mặc định tắt, nên đo bằng `eval_voice` trước khi bật:
   - `denoise:=true`: khử ồn nền (quạt, máy lạnh, động cơ, tiếng rè) trước khi gửi nhận dạng. Mẫu
     ồn lấy từ lúc không ai nói (lúc chờ bấm nút). Không khử được giọng người khác nói cùng lúc.
-  - `vad:=webrtc`: tách câu bằng bộ phát hiện giọng người của WebRTC kết hợp độ to, thay cho chỉ
-    đo độ to (`pip install webrtcvad-wheels`). Thử bằng âm thanh tổng hợp chưa thấy hơn cách cũ;
-    cần đo trên giọng thật.
+  - Mức ồn nền (mọi chế độ `vad`) là phân vị 15 % độ to của 4 s gần nhất: đi từ phòng yên ra
+    hành lang ồn thì ngưỡng tự tăng sau ~3–4 s, không còn kẹt "đang nói" và gửi tiếng ồn đi nhận
+    dạng. Lúc chờ bấm nói, chỉ khung nhỏ (≤ 1,5 × mức ồn nền) mới vào mẫu khử ồn: giọng người đứng
+    cạnh không bị học thành "ồn".
+  - `vad:=silero`: mạng nơ-ron Silero (ONNX ~2 MB; cài `pip install onnxruntime` rồi
+    `pip install --no-deps silero-vad` để lấy file mô hình mà không kéo thêm torch) chỉ coi
+    là câu nói khi nghe ra **giọng người**: tiếng quạt, xe đẩy, bước chân, động cơ to cũng bỏ qua.
+    Đo trên đoạn ghi âm hành lang thật (2 phút): `energy` bắt 1 câu giả lúc chỉ có tiếng
+    robot/bước chân, `silero` 0; tốn ~0,25 ms CPU mỗi 32 ms âm thanh. `silero_threshold` (0,5)
+    tăng lên 0,7 nếu còn bắt nhầm. Không phân biệt được giọng mình với người nói bên cạnh.
+  - `vad:=webrtc`: bộ phát hiện giọng người của WebRTC kết hợp độ to (`pip install
+    webrtcvad-wheels`), nhẹ hơn nhưng kém chính xác hơn Silero.
   - Nhiều người nói cùng lúc: chương trình không tách được giọng. Cách hiệu quả nhất là **tai
     nghe có micro / micro cài áo** + bấm-để-nói; robot hỏi lại khi nghe không chắc.
 - Câu bị cắt sớm: tăng `ptt_end_silence_ms` (vd. 2000) hoặc giảm `release_ratio` (mặc định 0,6:
@@ -162,7 +171,8 @@ Tham số hay chỉnh (`--ros-args -p tên:=giá trị`):
 | | `normalize_audio` | `true` | Khuếch đại câu nói nhỏ trước khi nhận dạng |
 | | `save_audio_dir` | `none` | Lưu từng câu ra WAV + `log.tsv` để nghe lại |
 | | `denoise`, `denoise_strength` | `false`, `1.5` | Khử ồn nền trước khi nhận dạng; strength cao = sạch hơn nhưng giọng "rè nước" hơn |
-| | `vad`, `vad_aggressiveness` | `energy`, `2` | Tách câu: `energy` (độ to) hoặc `webrtc`; aggressiveness 0-3 |
+| | `vad`, `vad_aggressiveness` | `energy`, `2` | Tách câu: `energy` (độ to), `webrtc` hoặc `silero` (giọng người, xem trên); aggressiveness 0-3 cho webrtc |
+| | `silero_threshold`, `silero_model` | `0.5`, `''` | `vad:=silero`: ngưỡng xác suất giọng người; file .onnx (`''` = trong gói silero-vad) |
 | | `device_index` | `-1` | Chỉ số micro; xem `python3 -m sounddevice` |
 | | `min_rms` | `250` | Ngưỡng tiếng tối thiểu; ngưỡng thật tự theo tiếng ồn nền |
 | | `vosk_grammar` | `false` | Vosk chỉ nhận câu mẫu sinh từ `destinations.yaml` (xem dưới) |

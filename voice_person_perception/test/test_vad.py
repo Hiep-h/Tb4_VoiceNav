@@ -263,3 +263,36 @@ def test_noise_window_follows_frame_ms():
     from voice_person_perception.vad import EnergyVad
     assert EnergyVad(16000, frame_ms=30, noise_window_s=4.0)._levels.maxlen == 133
     assert EnergyVad(16000, frame_ms=20, noise_window_s=4.0)._levels.maxlen == 200
+
+
+def _silero_or_skip():
+    import os
+    import pytest
+    pytest.importorskip('onnxruntime')
+    from voice_person_perception.vad import silero_model_path
+    path = silero_model_path(os.environ.get('SILERO_MODEL', ''))
+    if not os.path.isfile(path):
+        pytest.skip('no Silero model (pip install silero-vad, or SILERO_MODEL=...)')
+    return path
+
+
+def test_silero_missing_model_is_a_clear_error(tmp_path):
+    import pytest
+    pytest.importorskip('onnxruntime')
+    from voice_person_perception.vad import make_vad
+    with pytest.raises(RuntimeError, match='silero'):
+        make_vad('silero', 16000, silero_model=str(tmp_path / 'none.onnx'))
+
+
+def test_silero_frames_state_and_noise():
+    import numpy as np
+    from voice_person_perception.vad import make_vad
+    vad = make_vad('silero', 16000, silero_model=_silero_or_skip())
+    assert vad.frame_len == 512 and vad.frame_ms == 32
+    rng = np.random.default_rng(3)
+    # loud machine-like noise (hum + hiss) for 4 s: loud enough for EnergyVad, not a voice
+    t = np.arange(4 * 16000) / 16000
+    hum = 3000 * np.sin(2 * np.pi * 120 * t) + rng.normal(0, 1500, len(t))
+    assert vad.feed(hum.astype(np.int16)) == [] and vad.last_prob < 0.5
+    vad.clear()
+    assert not vad._state.any() and not vad._context.any()
