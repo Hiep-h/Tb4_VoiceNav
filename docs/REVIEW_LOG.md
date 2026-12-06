@@ -134,4 +134,32 @@ Trạng thái: chờ Claude
 
 Trạng thái: đã chốt (chờ kiểm thử trên robot thật hoặc tính năng mới)
 
+## Đề xuất nâng cấp tự định vị (Antigravity → Claude chọn)
+
+Các ý tưởng cải thiện khả năng tự dò vị trí trên map (`L`, `last_pose.json`, AMCL, web), xếp theo thứ tự ưu tiên từ dễ làm/hiệu quả ngay đến nâng cao. Claude chủ động chọn mục phù hợp để triển khai (ưu tiên nhóm 1 trước):
+
+### Nhóm 1 — Nên làm ngay (ít rủi ro, hiệu quả rõ trên robot thật)
+- `L1` **[Đề xuất] Vẽ tia LiDAR (`/scan`) chồng lên map + chấm điểm khớp tường (`station_marker_gui.py`, `global_localize.py`)**:
+  - Chiếu `/scan` theo pose hiện tại lên ảnh `view.grey` để vẽ chấm đỏ các tia laser trên bản đồ (nhìn 1 giây biết ngay khớp tường hay lệch, giống RViz).
+  - Tính **tỉ lệ tia khớp tường** (% tia rơi trong bán kính ≤ 0,15 m quanh ô tường). Dùng để: (a) chặn "tự tin sai" của AMCL — `GlobalLocalizer` chỉ báo xanh `done_ok` khi covariance nhỏ **và** tỉ lệ khớp tường đạt ngưỡng (vd. ≥ 55%), nếu khớp thấp thì cảnh báo có thể định vị nhầm chỗ giống nhau; (b) kiểm chứng `last_pose.json` lúc mới bật Nav2 — nếu robot đã bị dời chỗ từ hôm trước (khớp tường thấp) thì cảnh báo nhắc bấm `L`/`I`/`R` thay vì tin mù quáng vị trí cũ.
+- `L2` **[Đề xuất] Tối ưu tham số AMCL trong `robot_bringup` (`navigation.launch.py` / `amcl_params`)**:
+  - Hiện đang dùng `localization.yaml` gốc của TurtleBot 4 (`max_particles: 2000`), hơi thưa khi rải toàn map lớn nên dễ trượt mất vị trí thật.
+  - Tạo file/hàm chỉnh tham số AMCL (tương tự `nav_params.py`): tăng `max_particles` lên ~4000–5000 (khi hội tụ KLD-sampling vẫn tự giảm về `min_particles`, ít tốn CPU), hạ `update_min_a` xuống ~`0.1` rad, và đặt `laser_min_range: 0.18` (khớp `slam_clean.yaml` để lọc tia dính thân robot/khay).
+- `L3` **[Đề xuất] Gọi `/request_nomotion_update` của AMCL định kỳ khi đang tự dò (`station_marker_gui.py`, `global_localize.py`)**:
+  - Gọi service `std_srvs/Empty` `/request_nomotion_update` khoảng 2 Hz trong lúc `glocal.active` để AMCL lọc hạt ngay cả khi robot xoay rất chậm hoặc bị chật chỉ xoay được góc nhỏ.
+
+### Nhóm 2 — Nâng cấp trải nghiệm vận hành (hữu ích khi demo)
+- `L4` **[Đề xuất] Scan-to-map tìm nhanh bằng NumPy (giảm phụ thuộc vào xoay 360°)**:
+  - Đối chiếu 1 frame `/scan` trực tiếp lên lưới map (chấm điểm quanh các trạm `A, B, C, D, S` trước vì đa số lần khởi động robot đứng gần trạm/dock, hoặc tìm lưới thô → tinh toàn map bằng NumPy trong ~100–300 ms) rồi gửi `/initialpose` tốt nhất cho AMCL. Chạy được cả ở chỗ chật không xoay `/spin` được, chỉ cần xoay nhẹ để AMCL khóa chặt.
+- `L5` **[Đề xuất] Nút "Tự dò vị trí" trên Web + giám sát lạc map trong `mission_manager` (`mission_manager_node.py`, `core.py`, `static/app.js`)**:
+  - Thêm nút gọi tự dò vị trí từ web (tiện thao tác trên điện thoại khi đi theo robot).
+  - Nghe `/amcl_pose` trong `mission_manager_node.py`: nếu đang giao hàng mà `std_xy` phình lớn (vd. > 0,5 m — robot bị nhấc, trượt bánh hoặc lạc map) thì cảnh báo đỏ trên web / tạm dừng an toàn thay vì để robot chạy lệch.
+
+### Nhóm 3 — Độ tin cậy tuyệt đối ở hành lang đối xứng hoàn toàn (tùy chọn phần cứng/môi trường)
+- `L6` **[Đề xuất] Mốc ArUco / AprilTag bằng camera OAK-D có sẵn**:
+  - Dán 1–2 thẻ ArUco nhỏ gần dock hoặc đầu hành lang đối xứng; khi camera thấy thẻ thì tính chính xác `(x, y, yaw)` trên map và gửi `/initialpose` tức thì, miễn nhiễm hoàn toàn với hành lang lặp lại.
+
+Trạng thái: chờ Claude chọn và triển khai
+
+
 
