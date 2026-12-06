@@ -21,6 +21,7 @@ import time
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from mission_manager.auth import AuthError, LoginLimiter, Sessions
 from mission_manager.core import ADMIN, OPERATOR, ROLE_NAMES, ROLES, Actor
@@ -37,7 +38,20 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
     """require_login=False: no accounts, everyone on the page may do everything (team demo)."""
     sessions = sessions or Sessions()
     limiter = limiter or LoginLimiter()
+    ip_limiter = LoginLimiter(attempts=20, window_s=300, clock=limiter.clock)
     app = FastAPI(title='TB4 Mission', docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.middleware('http')
+    async def security_headers(request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault('X-Frame-Options', 'DENY')
+        response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+        response.headers.setdefault('Referrer-Policy', 'no-referrer')
+        response.headers.setdefault(
+            'Content-Security-Policy',
+            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+            "frame-ancestors 'none'")
+        return response
 
     # ----- helpers -----
 
@@ -100,14 +114,20 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
             raise HTTPException(403, 'Thiếu header X-TB4')
         data = await body(request)
         name = str(data.get('username', '')).strip().lower()
-        wait = limiter.blocked_for(name)
+        ip = request.client.host if request.client else '?'
+        # per (address, name): someone else guessing cannot lock the real admin out;
+        # per address: one machine cannot try every name
+        keys = ((ip, name), ('ip', ip))
+        wait = max(limiter.blocked_for(keys[0]), ip_limiter.blocked_for(keys[1]))
         if wait:
             raise HTTPException(429, f'Sai mật khẩu nhiều lần, thử lại sau {wait} s')
-        role = store.check_login(name, str(data.get('password', '')))
+        role = await run_in_threadpool(store.check_login, name,   # PBKDF2: ~0.1 s
+                                       str(data.get('password', '')))
         if role is None:
-            limiter.failed(name)
+            limiter.failed(keys[0])
+            ip_limiter.failed(keys[1])
             raise HTTPException(401, 'Sai tên đăng nhập hoặc mật khẩu')
-        limiter.ok(name)
+        limiter.ok(keys[0])
         token = sessions.create(name, role)
         response.set_cookie(COOKIE, token, httponly=True, samesite='strict',
                             secure=secure_cookie, max_age=sessions.ttl_s, path='/')
@@ -129,8 +149,15 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
         if not require_login:
             raise HTTPException(403, 'Đang tắt đăng nhập')
         data = await body(request)
-        if store.check_login(actor.user, str(data.get('old', ''))) is None:
+        key = ('pw', actor.user)
+        wait = limiter.blocked_for(key)
+        if wait:
+            raise HTTPException(429, f'Sai mật khẩu nhiều lần, thử lại sau {wait} s')
+        if await run_in_threadpool(store.check_login, actor.user,
+                                   str(data.get('old', ''))) is None:
+            limiter.failed(key)
             raise HTTPException(400, 'Mật khẩu cũ không đúng')
+        limiter.ok(key)
         store.set_password(actor.user, str(data.get('new', '')))
         sessions.drop_user(actor.user, keep=request.cookies.get(COOKIE))
         return {'ok': True}
@@ -199,11 +226,12 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
         for o in reversed(store.orders(5000)):
             created, updated = o.get('created_at'), o.get('updated_at')
             final = o['state'] in ('COMPLETED', 'FAILED', 'CANCELLED')
-            w.writerow([o['delivery_id'], o['source_station'], o['destination_station'],
-                        o['state'], o.get('created_by', ''), o.get('input_channel', ''),
-                        _iso(created), _iso(updated) if final else '',
-                        round(updated - created, 1) if final and created and updated else '',
-                        o.get('last_event', '')])
+            w.writerow([_csv_cell(v) for v in (
+                o['delivery_id'], o['source_station'], o['destination_station'],
+                o['state'], o.get('created_by', ''), o.get('input_channel', ''),
+                _iso(created), _iso(updated) if final else '',
+                round(updated - created, 1) if final and created and updated else '',
+                o.get('last_event', ''))])
         return Response('\ufeff' + buf.getvalue(), media_type='text/csv; charset=utf-8',
                         headers={'Content-Disposition': 'attachment; filename="don_giao.csv"'})
 
@@ -275,3 +303,10 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
 
 def _iso(t):
     return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(t)) if t else ''
+
+
+def _csv_cell(value):
+    """Excel runs a cell starting with = + - @ as a formula (CSV injection): quote it."""
+    if isinstance(value, str) and value[:1] in ('=', '+', '-', '@', '\t', '\r'):
+        return "'" + value
+    return value

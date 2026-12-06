@@ -24,11 +24,16 @@ def test_default_limits_slow_the_tb4_down(data):
     assert fp['max_vel_x'] == 0.15 and fp['max_speed_xy'] == 0.15
     assert fp['max_vel_theta'] == 0.5 and fp['trans_stopped_velocity'] == 0.075
     assert data['behavior_server']['ros__parameters']['max_rotational_vel'] == 0.5
-    assert len(changed) == 7    # + velocity_smoother.min_velocity (reverse, turn right)
+    assert len(changed) == 15   # speeds 7 + accelerations 7 + debug_trajectory_details
     assert data['velocity_smoother']['ros__parameters']['min_velocity'] == [-0.15, 0.0, -0.5]
     assert data['velocity_smoother']['ros__parameters']['max_velocity'][0] == 0.15
+    # gentle start/stop for a tray of goods
+    assert fp['acc_lim_x'] == 0.5 and fp['decel_lim_x'] == -0.5 and fp['acc_lim_theta'] == 1.0
+    sm = data['velocity_smoother']['ros__parameters']
+    assert sm['max_accel'] == [0.5, 0.0, 1.0] and sm['max_decel'] == [-0.5, 0.0, -1.0]
+    assert fp['debug_trajectory_details'] is False
     # nothing else touched
-    assert fp['min_vel_x'] == 0.0 and fp['acc_lim_x'] == 2.5
+    assert fp['min_vel_x'] == 0.0 and fp['acc_lim_y'] == 0.0
 
 
 def test_never_raises_a_limit(data):

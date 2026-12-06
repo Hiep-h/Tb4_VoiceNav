@@ -28,6 +28,8 @@ import cv2
 import numpy as np
 import yaml
 
+from voice_person_perception.fileio import atomic_write
+
 FREE, UNKNOWN, OCCUPIED = 254, 205, 0
 
 
@@ -143,6 +145,19 @@ def load_map(yaml_path):
     return meta, img
 
 
+def _strip_map_ext(path):
+    root, ext = os.path.splitext(path)
+    return root if ext.lower() in ('.yaml', '.yml', '.pgm', '.png') else path
+
+
+def _write_image(path, image):
+    """cv2.imwrite returns False instead of raising (bad folder, full disk)."""
+    ok, buf = cv2.imencode(os.path.splitext(path)[1], image)
+    if not ok:
+        raise SystemExit(f'Không ghi được ảnh {path}')
+    atomic_write(path, buf.tobytes())
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Làm sạch map đã lưu (không cần vẽ lại)')
     ap.add_argument('map', help='file .yaml của map (vd. ~/maps/lab.yaml)')
@@ -171,17 +186,16 @@ def main(argv=None):
                        float(meta.get('free_thresh', 0.196)), not args.keep_stray,
                        args.wall_depth)
 
-    base = args.out or os.path.splitext(path)[0] + '_clean'
-    base = os.path.splitext(os.path.expanduser(base))[0]
-    cv2.imwrite(base + '.pgm', out)
-    cv2.imwrite(base + '_compare.png', compare_image(img, out))
+    base = os.path.expanduser(args.out or _strip_map_ext(path) + '_clean')
+    base = _strip_map_ext(base)          # "lab_v1.2" keeps its ".2"
+    _write_image(base + '.pgm', out)
+    _write_image(base + '_compare.png', compare_image(img, out))
     new_meta = dict(meta)
     new_meta['image'] = os.path.basename(base + '.pgm')
     new_meta['negate'] = 0
     # make sure grey 205 is read back as unknown (see classify)
     new_meta['free_thresh'] = min(float(meta.get('free_thresh', 0.196)), 0.196)
-    with open(base + '.yaml', 'w', encoding='utf-8') as f:
-        yaml.safe_dump(new_meta, f, sort_keys=False)
+    atomic_write(base + '.yaml', yaml.safe_dump(new_meta, sort_keys=False))
 
     print(f'Map {img.shape[1]}x{img.shape[0]} ô, {res} m/ô')
     print(f"  chấm đen đã xóa: {stats['specks_removed']}")

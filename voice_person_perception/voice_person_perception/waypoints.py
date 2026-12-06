@@ -128,10 +128,8 @@ def save(path, data, backup=True):
     """Write the file; the first save keeps the old file as <path>.bak."""
     if backup and os.path.isfile(path) and not os.path.isfile(path + '.bak'):
         shutil.copyfile(path, path + '.bak')
-    tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        f.write(dumps(data))
-    os.replace(tmp, path)
+    from voice_person_perception.fileio import atomic_write
+    atomic_write(path, dumps(data))   # unique temp + fsync: no half-written stations
 
 
 def nav_goal_command(item, frame='map'):

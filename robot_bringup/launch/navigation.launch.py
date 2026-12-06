@@ -42,6 +42,8 @@ def setup(context):
     changed = nav.write_limited(
         source, target, max_speed=nav.optional_float(get('max_speed')),
         max_turn=nav.optional_float(get('max_turn')),
+        max_accel=nav.optional_float(get('max_accel')),
+        max_turn_accel=nav.optional_float(get('max_turn_accel')),
         robot_radius=nav.optional_float(get('robot_radius')),
         inflation_radius=nav.optional_float(get('inflation_radius')))
     sim = get('use_sim_time')
@@ -70,6 +72,10 @@ def generate_launch_description():
                               description='Tốc độ tối đa (m/s); TurtleBot 4 gốc 0.26'),
         DeclareLaunchArgument('max_turn', default_value=str(nav.DEFAULT_MAX_TURN),
                               description='Tốc độ quay tối đa (rad/s); gốc 1.0'),
+        DeclareLaunchArgument('max_accel', default_value=str(nav.DEFAULT_MAX_ACCEL),
+                              description='Gia tốc/phanh tối đa m/s² (TB4 gốc 2,5)'),
+        DeclareLaunchArgument('max_turn_accel', default_value=str(nav.DEFAULT_MAX_TURN_ACCEL),
+                              description='Gia tốc xoay tối đa rad/s² (TB4 gốc 3,2)'),
         DeclareLaunchArgument('robot_radius', default_value='none',
                               description='Bán kính robot kể cả khay (m); none = 0.175 gốc'),
         DeclareLaunchArgument('inflation_radius', default_value='none',

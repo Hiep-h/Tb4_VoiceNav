@@ -293,3 +293,27 @@ def test_approved_voice_request_is_no_longer_pending(setup):
     entry = next(v for v in c.get('/api/state').json()['voice_log']
                  if v['request_id'] == 'voice-9')
     assert entry['pending'] is False and entry['decision'] == 'ACCEPTED'
+
+
+def test_csv_cells_cannot_be_formulas(setup):
+    from mission_manager.web import _csv_cell
+    assert _csv_cell('=HYPERLINK("x")') == '\'=HYPERLINK("x")' and _csv_cell('an') == 'an'
+    assert _csv_cell(-1.5) == -1.5                       # numbers stay numbers
+
+
+def test_guessing_from_one_address_does_not_lock_admin_out_elsewhere(setup):
+    app = setup[0]
+    bad = TestClient(app, client=('10.0.0.9', 5000))
+    for _ in range(6):
+        bad.post('/api/login', headers=H, json={'username': 'admin', 'password': 'sai'})
+    assert bad.post('/api/login', headers=H,
+                    json={'username': 'admin', 'password': 'admin123'}).status_code == 429
+    good = TestClient(app, client=('10.0.0.2', 5000))
+    assert good.post('/api/login', headers=H,
+                     json={'username': 'admin', 'password': 'admin123'}).status_code == 200
+
+
+def test_security_headers(setup):
+    r = TestClient(setup[0]).get('/')
+    assert r.headers['X-Frame-Options'] == 'DENY' and 'frame-ancestors' in \
+        r.headers['Content-Security-Policy']

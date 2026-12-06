@@ -20,6 +20,7 @@ from rclpy.node import Node
 from rclpy.time import Time
 
 from voice_person_perception import waypoints as wp
+from voice_person_perception.fileio import shutdown, sigterm_as_ctrl_c
 
 HELP = """\
 Gõ tên điểm đến (vd: bếp) rồi Enter để lưu vị trí robot hiện tại.
@@ -177,14 +178,14 @@ class WaypointMarker(Node):
 
 def main(args=None):
     rclpy.init(args=args)
+    sigterm_as_ctrl_c()
     node = WaypointMarker()
     spinner = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
     spinner.start()
     try:
         node.run_terminal()
     finally:
-        node.destroy_node()
-        rclpy.shutdown()
+        shutdown(node, spinner)
 
 
 if __name__ == '__main__':

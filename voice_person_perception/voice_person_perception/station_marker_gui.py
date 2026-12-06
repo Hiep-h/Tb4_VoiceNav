@@ -50,6 +50,7 @@ from voice_person_perception import gui_render as gr
 from voice_person_perception import robot_modes as rm
 from voice_person_perception import station_gui as sg
 from voice_person_perception import waypoints as wp
+from voice_person_perception.fileio import atomic_write, shutdown, sigterm_as_ctrl_c
 
 WINDOW = 'TB4 - danh dau tram'
 
@@ -554,10 +555,9 @@ class StationMarkerGui(Node):
         self._last_pose_saved = now
         path = getattr(self.modes, 'map_yaml', None) or self.map_target() + '.yaml'
         try:
-            os.makedirs(os.path.dirname(self.LAST_POSE), exist_ok=True)
-            with open(self.LAST_POSE, 'w', encoding='utf-8') as f:
-                json.dump({'map': os.path.abspath(path), 'x': robot[0], 'y': robot[1],
-                           'yaw': robot[2], 'time': time.time()}, f)
+            atomic_write(self.LAST_POSE, json.dumps(
+                {'map': os.path.abspath(path), 'x': robot[0], 'y': robot[1],
+                 'yaw': robot[2], 'time': time.time()}))
         except OSError:
             pass
 
@@ -751,6 +751,7 @@ class StationMarkerGui(Node):
 
 def main(args=None):
     rclpy.init(args=args)
+    sigterm_as_ctrl_c()
     node = StationMarkerGui()
     spinner = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
     spinner.start()
@@ -767,7 +768,9 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
-        node.cancel_goal()
+        if node.goal_handle is not None:
+            node.cancel_goal()
+            time.sleep(0.3)              # let the cancel reach Nav2 before shutting down
         if node.modes.running:
             print('Đang tắt SLAM/Nav2 do cửa sổ này bật ...')
             node.modes.stop()
@@ -775,8 +778,7 @@ def main(args=None):
         if missing:
             print(f"Còn trạm chưa có vị trí: {', '.join(missing)}")
         cv2.destroyAllWindows()
-        node.destroy_node()
-        rclpy.shutdown()
+        shutdown(node, spinner)
         time.sleep(0.1)
 
 

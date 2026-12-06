@@ -12,6 +12,11 @@ these values change:
                                                                   between them: lo <= hi)
   velocity_smoother  max_velocity [x, y, theta] (when present)  <= max_speed, max_turn
                      min_velocity [x, y, theta] (reverse, turn right) >= -max_speed, -max_turn
+  acceleration       FollowPath acc/decel_lim_x, acc/decel_lim_theta, velocity_smoother
+                     max_accel/max_decel, behavior_server rotational_acc_lim
+                                                                <= max_accel, max_turn_accel
+                     (a tray of goods tips over when the robot starts/brakes at 2.5 m/s²)
+                     FollowPath.debug_trajectory_details -> False (CPU on the laptop)
   costmaps           robot_radius, inflation_radius (only when given: a tray makes the
                      robot wider than 0.175 m)
 
@@ -26,6 +31,8 @@ import yaml
 
 DEFAULT_MAX_SPEED = 0.15   # m/s
 DEFAULT_MAX_TURN = 0.5     # rad/s
+DEFAULT_MAX_ACCEL = 0.5    # m/s²   (TB4: 2.5)
+DEFAULT_MAX_TURN_ACCEL = 1.0   # rad/s² (TB4: 3.2)
 
 
 def tb4_nav2_yaml():
@@ -48,8 +55,19 @@ def _lower(table, key, limit):
     return False
 
 
+def _raise_neg(table, key, limit):
+    """Decelerations are negative: move them up to -limit (never further from 0)."""
+    if not table or limit is None or not isinstance(table.get(key), (int, float)):
+        return False
+    if table[key] < -limit:
+        table[key] = -round(float(limit), 4)
+        return True
+    return False
+
+
 def limit_params(data, max_speed=DEFAULT_MAX_SPEED, max_turn=DEFAULT_MAX_TURN,
-                 robot_radius=None, inflation_radius=None):
+                 robot_radius=None, inflation_radius=None, max_accel=DEFAULT_MAX_ACCEL,
+                 max_turn_accel=DEFAULT_MAX_TURN_ACCEL):
     """Change the Nav2 parameter dict in place. Returns a list of what changed."""
     if max_speed is not None and max_speed <= 0:
         raise ValueError('max_speed phải > 0')
@@ -69,6 +87,15 @@ def limit_params(data, max_speed=DEFAULT_MAX_SPEED, max_turn=DEFAULT_MAX_TURN,
         if max_speed is not None and _lower(cfg, 'trans_stopped_velocity', max_speed / 2):
             changed.append(f'controller_server.{name}.trans_stopped_velocity='
                            f'{cfg["trans_stopped_velocity"]}')
+        for key, limit in (('acc_lim_x', max_accel), ('acc_lim_theta', max_turn_accel)):
+            if _lower(cfg, key, limit):
+                changed.append(f'controller_server.{name}.{key}={cfg[key]}')
+        for key, limit in (('decel_lim_x', max_accel), ('decel_lim_theta', max_turn_accel)):
+            if _raise_neg(cfg, key, limit):
+                changed.append(f'controller_server.{name}.{key}={cfg[key]}')
+        if cfg.get('debug_trajectory_details') is True:
+            cfg['debug_trajectory_details'] = False
+            changed.append(f'controller_server.{name}.debug_trajectory_details=False')
 
     behavior = _params(data, 'behavior_server')
     if _lower(behavior, 'max_rotational_vel', max_turn):
@@ -77,7 +104,20 @@ def limit_params(data, max_speed=DEFAULT_MAX_SPEED, max_turn=DEFAULT_MAX_TURN,
             _lower(behavior, 'min_rotational_vel', behavior['max_rotational_vel']):
         changed.append(f'behavior_server.min_rotational_vel={behavior["min_rotational_vel"]}')
 
+    if _lower(behavior, 'rotational_acc_lim', max_turn_accel):
+        changed.append(f'behavior_server.rotational_acc_lim={behavior["rotational_acc_lim"]}')
+
     smoother = _params(data, 'velocity_smoother')
+    for key, sign in (('max_accel', 1), ('max_decel', -1)):
+        vals = smoother.get(key) if smoother else None
+        if isinstance(vals, list) and len(vals) == 3:
+            ax, ay, at = vals
+            lim_x = max_accel if max_accel is not None else abs(ax)
+            lim_t = max_turn_accel if max_turn_accel is not None else abs(at)
+            new = [sign * min(abs(ax), lim_x), ay, sign * min(abs(at), lim_t)]
+            if new != vals:
+                smoother[key] = new
+                changed.append(f'velocity_smoother.{key}={new}')
     if smoother and isinstance(smoother.get('max_velocity'), list) and \
             len(smoother['max_velocity']) == 3:
         vx, vy, vt = smoother['max_velocity']

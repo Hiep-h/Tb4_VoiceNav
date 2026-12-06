@@ -23,6 +23,9 @@ tăng:
 |---|---|---|---|
 | `FollowPath.max_vel_x`, `max_speed_xy`, `velocity_smoother.max_velocity[x]` | 0.26 m/s | 0.15 | `max_speed:=` |
 | `FollowPath.max_vel_theta`, `behavior_server.max_rotational_vel`, `velocity_smoother.max_velocity[θ]` | 1.0 rad/s | 0.5 | `max_turn:=` |
+| `velocity_smoother.min_velocity` (lùi, xoay phải), `behavior_server.min_rotational_vel` | -0.26 / -1.0, 0.4 | theo max_speed / max_turn | (theo trên) |
+| `FollowPath.acc_lim_x/decel_lim_x`, `velocity_smoother.max_accel/max_decel[x]` | 2.5 m/s² | 0.5 | `max_accel:=` (khay không đổ khi đề-pa/phanh) |
+| `FollowPath.acc_lim_theta/decel_lim_theta`, `rotational_acc_lim`, `max_accel/max_decel[θ]` | 3.2 rad/s² | 1.0 | `max_turn_accel:=` |
 | `FollowPath.trans_stopped_velocity` | 0.25 | max_speed / 2 | (theo max_speed) |
 | `robot_radius` (2 costmap) | 0.175 m | giữ | `robot_radius:=` (khay rộng hơn đế) |
 | `inflation_radius` | 0.45 m | giữ | `inflation_radius:=` |

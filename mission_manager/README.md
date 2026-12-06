@@ -146,7 +146,8 @@ interfaces.md mục 3).
 | **Người xem** (`viewer`) | Chỉ xem |
 | Giọng nói (không đăng nhập) | Ra lệnh **tạm dừng** và hỏi trạng thái ngay. Tạo đơn, đổi đích, hủy, tiếp tục thì **chờ nhân viên duyệt** trên web (`voice_policy:=confirm`) |
 
-- Lần chạy đầu tiên, node tự tạo tài khoản `admin` với mật khẩu ngẫu nhiên. Mật khẩu in trong log và lưu ở `~/.tb4_mission/admin_password.txt`. Đăng nhập xong nên đổi mật khẩu ngay.
+- Lần chạy đầu tiên, node tự tạo tài khoản `admin` với mật khẩu ngẫu nhiên, lưu ở `~/.tb4_mission/admin_password.txt` (chỉ chủ máy đọc được, không in ra log). Đổi mật khẩu xong file tự xóa. Muốn tự đặt mật khẩu đầu: `export TB4_ADMIN_PASSWORD=...` trước khi launch (không lộ qua `ps`/`ros2 param`).
+- Phiên đăng nhập hết hạn sau 12 giờ không dùng và tối đa 24 giờ; sai mật khẩu 5 lần/5 phút thì khóa theo máy + tên (máy khác vẫn đăng nhập được).
 - Mật khẩu được mã hóa (PBKDF2-SHA256, có salt).
 - Sai mật khẩu 5 lần thì tài khoản đó bị khóa đăng nhập 5 phút.
 - Cookie phiên là `HttpOnly` và `SameSite=Strict`. Mọi lệnh POST phải có header `X-TB4`, nên trang web khác không giả lệnh được.

@@ -188,7 +188,7 @@ class MissionCore:
         if voice_policy not in VOICE_POLICIES:
             raise ValueError(f'voice_policy phải là {VOICE_POLICIES}')
         self.clock = clock
-        self.session = session or time.strftime('%H%M%S')
+        self.session = session or time.strftime('%y%m%d-%H%M%S')   # date: ids never repeat
         self.voice_policy = voice_policy
         self.max_queue = max_queue
         self.loading_timeout_s = loading_timeout_s

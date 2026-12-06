@@ -26,6 +26,7 @@ from std_msgs.msg import Bool, String
 from voice_person_perception import contract
 from voice_person_perception import gui_render as gr
 from voice_person_perception.intent_resolver_node import _default_destinations_file
+from voice_person_perception.fileio import shutdown, sigterm_as_ctrl_c
 
 WINDOW = 'TB4 - dieu khien bang giong noi'
 
@@ -195,6 +196,7 @@ class VoiceGui(Node):
 
 def main(args=None):
     rclpy.init(args=args)
+    sigterm_as_ctrl_c()
     node = VoiceGui()
     spinner = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
     spinner.start()
@@ -220,8 +222,7 @@ def main(args=None):
         pass
     finally:
         cv2.destroyAllWindows()
-        node.destroy_node()
-        rclpy.shutdown()
+        shutdown(node, spinner)
 
 
 if __name__ == '__main__':

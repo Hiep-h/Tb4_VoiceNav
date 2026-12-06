@@ -105,3 +105,43 @@ def test_login_limiter():
     assert lim.blocked_for('an') > 0
     t[0] = 61
     assert lim.blocked_for('an') == 0
+
+
+# ----- review 05/12 -----
+
+def test_sessions_have_an_absolute_limit():
+    t = [0.0]
+    s = Sessions(ttl_s=100, max_age_s=250, clock=lambda: t[0])
+    tok = s.create('an', 'operator')
+    for _ in range(4):                 # a tab polling all the time keeps extending it...
+        t[0] += 60
+        assert s.get(tok)
+    t[0] += 60                         # ...but not past max_age_s
+    assert s.get(tok) is None
+
+
+def test_first_password_file_is_removed_after_change(tmp_path):
+    st = Store(str(tmp_path / 'mission.db'))
+    pw = st.ensure_admin()
+    note = st.first_password_file()
+    open(note, 'w').write(pw)
+    st.set_password('ADMIN', 'moi-mat-khau')          # any case
+    assert not (tmp_path / 'admin_password.txt').exists()
+    assert st.check_login('admin', 'moi-mat-khau') == 'admin'
+    assert oct((tmp_path / 'mission.db').stat().st_mode)[-3:] == '600'
+
+
+def test_too_long_password_is_refused(store):
+    with pytest.raises(AuthError):
+        store.add_user('dai', 'x' * 500, 'viewer')
+    assert store.check_login('admin', 'x' * 100000) is None
+
+
+def test_limiter_forgets_old_keys():
+    t = [0.0]
+    lim = LoginLimiter(attempts=2, window_s=10, clock=lambda: t[0])
+    for i in range(1100):
+        lim.failed(('ip', str(i)))
+    t[0] += 11
+    lim.blocked_for(('ip', 'x'))
+    assert len(lim._fails) == 0

@@ -22,6 +22,7 @@ from mission_manager.core import ROLES
 ITERATIONS = 200_000
 USERNAME_RE = re.compile(r'^[a-z0-9_.-]{2,32}$')
 MIN_PASSWORD = 6
+MAX_PASSWORD = 128     # PBKDF2 on a huge password is a cheap way to stall the server
 
 
 def hash_password(password, iterations=ITERATIONS):
@@ -56,7 +57,20 @@ def check_username(name):
 def check_password(password):
     if not password or len(password) < MIN_PASSWORD:
         raise AuthError(f'Mật khẩu tối thiểu {MIN_PASSWORD} ký tự')
+    if len(password) > MAX_PASSWORD:
+        raise AuthError(f'Mật khẩu tối đa {MAX_PASSWORD} ký tự')
     return password
+
+
+_DUMMY = []
+
+
+def _dummy_hash():
+    """A full-strength hash to check against for unknown names: same time as a real
+    account, so the response time does not tell which usernames exist."""
+    if not _DUMMY:
+        _DUMMY.append(hash_password(secrets.token_urlsafe(12)))
+    return _DUMMY[0]
 
 
 def check_role(role):
@@ -74,6 +88,11 @@ class Store:
             os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         self.path = path
         self._db = sqlite3.connect(path, check_same_thread=False)
+        if path != ':memory:':
+            try:
+                os.chmod(path, 0o600)       # password hashes and the audit log
+            except OSError:
+                pass
         self._db.row_factory = sqlite3.Row
         self._lock = threading.Lock()
         with self._lock, self._db:
@@ -125,25 +144,40 @@ class Store:
         with self._lock:
             row = self._db.execute('SELECT password, role FROM users WHERE username = ?',
                                    ((username or '').strip().lower(),)).fetchone()
+        password = (password or '')[:MAX_PASSWORD]
         if row is None:
-            verify_password(password or '', hash_password('x', 1000))  # similar timing
+            verify_password(password, _dummy_hash())   # same timing as a real account
             return None
-        return row['role'] if verify_password(password or '', row['password']) else None
+        return row['role'] if verify_password(password, row['password']) else None
+
+    def first_password_file(self):
+        if self.path == ':memory:':
+            return None
+        return os.path.join(os.path.dirname(os.path.abspath(self.path)), 'admin_password.txt')
 
     def set_password(self, username, password):
         check_password(password)
+        username = (username or '').strip().lower()
         self._update(username, 'password', hash_password(password))
+        note = self.first_password_file()
+        if username == 'admin' and note and os.path.isfile(note):
+            os.remove(note)                 # the first random password is no longer valid
 
     def set_role(self, username, role):
         check_role(role)
+        username = (username or '').strip().lower()
         if role != 'admin' and self._is_last_admin(username):
             raise AuthError('Phải còn ít nhất một quản trị')
         self._update(username, 'role', role)
 
     def delete_user(self, username):
-        if self._is_last_admin(username):
-            raise AuthError('Không xóa được quản trị cuối cùng')
-        with self._lock, self._db:
+        username = (username or '').strip().lower()
+        with self._lock, self._db:          # check and delete under one lock (no race)
+            row = self._db.execute('SELECT role FROM users WHERE username = ?',
+                                   (username,)).fetchone()
+            if row is not None and row['role'] == 'admin' and self._db.execute(
+                    "SELECT COUNT(*) FROM users WHERE role = 'admin'").fetchone()[0] <= 1:
+                raise AuthError('Không xóa được quản trị cuối cùng')
             cur = self._db.execute('DELETE FROM users WHERE username = ?', (username,))
         if cur.rowcount == 0:
             raise AuthError(f'Không có tài khoản {username}')
@@ -206,8 +240,9 @@ class Store:
 class Sessions:
     """Login sessions in memory: token -> (username, role, expires)."""
 
-    def __init__(self, ttl_s=12 * 3600, clock=time.time):
+    def __init__(self, ttl_s=12 * 3600, clock=time.time, max_age_s=24 * 3600):
         self.ttl_s = ttl_s
+        self.max_age_s = max_age_s      # an open tab polling every second ends some day
         self.clock = clock
         self._items = {}
         self._lock = threading.Lock()
@@ -215,7 +250,11 @@ class Sessions:
     def create(self, username, role):
         token = secrets.token_urlsafe(32)
         with self._lock:
-            self._items[token] = [username, role, self.clock() + self.ttl_s]
+            now = self.clock()
+            self._items[token] = [username, role, now + self.ttl_s, now + self.max_age_s]
+            # forget expired sessions now and then
+            for t in [t for t, v in self._items.items() if v[2] < now or v[3] < now]:
+                del self._items[t]
         return token
 
     def get(self, token):
@@ -226,10 +265,11 @@ class Sessions:
             item = self._items.get(token)
             if item is None:
                 return None
-            if item[2] < self.clock():
+            now = self.clock()
+            if item[2] < now or item[3] < now:
                 del self._items[token]
                 return None
-            item[2] = self.clock() + self.ttl_s
+            item[2] = min(now + self.ttl_s, item[3])
             return item[0], item[1]
 
     def drop(self, token):
@@ -257,7 +297,13 @@ class LoginLimiter:
         with self._lock:
             now = self.clock()
             fails = [t for t in self._fails.get(key, []) if now - t < self.window_s]
-            self._fails[key] = fails
+            if fails:
+                self._fails[key] = fails
+            else:
+                self._fails.pop(key, None)
+            if len(self._fails) > 1000:     # many names tried: drop the stale ones
+                for k in [k for k, v in self._fails.items() if now - v[-1] >= self.window_s]:
+                    del self._fails[k]
             if len(fails) < self.attempts:
                 return 0
             return int(self.window_s - (now - fails[0])) + 1

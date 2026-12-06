@@ -193,18 +193,20 @@ class MissionManagerNode(Node):
 
         self.store = Store(get('db_path'))
         self._require_login = _bool(get('require_login'))
-        admin_pw = get('admin_password')
+        # first admin password: env TB4_ADMIN_PASSWORD (not visible in `ps` or
+        # `ros2 param get`), else the admin_password parameter, else random
+        admin_pw = os.environ.get('TB4_ADMIN_PASSWORD') or get('admin_password')
         password = None
         if self._require_login:
             password = self.store.ensure_admin(None if admin_pw in ('', 'none') else admin_pw)
         if password:
-            note = os.path.join(os.path.dirname(os.path.abspath(
-                os.path.expanduser(get('db_path')))), 'admin_password.txt')
+            note = self.store.first_password_file()
             with open(os.open(note, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f:
                 f.write(password + '\n')
+            # never in the ROS log: the file (0600) is deleted once the password is changed
             self.get_logger().warn(
-                f'Tạo tài khoản đầu tiên: admin / {password} (lưu ở {note}); '
-                'đăng nhập rồi đổi mật khẩu.')
+                f'Tạo tài khoản đầu tiên "admin"; mật khẩu: cat {note} '
+                '(đăng nhập rồi đổi mật khẩu, file tự xóa)')
 
         core = MissionCore(
             [], voice_policy=policy, max_queue=int(get('max_queue')),
