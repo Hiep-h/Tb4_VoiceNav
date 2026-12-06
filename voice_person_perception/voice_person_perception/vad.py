@@ -28,19 +28,36 @@ def resample_to(audio, src_rate, dst_rate):
     return np.clip(np.rint(out), -32768, 32767).astype(np.int16)
 
 
+# Settings shared by asr_node and eval_voice, so recordings are cut the same way offline
+# as on the robot (asr_node declares its ROS parameters from these).
+ASR_VAD_DEFAULTS = dict(min_rms=250.0, end_silence_ms=700, max_utterance_s=10.0,
+                        release_ratio=0.6, tail_ms=600)
+
+
 class EnergyVad:
     """Collects speech between silences into complete utterances.
 
-    The speech threshold follows the measured noise floor, so it adapts to
-    fan noise or a quiet room without hand tuning.
+    The speech threshold follows the noise floor, so it adapts to fan noise or a quiet
+    room without hand tuning. The noise floor is a low percentile (noise_percentile)
+    of the frame levels of the last noise_window_s seconds, speech or not: people
+    pause between words, so the low levels are the background. Walking into a louder
+    corridor raises it within ~noise_window_s instead of reading the new noise as one
+    endless sentence (the old "update only during silence" floor could never rise).
     """
 
     def __init__(self, sample_rate=16000, frame_ms=30, min_rms=250.0,
                  noise_ratio=3.0, start_ms=90, end_silence_ms=700,
                  min_utterance_ms=300, max_utterance_s=6.0, preroll_ms=300,
-                 calibration_ms=450, release_ratio=1.0, tail_ms=150):
+                 calibration_ms=450, release_ratio=1.0, tail_ms=150,
+                 noise_window_s=4.0, noise_percentile=15.0, background_ratio=1.5):
         self.sample_rate = sample_rate
+        self.frame_ms = frame_ms
         self.frame_len = int(sample_rate * frame_ms / 1000)
+        self.noise_percentile = noise_percentile
+        # a frame up to background_ratio x the floor counts as background (for the
+        # denoiser's noise sample); speech starts at noise_ratio x the floor
+        self.background_ratio = background_ratio
+        self._levels = deque(maxlen=max(1, int(noise_window_s * 1000 // frame_ms)))
         self.min_rms = min_rms
         self.noise_ratio = noise_ratio
         # Inside an utterance, a frame still counts as speech above
@@ -60,6 +77,7 @@ class EnergyVad:
 
     def reset(self):
         self._noise_floor = None
+        self._levels.clear()
         self._calibrating = self.calibration_frames
         self.last_level = 0.0
         self._voiced = 0
@@ -80,19 +98,39 @@ class EnergyVad:
         self._preroll.clear()
         self._tail = np.zeros(0, dtype=np.int16)
 
+    def _track(self, level):
+        """Add a frame level to the shared history and update the noise floor."""
+        self._levels.append(level)
+        self._noise_floor = float(np.percentile(self._levels, self.noise_percentile))
+
     def observe_noise(self, chunk):
-        """Update the noise floor from audio known to be background (not listening)."""
+        """Update the noise floor from audio while not listening (push-to-talk idle).
+        Same history as feed(), so the threshold is continuous when the button is
+        pressed. People talking nearby do not raise it: they sit above the percentile."""
         data = chunk.astype(np.int16)
         for i in range(len(data) // self.frame_len):
             level = rms(data[i * self.frame_len:(i + 1) * self.frame_len])
             self.last_level = level
             if self._calibrating > 0:
                 self._calibrating -= 1
-                weight = 0.2
-            else:
-                weight = 0.05
-            self._noise_floor = (level if self._noise_floor is None
-                                 else (1 - weight) * self._noise_floor + weight * level)
+            self._track(level)
+
+    @property
+    def background_limit(self):
+        """Frames at or below this level are background, not speech."""
+        floor = self._noise_floor if self._noise_floor is not None else 0.0
+        return max(self.min_rms, floor * self.background_ratio)
+
+    def background_part(self, chunk):
+        """The frames of `chunk` that are background noise (int16), for the denoiser's
+        noise sample. A voice nearby (louder) is left out, so it is not learnt as
+        "noise" and then subtracted from the user's own sentence."""
+        data = np.asarray(chunk, dtype=np.int16)
+        limit = self.background_limit
+        keep = [data[i * self.frame_len:(i + 1) * self.frame_len]
+                for i in range(len(data) // self.frame_len)
+                if rms(data[i * self.frame_len:(i + 1) * self.frame_len]) <= limit]
+        return np.concatenate(keep) if keep else np.zeros(0, dtype=np.int16)
 
     @property
     def in_speech(self):
@@ -126,14 +164,11 @@ class EnergyVad:
         if self._calibrating > 0:
             # Assume nobody is speaking right after start-up.
             self._calibrating -= 1
-            self._noise_floor = (level if self._noise_floor is None
-                                 else 0.8 * self._noise_floor + 0.2 * level)
+            self._track(level)
             return None
         is_speech = self._is_speech(frame, level, self.threshold)
+        self._track(level)                 # every frame, speech or not (see class doc)
         if not self._in_speech:
-            if not is_speech:
-                self._noise_floor = (level if self._noise_floor is None
-                                     else 0.95 * self._noise_floor + 0.05 * level)
             self._preroll.append(frame)
             self._speech_run = self._speech_run + 1 if is_speech else 0
             if self._speech_run >= self.start_frames:

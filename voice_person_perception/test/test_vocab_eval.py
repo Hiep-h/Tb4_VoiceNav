@@ -141,4 +141,5 @@ def test_cut_utterance_keeps_speech_and_drops_lead_in():
     speech = 4000 * np.sin(2 * np.pi * 300 * t)
     audio = np.concatenate([noise(1.0), speech, noise(1.0)]).astype(np.int16)
     utt = cut_utterance(audio, rate)
-    assert 0.7 * rate <= len(utt) <= 1.6 * rate
+    # cut with asr_node's own settings (pre-roll 0.3 s, tail 0.6 s around 0.8 s speech)
+    assert 0.7 * rate <= len(utt) <= 2.0 * rate

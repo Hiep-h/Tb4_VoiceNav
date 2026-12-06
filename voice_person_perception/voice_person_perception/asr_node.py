@@ -15,7 +15,8 @@ from voice_person_perception import vocab
 from voice_person_perception.asr_backends import FallbackBackend, make_backend
 from voice_person_perception.intent_resolver_node import _default_destinations_file
 from voice_person_perception.denoise import NoiseProfile, spectral_denoise
-from voice_person_perception.vad import make_vad, normalize_peak, resample_to
+from voice_person_perception.vad import (ASR_VAD_DEFAULTS, make_vad, normalize_peak,
+                                         resample_to)
 
 TARGET_RATE = 16000
 
@@ -32,13 +33,13 @@ class AsrNode(Node):
         self.declare_parameter('whisper_model', 'small')
         self.declare_parameter('language', 'vi')
         self.declare_parameter('device_index', -1)
-        self.declare_parameter('min_rms', 250.0)
-        self.declare_parameter('end_silence_ms', 700)
-        self.declare_parameter('max_utterance_s', 10.0)
+        self.declare_parameter('min_rms', ASR_VAD_DEFAULTS['min_rms'])
+        self.declare_parameter('end_silence_ms', ASR_VAD_DEFAULTS['end_silence_ms'])
+        self.declare_parameter('max_utterance_s', ASR_VAD_DEFAULTS['max_utterance_s'])
         # Inside a sentence, sound above threshold * release_ratio still counts as speech.
-        self.declare_parameter('release_ratio', 0.6)
+        self.declare_parameter('release_ratio', ASR_VAD_DEFAULTS['release_ratio'])
         # Audio kept after the last clearly voiced frame (soft final syllables).
-        self.declare_parameter('tail_ms', 600)
+        self.declare_parameter('tail_ms', ASR_VAD_DEFAULTS['tail_ms'])
         # Raise quiet sentences to a normal level before recognition.
         self.declare_parameter('normalize_audio', True)
         # Noise handling (off by default; compare with eval_voice before turning on):
@@ -247,14 +248,17 @@ class AsrNode(Node):
             if not self._listening():
                 self._vad.clear()
                 if not self._muted:
-                    # Push-to-talk idle: the room is quiet, keep the noise floor fresh.
+                    # Push-to-talk idle: keep the noise floor fresh; only the quiet frames
+                    # go to the denoiser (a person talking nearby is not "noise").
                     self._vad.observe_noise(chunk)
-                    self._noise.add(chunk)
+                    self._noise.add(self._vad.background_part(chunk))
                 continue
             quiet = not self._vad.in_speech
             utterances = self._vad.feed(chunk)
             if quiet and not self._vad.in_speech and not utterances:
-                self._noise.add(chunk)  # background between sentences (always-on mode)
+                # background between sentences (always-on): not the first loud frames
+                # of a sentence that has not reached start_frames yet
+                self._noise.add(self._vad.background_part(chunk))
             for utterance in utterances:
                 if self._ptt:
                     self._armed_at = None  # one sentence per button press

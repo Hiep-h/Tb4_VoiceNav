@@ -36,7 +36,7 @@ from voice_person_perception import vocab
 from voice_person_perception.contract import STATION_INTENTS
 from voice_person_perception.intent import load_destinations, parse_utterance
 from voice_person_perception.denoise import spectral_denoise
-from voice_person_perception.vad import make_vad
+from voice_person_perception.vad import ASR_VAD_DEFAULTS, make_vad
 
 RATE = 16000
 LEAD_IN_S = 1.0  # silence before "NÓI", used by the VAD to measure room noise
@@ -105,7 +105,7 @@ def summarize(rows):
 
 def cut_utterance(audio, rate=RATE, vad='energy'):
     """Longest VAD utterance in a recording; the whole speech part if VAD finds none."""
-    v = make_vad(vad, rate)
+    v = make_vad(vad, rate, **ASR_VAD_DEFAULTS)   # cut exactly as asr_node does
     pad = np.zeros(rate, dtype=np.int16)  # trailing silence closes the utterance
     found = v.feed(np.concatenate([audio, pad]))
     found = [u for u in found if u is not None]

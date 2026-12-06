@@ -81,7 +81,8 @@ def test_clear_keeps_noise_floor_and_observe_noise_calibrates():
     vad.feed((5000 * np.sin(2 * np.pi * 300 * t)).astype(np.int16))
     assert vad.in_speech
     vad.clear()
-    assert not vad.in_speech and vad.threshold == floor
+    # the floor is a low percentile of all recent frames: a short sentence barely moves it
+    assert not vad.in_speech and abs(vad.threshold - floor) < 0.1 * floor
 
 
 def _tone(seconds, amp, rate=16000):
@@ -219,3 +220,46 @@ def test_spectral_denoise_does_not_spike_at_the_edges():
     assert np.max(np.abs(out.astype(int))) <= np.max(np.abs(noisy.astype(int))) * 1.2
     assert np.max(np.abs(out[:64].astype(int))) < 3000
     assert np.max(np.abs(out[-64:].astype(int))) < 3000
+
+
+def _noise(rng, sigma, seconds, rate=16000):
+    import numpy as np
+    return rng.normal(0, sigma, int(seconds * rate)).astype(np.int16)
+
+
+def test_louder_corridor_does_not_stick_in_speech():
+    """Quiet room, then a corridor 6x louder: the old floor (updated only in silence)
+    read the new noise as one endless sentence; now it rises within the window."""
+    import numpy as np
+    from voice_person_perception.vad import EnergyVad
+    rng = np.random.default_rng(1)
+    vad = EnergyVad(16000, max_utterance_s=10.0)
+    vad.feed(_noise(rng, 100, 2.0))
+    quiet = vad.threshold
+    cut = vad.feed(_noise(rng, 600, 8.0))       # walk into the noisy corridor
+    assert vad.threshold > 3 * quiet
+    assert not vad.in_speech                    # settled, not stuck
+    assert all(len(u) < 6 * 16000 for u in cut)
+    # a sentence is still heard in the loud corridor
+    got = vad.feed(np.concatenate([_tone(1.2, amp=8000), _noise(rng, 600, 1.5)]))
+    assert len(got) == 1 and 1.0 * 16000 <= len(got[0]) <= 3.0 * 16000
+
+
+def test_voice_nearby_is_not_learnt_as_noise_during_ptt_idle():
+    import numpy as np
+    from voice_person_perception.vad import EnergyVad, rms
+    rng = np.random.default_rng(2)
+    vad = EnergyVad(16000)
+    vad.observe_noise(_noise(rng, 100, 2.0))
+    floor = vad.threshold
+    talk = np.concatenate([_tone(0.6, amp=4000), _noise(rng, 100, 0.3)] * 3)  # chatter
+    vad.observe_noise(talk)
+    assert vad.threshold < 1.5 * floor           # the floor stays at the background
+    bg = vad.background_part(talk)
+    assert len(bg) > 0 and rms(bg) < 300         # only the quiet gaps, no voice
+
+
+def test_noise_window_follows_frame_ms():
+    from voice_person_perception.vad import EnergyVad
+    assert EnergyVad(16000, frame_ms=30, noise_window_s=4.0)._levels.maxlen == 133
+    assert EnergyVad(16000, frame_ms=20, noise_window_s=4.0)._levels.maxlen == 200
