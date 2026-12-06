@@ -296,3 +296,36 @@ def test_silero_frames_state_and_noise():
     assert vad.feed(hum.astype(np.int16)) == [] and vad.last_prob < 0.5
     vad.clear()
     assert not vad._state.any() and not vad._context.any()
+
+
+def test_detector_is_asked_once_per_frame():
+    import numpy as np
+    from voice_person_perception.vad import EnergyVad
+    calls = []
+
+    class Counting(EnergyVad):
+        def _is_speech(self, frame, level, threshold):
+            calls.append(threshold)
+            return super()._is_speech(frame, level, threshold)
+
+    vad = Counting(16000, calibration_ms=30)
+    audio = np.concatenate([_quiet(0.3), _tone(0.6, 5000), _quiet(1.0)])
+    vad.feed(audio)
+    frames = len(audio) // vad.frame_len
+    assert len(calls) == frames - vad.calibration_frames     # never twice for one frame
+
+
+def test_quiet_chunk_goes_to_the_denoiser_whole():
+    import numpy as np
+    from voice_person_perception.vad import EnergyVad
+    rng = np.random.default_rng(4)
+    vad = EnergyVad(16000)
+    vad.observe_noise(_noise(rng, 100, 1.0))
+    chunk = _noise(rng, 100, 0.1)                # 1600 samples = 3 frames + 160
+    assert len(vad.background_part(chunk)) == 1600
+
+
+def test_silero_keeps_a_sentence_with_a_lower_probability():
+    from voice_person_perception.vad import make_vad
+    vad = make_vad('silero', 16000, silero_model=_silero_or_skip(), silero_threshold=0.5)
+    assert vad.hold_threshold == 0.35

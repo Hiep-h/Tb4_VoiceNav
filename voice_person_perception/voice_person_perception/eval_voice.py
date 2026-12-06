@@ -103,9 +103,15 @@ def summarize(rows):
     }
 
 
+_VADS = {}
+
+
 def cut_utterance(audio, rate=RATE, vad='energy'):
     """Longest VAD utterance in a recording; the whole speech part if VAD finds none."""
-    v = make_vad(vad, rate, **ASR_VAD_DEFAULTS)   # cut exactly as asr_node does
+    v = _VADS.get((vad, rate))
+    if v is None:                       # one per kind: Silero loads its network once
+        v = _VADS[(vad, rate)] = make_vad(vad, rate, **ASR_VAD_DEFAULTS)  # as asr_node
+    v.reset()
     pad = np.zeros(rate, dtype=np.int16)  # trailing silence closes the utterance
     found = v.feed(np.concatenate([audio, pad]))
     found = [u for u in found if u is not None]

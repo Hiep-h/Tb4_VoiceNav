@@ -127,9 +127,13 @@ class EnergyVad:
         "noise" and then subtracted from the user's own sentence."""
         data = np.asarray(chunk, dtype=np.int16)
         limit = self.background_limit
-        keep = [data[i * self.frame_len:(i + 1) * self.frame_len]
-                for i in range(len(data) // self.frame_len)
-                if rms(data[i * self.frame_len:(i + 1) * self.frame_len]) <= limit]
+        n = len(data) // self.frame_len
+        frames = [data[i * self.frame_len:(i + 1) * self.frame_len] for i in range(n)]
+        rest = data[n * self.frame_len:]
+        quiet = [rms(f) <= limit for f in frames]
+        if all(quiet) and (len(rest) == 0 or rms(rest) <= limit):
+            return data                  # all background: keep it whole (no 10 ms holes)
+        keep = [f for f, q in zip(frames, quiet) if q]
         return np.concatenate(keep) if keep else np.zeros(0, dtype=np.int16)
 
     @property
@@ -166,7 +170,10 @@ class EnergyVad:
             self._calibrating -= 1
             self._track(level)
             return None
-        is_speech = self._is_speech(frame, level, self.threshold)
+        # one detector call per frame (WebRTC adapts on every call, Silero carries state);
+        # inside a sentence a softer frame still counts (release_ratio)
+        threshold = self.threshold * (self.release_ratio if self._in_speech else 1.0)
+        is_speech = self._is_speech(frame, level, threshold)
         self._track(level)                 # every frame, speech or not (see class doc)
         if not self._in_speech:
             self._preroll.append(frame)
@@ -178,7 +185,6 @@ class EnergyVad:
                 self._silence_run = 0
             return None
 
-        is_speech = self._is_speech(frame, level, self.threshold * self.release_ratio)
         self._frames.append(frame)
         self._voiced += 1 if is_speech else 0
         self._silence_run = 0 if is_speech else self._silence_run + 1
@@ -301,7 +307,6 @@ class SileroVad(EnergyVad):
     def _reset_model(self):
         self._state = np.zeros((2, 1, 128), dtype=np.float32)
         self._context = np.zeros(self.CONTEXT[self.sample_rate], dtype=np.float32)
-        self._last_frame = None
 
     def reset(self):
         super().reset()
@@ -313,21 +318,25 @@ class SileroVad(EnergyVad):
         self._reset_model()
 
     def speech_prob(self, frame):
-        """Probability that this frame is a voice (runs the network once per frame)."""
-        if frame is self._last_frame:             # _step asks twice inside a sentence
-            return self.last_prob
+        """Probability that this frame is a voice (call once per frame, in order)."""
         x = frame.astype(np.float32) / 32768.0
         inp = np.concatenate([self._context, x])[None, :]
         out, self._state = self._session.run(
             None, {'input': inp, 'state': self._state, 'sr': self._sr})
         self._context = x[-len(self._context):]
-        self._last_frame = frame
         self.last_prob = float(out[0][0])
         return self.last_prob
 
+    @property
+    def hold_threshold(self):
+        """Inside a sentence a lower probability keeps it going (Silero's own hysteresis):
+        soft endings like "trạm B", "sạc" are not cut off."""
+        return max(0.15, self.prob_threshold - 0.15)
+
     def _is_speech(self, frame, level, threshold):
         prob = self.speech_prob(frame)            # always: keeps the network state in step
-        return level > threshold * self.energy_ratio and prob >= self.prob_threshold
+        need = self.hold_threshold if self._in_speech else self.prob_threshold
+        return level > threshold * self.energy_ratio and prob >= need
 
 
 def make_vad(kind='energy', sample_rate=16000, aggressiveness=2, silero_threshold=0.5,

@@ -116,7 +116,8 @@ class AsrNode(Node):
         self._denoise = bool(get('denoise'))
         self._denoise_strength = float(get('denoise_strength'))
         self._noise = NoiseProfile(TARGET_RATE, seconds=2.0)
-        log.info(f"Tách câu: {get('vad')}, khử ồn: {'bật' if self._denoise else 'tắt'}")
+        kind = type(self._vad).__name__.replace('Vad', '').lower()   # what really runs
+        log.info(f"Tách câu: {kind}, khử ồn: {'bật' if self._denoise else 'tắt'}")
 
         self._audio_q = queue.Queue(maxsize=300)
         self._out_q = queue.Queue()
