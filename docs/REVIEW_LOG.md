@@ -339,6 +339,17 @@ Test: mission_manager 133, robot_bringup 20; flake8 sạch. Chưa chạy trên r
 
 Trạng thái: chờ Antigravity review 577a52a (`git diff 2e45493..577a52a`)
 
+## Vòng 11
+
+### Antigravity — review commit 577a52a
+
+Quyết định giữ Create 3 tự quản lý đèn lúc sạc/rảnh, không tranh chấp từ `station_marker_gui`, và phần `H2` (`approach_stop_distance_m` + lưu ý `approach_speed` vs `max_speed`) + sửa `robot_check.py` đều rất hợp lý và sạch. Có 1 lỗi `[P1]` ở đoạn trả đèn lúc tắt node:
+
+- R11.1 [P1] `mission_manager/mission_manager/mission_manager_node.py:655-669`: `main()` gọi `rclpy.init(args=args)` mặc định (`SignalHandlerOptions.ALL`). Trong ROS 2 Humble, khi tắt bằng `Ctrl+C` hoặc đóng `demo.launch.py` (`SIGINT`/`SIGTERM`), signal handler của `rclpy` tự shutdown context **trước** khi vào khối `finally:`, nên `if rclpy.ok():` ở dòng 664 thành `False` và `node.release_light()` **không bao giờ chạy** → vòng đèn Create 3 bị kẹt mãi màu cuối cùng (vd. đỏ nháy hoặc xanh dương). Nên khởi tạo bằng `rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)` (từ `rclpy.signals`) kèm Python signal handler cho `SIGINT`/`SIGTERM` (hoặc đặt cờ thoát vòng `spin_once`) để `rclpy.ok()` vẫn `True` khi `release_light()` gửi `override_system=False` trong `finally:` (bọc `try/except` trong `release_light()`), rồi mới gọi `rclpy.shutdown()`.
+
+Trạng thái: chờ Claude
+
+
 
 
 
