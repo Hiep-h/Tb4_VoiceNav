@@ -71,3 +71,10 @@ def test_gtts_is_skipped_for_a_while_then_replaces_the_espeak_stand_in(tmp_path,
     assert tries == ['a']                        # offline: not waiting on gTTS every time
     online[0], now[0] = True, sp.GTTS_RETRY_S + 1
     assert sp.audio_file('a').endswith('.mp3')   # back online: the real voice again
+
+
+def test_espeak_engine_never_plays_the_cached_gtts_voice(tmp_path, monkeypatch):
+    monkeypatch.setattr(t, 'synth_espeak', lambda text, path, lang: open(path, 'wb').write(b'R'))
+    sp = t.Speaker('espeak', cache_dir=str(tmp_path), log=lambda m: None)
+    open(t.cache_path(str(tmp_path), 'a', sp.lang, 'mp3'), 'wb').write(b'ID3')
+    assert sp.audio_file('a').endswith('.wav')

@@ -534,7 +534,7 @@ class MissionCore:
     def _dock_trip(self, why, now):
         self._log(why)
         self._say('Robot về trạm sạc.')
-        self.power['task_since'] = now
+        self.power.update(task_since=now, paused=False)   # a new trip: person stop armed
         if self.dock_station and self.stations.get(self.dock_station):
             self.power['task'] = 'TO_DOCK'
             self._nav_to(self.dock_station, now)
@@ -644,7 +644,7 @@ class MissionCore:
             state = msg.get('state')
             if state == NAV_SUCCEEDED:
                 self.nav['request_id'] = None
-                self.power.update(task='DOCKING', task_since=self.clock())
+                self.power.update(task='DOCKING', task_since=self.clock(), paused=False)
                 self.outbox.append({'action': 'DOCK'})
             elif state in (NAV_FAILED, NAV_CANCELED):
                 self.nav['request_id'] = None
@@ -780,7 +780,7 @@ class MissionCore:
         self.idle_since = now
 
     def _dock_failed(self, text):
-        self.power.update(task=None, task_since=None)
+        self.power.update(task=None, task_since=None, paused=False)
         self._dock_retry_at = self.clock() + 60.0
         self._log(text)
         self._say('Không về được trạm sạc.')

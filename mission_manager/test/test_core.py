@@ -726,3 +726,20 @@ def test_unhealthy_detector_does_not_clear_a_block(mm, clock):
         clock.t += 1
         mm.on_persons(persons(healthy=False))
     assert active(mm).state == c.BLOCKED       # old code resumed here after 2 s
+
+
+def test_person_stop_is_armed_again_on_the_next_dock_trip(clock):
+    mm = dock_mm(clock, task_timeout_s=10.0)
+    mm.on_dock_status(False)
+    mm.handle({'intent': 'GO_DOCK'}, AN)
+    mm.pop_outbox()
+    mm.on_persons(persons((0.6, 0.0)))        # paused for a person...
+    clock.t += 11
+    mm.tick()                                 # ...then the trip timed out
+    assert not mm.power['paused']
+    mm.pop_outbox()
+    mm._dock_retry_at = 0
+    mm.handle({'intent': 'GO_DOCK'}, AN)
+    mm.pop_outbox()
+    mm.on_persons(persons((0.6, 0.0)))
+    assert mm.pop_outbox()[-1]['action'] == 'CANCEL'   # stops again for the person

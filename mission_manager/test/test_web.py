@@ -317,3 +317,9 @@ def test_security_headers(setup):
     r = TestClient(setup[0]).get('/')
     assert r.headers['X-Frame-Options'] == 'DENY' and 'frame-ancestors' in \
         r.headers['Content-Security-Policy']
+
+
+def test_user_names_in_the_url_ignore_case(setup):
+    c = client(setup[0], 'admin', 'admin123')
+    assert c.delete('/api/users/Admin', headers=H).status_code == 400   # still "yourself"
+    assert c.patch('/api/users/AN', headers=H, json={'role': 'viewer'}).status_code == 200

@@ -443,8 +443,10 @@ class MissionManagerNode(Node):
                 self._beep('stop')
             elif action in ('DOCK', 'UNDOCK'):
                 # waiting for the action server must not hold the bridge lock (e-stop,
-                # person stop and the zero-velocity loop all need it)
-                threading.Thread(target=self._dock_action, args=(action,),
+                # person stop and the zero-velocity loop all need it). The request number
+                # is taken here, in order, so a later CANCEL_DOCK always covers it.
+                self._dock_seq = getattr(self, '_dock_seq', 0) + 1
+                threading.Thread(target=self._dock_action, args=(action, self._dock_seq),
                                  daemon=True).start()
             elif action == 'CANCEL_DOCK':
                 self._cancel_dock()
@@ -505,7 +507,11 @@ class MissionManagerNode(Node):
         if beep:
             self._audio_pub = self.create_publisher(AudioNoteVector, '/cmd_audio', 10)
 
-    def _dock_action(self, action):
+    def _dock_cancelled(self, seq):
+        return getattr(self, '_dock_cancel_seq', 0) >= seq
+
+    def _dock_action(self, action, seq=None):
+        seq = seq if seq is not None else getattr(self, '_dock_seq', 0)
         if action not in self._dock_clients:
             self.get_logger().warn(f'Không gửi được {action} (thiếu irobot_create_msgs)')
             self.bridge.feed_dock_result(action, False)
@@ -515,8 +521,10 @@ class MissionManagerNode(Node):
             self.get_logger().warn(f'Action /{action.lower()} chưa sẵn sàng')
             self.bridge.feed_dock_result(action, False)
             return
+        if self._dock_cancelled(seq):          # e-stop while waiting for the server
+            self.get_logger().info(f'Bỏ /{action.lower()}: đã dừng khẩn')
+            return
         self.get_logger().info(f'→ /{action.lower()}')
-        self._dock_cancel = False
         future = client.send_goal_async(kind.Goal())
 
         def accepted(fut):
@@ -525,7 +533,7 @@ class MissionManagerNode(Node):
                 self.bridge.feed_dock_result(action, False)
                 return
             self._dock_handle = handle
-            if getattr(self, '_dock_cancel', False):     # e-stop came before the accept
+            if self._dock_cancelled(seq):          # e-stop came before the accept
                 handle.cancel_goal_async()
             handle.get_result_async().add_done_callback(done)
 
@@ -543,7 +551,7 @@ class MissionManagerNode(Node):
         future.add_done_callback(accepted)
 
     def _cancel_dock(self):
-        self._dock_cancel = True
+        self._dock_cancel_seq = getattr(self, '_dock_seq', 0)   # every request so far
         handle = getattr(self, '_dock_handle', None)
         if handle is not None:
             self.get_logger().info('→ hủy /dock hoặc /undock')

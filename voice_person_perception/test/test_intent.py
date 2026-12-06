@@ -166,3 +166,10 @@ def test_badly_heard_resume_or_cancel_needs_confirm_but_stop_never_does():
     assert say('tiếp tục', asr_conf=0.1).needs_confirm
     assert say('hủy', asr_conf=0.1).needs_confirm
     assert not say('dừng lại', asr_conf=0.1).needs_confirm
+
+
+@pytest.mark.parametrize('text', ['về đi', 'vào đi', 'ra đi', 'đến đi'])
+def test_di_is_go_not_station_d(text):
+    r = say(text)
+    assert r.destination != 'D' or r.needs_confirm
+    assert not (r.intent == 'CREATE_DELIVERY' and r.destination == 'D')

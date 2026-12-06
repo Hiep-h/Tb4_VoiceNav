@@ -78,7 +78,7 @@ SPOKEN_LETTERS_ACCENTED = {
     'a': ('a',),
     'b': ('b', 'bê', 'bờ', 'bi'),
     'c': ('c', 'xê', 'cê', 'xi', 'xờ'),
-    'd': ('d', 'đê', 'dê', 'đờ', 'đi'),
+    'd': ('d', 'đê', 'dê', 'đờ'),     # not "đi": "về đi", "vào đi" mean "go"/"come in"
 }
 LETTER_SCORE = 1.0          # "đến b": the letter itself after a marker
 SPOKEN_LETTER_SCORE = 0.9   # "đến bê": a reading of it (asks to confirm)
@@ -206,8 +206,6 @@ def match_stations(text, destinations):
                 SPOKEN_LETTER_SCORE                 # no accents: "a" may be "ạ", ask
             for i in range(1, len(words)):
                 if words[i] == reading and words[i - 1] in markers and value > score:
-                    if reading == 'đi' and i + 1 < len(words):
-                        continue                    # "về đi" ends the sentence; "ra đi làm" no
                     score, start = value, i
         # role: the word right before the match ("từ | trạm A", "đến | b")
         out.append(StationMatch(dest.id, score, start,

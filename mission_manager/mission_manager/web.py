@@ -273,6 +273,7 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
     @app.patch('/api/users/{username}')
     async def edit_user(username: str, request: Request,
                         actor: Actor = Depends(accounts)):
+        username = username.strip().lower()   # /api/users/Admin is the admin account
         data = await body(request)
         if store.get_user(username) is None:
             raise HTTPException(404, f'Không có tài khoản {username}')
@@ -288,6 +289,7 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
 
     @app.delete('/api/users/{username}')
     def delete_user(username: str, actor: Actor = Depends(accounts)):
+        username = username.strip().lower()
         if username == actor.user:
             raise HTTPException(400, 'Không tự xóa tài khoản đang dùng')
         store.delete_user(username)

@@ -159,6 +159,7 @@ class RobotModes:
         self.procs = []
         self.state = IDLE
         self.initial_pose = None
+        self.detail = ''                         # no stale warning from the last mode
 
     @_locked
     def set_initial_pose(self, pose):

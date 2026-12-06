@@ -139,3 +139,11 @@ def test_tick_does_not_wait_for_a_stop_in_another_thread(tmp_path):
     assert m.tick(False, False) == [] and 'launch đã tắt' not in m.detail
     done.set()
     t.join()
+
+
+def test_stop_clears_the_old_warning(tmp_path):
+    m, _ = modes(tmp_path)
+    m.start_mapping()
+    m.detail = 'không có robot_bringup: ...'
+    m.stop()
+    assert m.detail == ''

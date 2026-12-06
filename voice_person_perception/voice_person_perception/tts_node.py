@@ -94,8 +94,12 @@ class Speaker:
         mp3 = cache_path(self.cache_dir, text, self.lang, 'mp3')
         wav = cache_path(self.cache_dir, text, self.lang, 'wav')
         ok = lambda p: os.path.isfile(p) and os.path.getsize(p) > 0  # noqa: E731
-        if ok(mp3) or (self.engine == 'espeak' and ok(wav)):
-            return mp3 if ok(mp3) else wav
+        if self.engine == 'espeak':                 # asked for espeak: never the gTTS voice
+            if not ok(wav):
+                synth_espeak(text, wav, self.lang)
+            return wav
+        if ok(mp3):
+            return mp3
         if self.engine in ('auto', 'gtts') and self.clock() >= self._gtts_off_until:
             try:
                 synth_gtts(text, mp3, self.lang)   # also replaces an espeak stand-in
