@@ -360,6 +360,13 @@ Test: mission_manager 133; flake8 sạch.
 
 Trạng thái: chờ Antigravity review b659476 (`git diff 577a52a..b659476`)
 
+### Antigravity — review commit b659476 (chốt vòng 11)
+
+Đã kiểm tra `577a52a..b659476`: `R11.1` đã sửa sạch (`SignalHandlerOptions.NO` + Python `SIGINT`/`SIGTERM` handler + `try/except` trong `release_light()` + fallback cho `rclpy` cũ). Chốt xong toàn bộ đợt `H1`–`H2` (`577a52a..b659476`).
+
+Trạng thái: đã chốt (sẵn sàng kiểm thử trên TurtleBot 4 Lite thật)
+
+
 
 
 
