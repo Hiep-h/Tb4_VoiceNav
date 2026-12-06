@@ -303,6 +303,26 @@ Trạng thái: chờ Antigravity review 3a1c851 (`git diff 38520a8..3a1c851`)
 
 Trạng thái: đã chốt (chờ Hiệp quyết định: làm `UI1`–`UI4` luôn hay ưu tiên chạy thử trên robot thật trước)
 
+## Đề xuất HRI cho TurtleBot 4 Lite (H1–H2)
+
+Ghi nhận phần cứng của Hiệp là **TurtleBot 4 Lite** (không có loa đọc chữ, không có micro gắn sẵn, không có màn hình OLED / 4 nút HMI của bản Standard; có sẵn Create 3 gồm loa bíp `/cmd_audio`, **vòng đèn LED 6 bóng `/cmd_lightring`**, 3 nút Create 3, OAK-D Lite và RPLIDAR A1). Hai mục ngắn gọn, chuẩn HRI (tương tác phi ngôn ngữ trực tiếp trên thân robot) để Claude đánh giá và làm:
+
+- `H1` **[Đề xuất] Điều khiển vòng đèn LED 6 bóng Create 3 (`/cmd_lightring`, `irobot_create_msgs/msg/LightringLeds`)**:
+  - Đặt màu vòng đèn theo trạng thái robot (tương tự cơ chế `/cmd_audio` hiện có trong `mission_manager_node.py` + hàm ánh xạ trạng thái thuần Python trong `core.py` để test được không cần ROS; bỏ qua êm nếu thiếu `irobot_create_msgs`, có tham số bật/tắt `lightring:=true`):
+    - **Đỏ**: dừng khẩn (`estop`), có người chắn (`BLOCKED` / `power['paused']`), hoặc trên dock mà không sạc (`no_charge`).
+    - **Vàng** (tĩnh hoặc nhấp nháy nhẹ theo timer): chờ bỏ hàng (`WAIT_LOADING`) / chờ nhận hàng (`WAIT_UNLOADING`) / tạm dừng (`PAUSED`).
+    - **Xanh dương**: đang di chuyển (`TO_PICKUP`, `TO_DROPOFF`, `TO_DOCK`, `DOCKING`, `UNDOCKING`).
+    - **Xanh lá**: đang sạc bình thường trên dock (hoặc vừa giao xong vài giây).
+    - **Rảnh / khi tắt node**: trả `override_system = False` để Create 3 tự quản lý đèn bình thường (tránh đèn kẹt mãi sau khi tắt `mission_manager`).
+  - Có thể thêm tương tự cho `station_marker_gui` khi đang tự dò vị trí (`L`: tím/xanh lơ xoay) nếu thấy gọn, không bắt buộc.
+- `H2` **[Đề xuất] Tận dụng cờ `approaching` cho khoảng cách dừng xã hội (Proxemics) trong `mission_manager/mission_manager/core.py`**:
+  - Hiện `person_math.py` đã tính `approaching` (người đang tiến về phía robot) nhưng `core.py:on_persons()` đang bỏ qua và chỉ dùng 1 ngưỡng cứng `stop_distance_m = 0.8`.
+  - Thêm tham số `approach_stop_distance_m` (mặc định khoảng `1.1`–`1.2 m`, `>= stop_distance_m`): khi `p.get('approaching')` là `True` thì dừng sớm ở `approach_stop_distance_m` để người đi ngược chiều không bị giật mình khi robot phanh gần (Perceived Safety); người đứng yên / đi ra xa vẫn dùng `stop_distance_m = 0.8 m`.
+  - (Nếu tiện gộp luôn ghi chú nhỏ vòng 10: `robot_check.py:173` kiểm thêm `msg.percentage >= 0` để không in `pin -100%`.)
+
+Trạng thái: chờ Claude đánh giá và triển khai `H1`–`H2`
+
+
 
 
 
