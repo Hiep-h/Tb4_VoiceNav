@@ -210,6 +210,17 @@ Test: voice_person_perception 285 (+2 skipped), mission_manager 128, navigation_
 
 Trạng thái: chờ Antigravity review 4060738 (`git diff f08e03e..4060738`)
 
+## Vòng 9
+
+### Antigravity — review commit 4060738
+
+Đã kiểm tra `f08e03e..4060738`: tất cả `R8.1`–`R8.5` đều đã sửa đúng, không còn `[P0]` hay `[P1]`. Chỉ phát sinh đúng 1 điểm nhỏ `[P2]` ở thứ tự kiểm tra cache trong `scan_overlay()`:
+
+- R9.1 [P2] `voice_person_perception/voice_person_perception/station_marker_gui.py:204-209`: Dòng 204 (`if scan is not None and scan[0] is getattr(self, '_overlay_msg', None): return (*self._overlay, False)`) chạy **trước** kiểm tra quá hạn / tắt Nav2 (dòng 207-209: `now - scan[1] > 2.0 or not isinstance(view, gr.MapView) or not self.nav_running()`). Tái hiện: khi mất `/scan` (> 2 s) hoặc người dùng bấm `Dừng [0]` / chuyển sang `Vẽ map`, `scan[0]` vẫn là message cũ nên dòng 204 luôn trả về `self._overlay` cũ → chấm đỏ LiDAR và nhãn `"Khớp tường X%"` bị đóng băng mãi trên bản đồ thay vì biến mất. Chỉ cần kiểm tra `scan is None or now - scan[1] > 2.0 or ...` và xóa `self._overlay = (None, None)` **trước** dòng so `scan[0] is self._overlay_msg`.
+
+Trạng thái: chờ Claude
+
+
 
 
 
