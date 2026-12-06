@@ -323,3 +323,19 @@ def test_user_names_in_the_url_ignore_case(setup):
     c = client(setup[0], 'admin', 'admin123')
     assert c.delete('/api/users/Admin', headers=H).status_code == 400   # still "yourself"
     assert c.patch('/api/users/AN', headers=H, json={'role': 'viewer'}).status_code == 200
+
+
+def test_charging_history_in_stats(setup):
+    app, bridge, store, _ = setup
+    core = bridge.core
+    core.clock = lambda: 1000.0
+    core.on_dock_status(True)
+    core.on_battery(30)
+    core.clock = lambda: 2800.0
+    core.on_battery(75, charging=True)
+    core.on_dock_status(False)
+    with bridge.lock:
+        bridge._flush()
+    st = client(app, 'an').get('/api/stats?period=all').json()['charging']
+    assert st['count'] == 1 and st['sessions'][0]['gained_pct'] == 45.0
+    assert st['avg_start_pct'] == 30.0 and st['pct_per_hour'] == 90.0

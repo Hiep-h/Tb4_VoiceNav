@@ -191,6 +191,14 @@
       </div>
       <p class="muted small">Thời gian một đơn = từ lúc tạo tới lúc giao xong (gồm cả thời gian chờ ở trạm). CSV dùng được cho báo cáo (mở bằng Excel).</p>
     </article>
+    <article class="card">
+      <div class="card-head"><h2>Sạc pin</h2><span id="charge-now" class="muted"></span></div>
+      <div id="charge-kpis" class="kpis"></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Bắt đầu</th><th class="num">Thời gian trên dock</th><th class="num">Pin lúc về</th><th class="num">Pin lúc rời</th><th class="num">Tăng</th></tr></thead>
+        <tbody id="charge-rows"></tbody></table></div>
+      <p class="muted small">Một lần sạc = từ lúc robot vào dock tới lúc rời dock (theo /dock_status của Create 3). Robot nằm trên dock hơn 1 phút mà không sạc (pin chưa đầy) thì trang báo đỏ: kiểm tra dock đã cắm điện, robot nằm đúng chỗ.</p>
+    </article>
   </section>
 
   <!-- users -->

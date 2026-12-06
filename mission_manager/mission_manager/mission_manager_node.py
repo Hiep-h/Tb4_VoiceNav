@@ -33,7 +33,8 @@ from std_msgs.msg import Bool, String
 
 from mission_manager.auth import LoginLimiter, Sessions, Store
 from mission_manager.bridge import Bridge
-from mission_manager.core import ROLES, SYSTEM, VOICE_POLICIES, Actor, MissionCore
+from mission_manager.core import (BEEP_TUNES, ROLES, SYSTEM, VOICE_POLICIES, Actor,
+                                  MissionCore, battery_beeps)
 
 VOICE_INTENT_TOPIC = '/voice/intent'
 NAV_COMMAND_TOPIC = '/navigation/command'
@@ -456,10 +457,7 @@ class MissionManagerNode(Node):
         for text in speech:
             self._say_pub.publish(String(data=text))
             self.get_logger().info(f'Robot nói: {text}')
-            if text.startswith('Đã tới trạm'):
-                self._beep('arrive')
-            elif text.startswith('Xin nhường đường'):
-                self._beep('warn')
+            self._beep_for(text)
         for status in statuses:
             self._status_pub.publish(String(data=dumps(status)))
         for resp in responses:
@@ -565,13 +563,28 @@ class MissionManagerNode(Node):
             self.get_logger().info('→ hủy /dock hoặc /undock')
             handle.cancel_goal_async()
 
-    def _beep(self, kind):
+    def _beep_for(self, text):
+        """Create 3 beeps for what the robot says (its own speaker plays only tones)."""
+        if text.startswith('Đã tới trạm'):
+            self._beep('arrive')
+        elif text.startswith('Xin nhường đường'):
+            self._beep('warn')
+        elif text.startswith('Robot đang trên dock nhưng không sạc'):
+            self._beep('warn')
+        elif text.startswith('Pin yếu'):
+            self._beep('low')
+        elif text.startswith('Pin còn'):
+            with self.bridge.lock:
+                pct = self.bridge.core.power['percent']
+            self._beep('battery', level=battery_beeps(pct))
+
+    def _beep(self, kind, level=0):
         if self._audio_pub is None:
             return
         from builtin_interfaces.msg import Duration
         from irobot_create_msgs.msg import AudioNote, AudioNoteVector
-        tunes = {'arrive': [(880, 0.15), (1175, 0.25)], 'warn': [(660, 0.2), (660, 0.2)],
-                 'stop': [(440, 0.5)]}
+        tunes = dict(BEEP_TUNES)
+        tunes['battery'] = [(988, 0.12), (0, 0.08)] * max(1, level)   # 1-4 short beeps
         msg = AudioNoteVector()
         msg.append = False
         for freq, sec in tunes[kind]:

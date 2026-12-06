@@ -372,6 +372,25 @@ class StationMarkerGui(Node):
             self.say('Robot đã rời dock nhưng chưa có vị trí trên map: bấm Chạy Nav2, '
                      'báo vị trí (I/R) rồi bấm K để lưu trạm sạc.', gr.AMBER)
 
+    def check_charging(self):
+        """On the dock (/dock_status) for a minute, battery not full, not charging: the
+        dock is unplugged or the robot sits askew. Say it once."""
+        now = time.monotonic()
+        if self.is_docked and self.battery is not None and now - self.battery[2] < 5.0:
+            pct, charging, _ = self.battery
+            since = getattr(self, '_docked_since', None)
+            if since is None:
+                self._docked_since = since = now
+            stuck = not charging and pct < 95.0 and now - since > 60.0
+            if stuck and not getattr(self, '_no_charge_said', False):
+                self._no_charge_said = True
+                self.say(f'Robot trên dock nhưng KHÔNG sạc (pin {pct:.0f}%): kiểm tra dock đã '
+                         'cắm điện, robot nằm đúng chỗ.', gr.RED)
+            elif charging:
+                self._no_charge_said = False
+        else:
+            self._docked_since, self._no_charge_said = None, False
+
     def battery_view(self):
         if self.battery is None:
             return {'battery_pct': None}
@@ -712,6 +731,7 @@ class StationMarkerGui(Node):
         event = self.dock_watch.update(time.monotonic(), self.docked_now(), robot)
         if event:
             self.on_undocked(*event)
+        self.check_charging()
         self.go_home(robot)
         self.auto_localize(robot)
         for action in self.modes.tick(self.nav_ready(), robot is not None):

@@ -87,10 +87,21 @@ Mã băm map không khớp thì `import_stations` dừng (thêm `--force` nếu 
   hiểu thành lệnh gì → đã làm / chờ duyệt / không hiểu; câu robot vừa nói.
 - **Robot nói** (`tts_node`, loa của máy chạy nó): nhận đơn, tới trạm "mời bỏ hàng lên",
   chở hàng, "mời nhận hàng", giao xong, "xin nhường đường", pin yếu, lỗi; trả lời câu hỏi trạng
-  thái và lệnh sai. Tắt micro khi đang nói để robot không tự nghe mình. Robot còn **bíp** (loa
-  Create 3) khi tới trạm, khi gặp người và khi dừng khẩn.
+  thái và lệnh sai. Tắt micro khi đang nói để robot không tự nghe mình. TurtleBot 4 không có
+  loa đọc chữ: câu nói phát ở loa laptop (hoặc loa gắn vào Raspberry Pi nếu chạy `tts_node` trên
+  robot) và hiện chữ trên web.
+- **Tiếng bíp của robot** (loa Create 3, `beep:=true`): tới trạm "tinh-tinh"; xin nhường đường
+  hoặc trên dock mà không sạc "bíp bíp"; dừng khẩn "bííp" dài trầm; pin yếu 3 nốt đi xuống;
+  hỏi pin 1–4 tiếng bíp ngắn (< 25 %, < 50 %, < 75 %, ≥ 75 %).
+- **Hỏi pin bằng giọng nói**: "pin còn bao nhiêu", "kiểm tra pin"… → "Pin còn 65 phần trăm,
+  đang sạc." (đọc ở loa, hiện ở Nhật ký, kèm tiếng bíp theo mức pin). Không cần duyệt.
+- **Trên dock mà không sạc**: robot nằm trên dock hơn 1 phút, pin chưa đầy (< 95 %) mà không
+  sạc (dock chưa cắm điện, robot nằm lệch) → ô pin đỏ "trên dock nhưng KHÔNG sạc", ghi nhật ký,
+  nói và bíp một lần. Cửa sổ trạm cũng báo.
 - **Thống kê**: tổng đơn, giao thành công, tỉ lệ thành công, thời gian trung bình / nhanh nhất /
   lâu nhất, đơn từ giọng nói, theo tuyến, lý do thất bại; **Tải CSV** để đưa vào báo cáo.
+  Mục **Sạc pin**: số lần sạc, thời gian trên dock, pin lúc về / lúc rời, % tăng mỗi lần và
+  mỗi giờ, lần sạc đang diễn ra (lưu trong `mission.db`, bảng `charges`).
 - Đơn đang chạy, tạo đơn, lệnh thoại chờ duyệt, hàng đợi, bản đồ (robot, trạm, người), camera
   (khung người), lịch sử, nhật ký.
 

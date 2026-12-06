@@ -103,6 +103,9 @@ class Store:
                 CREATE TABLE IF NOT EXISTS orders (
                     delivery_id TEXT PRIMARY KEY, state TEXT, created_by TEXT,
                     updated_at REAL, data TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS charges (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, started_at REAL NOT NULL,
+                    ended_at REAL NOT NULL, start_pct REAL, end_pct REAL);
                 CREATE TABLE IF NOT EXISTS audit (
                     id INTEGER PRIMARY KEY AUTOINCREMENT, t REAL NOT NULL, username TEXT,
                     role TEXT, channel TEXT, request_id TEXT, intent TEXT, decision TEXT,
@@ -229,6 +232,21 @@ class Store:
             rows = self._db.execute('SELECT data FROM orders ORDER BY updated_at DESC LIMIT ?',
                                     (int(limit),)).fetchall()
         return [json.loads(r['data']) for r in rows]
+
+    def save_charge(self, c):
+        """A finished stay on the dock: {'start', 'end', 'start_pct', 'end_pct'}."""
+        with self._lock, self._db:
+            self._db.execute('INSERT INTO charges (started_at, ended_at, start_pct, end_pct) '
+                             'VALUES (?, ?, ?, ?)',
+                             (c['start'], c['end'], c.get('start_pct'), c.get('end_pct')))
+
+    def charges(self, since=None, limit=500):
+        with self._lock:
+            rows = self._db.execute(
+                'SELECT started_at, ended_at, start_pct, end_pct FROM charges '
+                'WHERE started_at >= ? ORDER BY started_at DESC LIMIT ?',
+                (since or 0.0, int(limit))).fetchall()
+        return [dict(r) for r in rows]
 
     def audit(self, actor, request, response):
         with self._lock, self._db:

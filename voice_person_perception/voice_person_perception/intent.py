@@ -28,6 +28,7 @@ from voice_person_perception.contract import (
     INTENT_CANCEL,
     INTENT_CHANGE_DESTINATION,
     INTENT_CREATE_DELIVERY,
+    INTENT_GET_BATTERY,
     INTENT_GET_STATUS,
     INTENT_GO_DOCK,
     INTENT_PAUSE,
@@ -52,6 +53,13 @@ _CANCEL_PLAIN_RE = _words('huy', 'bo qua', 'khong can')
 # "thôi" alone cancels ("thôi, không giao nữa"), but "giao đến B thôi" is an order
 _CANCEL_WEAK_RE = _words('thôi')
 _CANCEL_WEAK_PLAIN_RE = _words('thoi')
+# how much battery is left (before "sạc pin": "pin còn bao nhiêu" is a question)
+_BATTERY_RE = _words('pin còn bao nhiêu', 'còn bao nhiêu pin', 'pin bao nhiêu',
+                     'bao nhiêu phần trăm pin', 'pin còn mấy', 'mức pin', 'kiểm tra pin',
+                     'xem pin', 'pin thế nào', 'pin sao rồi', 'pin còn nhiều không',
+                     'hỏi pin', 'pin còn không')
+_BATTERY_PLAIN_RE = _words('pin con bao nhieu', 'con bao nhieu pin', 'pin bao nhieu',
+                           'muc pin', 'kiem tra pin', 'xem pin', 'pin the nao')
 # go and charge: drive to the dock station, then Create 3 docks by itself
 _DOCK_RE = _words('về sạc', 'đi sạc', 'sạc pin', 'nạp pin', 'về dock', 'vào dock',
                   'về chỗ sạc', 'về trạm sạc', 'về điểm sạc', 'đi về sạc')
@@ -265,6 +273,8 @@ def parse_utterance(text, destinations, asr_conf=1.0, accept=0.75,
         dest = _pick_destination(found, change=True)
         return _station_result(INTENT_CHANGE_DESTINATION, None, dest, found, matches,
                                candidates, asr_conf, confident, margin, min_asr_conf)
+    if _search(_BATTERY_RE, _BATTERY_PLAIN_RE, text):
+        return keyword(INTENT_GET_BATTERY)
     if _search(_DOCK_RE, _DOCK_PLAIN_RE, text):
         return keyword(INTENT_GO_DOCK)       # before stations: "về trạm sạc" docks
     if _search(_CANCEL_RE, _CANCEL_PLAIN_RE, text) or (

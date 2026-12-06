@@ -19,6 +19,7 @@ const INTENT_TEXT = {
   RESUME: 'Tiếp tục', CHANGE_DESTINATION: 'Đổi đích', CANCEL: 'Hủy đơn', UNKNOWN: 'Không hiểu',
   CONFIRM_LOADED: 'Xác nhận nạp hàng', CONFIRM_UNLOADED: 'Xác nhận giao hàng',
   EMERGENCY_STOP: 'Dừng khẩn', RELEASE_STOP: 'Bỏ dừng khẩn', GO_DOCK: 'Về sạc', UNDOCK: 'Rời dock',
+  GET_BATTERY: 'Hỏi pin',
 };
 const ASR_TEXT = {
   muted: ['Tắt micro', ''], idle: ['Chờ bấm nói', ''], calibrating: ['Đang đo tiếng ồn', 'busy'],
@@ -436,11 +437,13 @@ function renderPower() {
   bat.hidden = p.percent == null && p.docked == null;
   let text = p.percent == null ? 'Pin ?' : `Pin ${Math.round(p.percent)}%`;
   if (p.charging) text += ' · đang sạc';
-  else if (p.docked) text += ' · trên dock';
+  else if (p.docked && !p.no_charge) text += ' · trên dock';
   if (snap.power_text) text += ` · ${snap.power_text}`;
   bat.textContent = text;
-  bat.className = `battery ${p.waiting_charge || (p.percent != null && p.percent < 20) ? 'low' : p.charging ? 'charging' : ''}`;
-  bat.title = p.waiting_charge ? 'Pin yếu: robot không nhận đơn mới tới khi sạc đủ' : '';
+  const low = p.no_charge || p.waiting_charge || (p.percent != null && p.percent < 20);
+  bat.className = `battery ${low ? 'low' : p.charging ? 'charging' : ''}`;
+  bat.title = p.no_charge ? 'Robot trên dock nhưng không sạc: kiểm tra dock đã cắm điện, robot nằm đúng chỗ'
+    : p.waiting_charge ? 'Pin yếu: robot không nhận đơn mới tới khi sạc đủ' : '';
   $('#btn-dock').disabled = !!snap.active || !!p.task || p.docked === true;
   $('#btn-undock').disabled = !!p.task || p.docked === false;
 }
@@ -736,9 +739,33 @@ async function loadStats() {
     $('#stats-reasons').replaceChildren(...st.fail_reasons.map(r => el('tr', {},
       el('td', {}, r.reason), el('td', { class: 'num' }, r.count))));
     if (!st.fail_reasons.length) $('#stats-reasons').append(el('tr', {}, el('td', { colspan: 2, class: 'muted' }, 'Không có.')));
+    renderCharging(st.charging || {});
   } catch (e) { toast(e.message, 'err'); }
 }
 $('#stats-period').addEventListener('change', loadStats);
+
+const fmtPct = v => v == null ? '–' : `${Math.round(v)}%`;
+const fmtTime = t => new Date(t * 1000).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+
+function renderCharging(c) {
+  const tiles = [
+    ['Số lần sạc', c.count ?? 0, c.total_s ? `tổng ${fmtDur(c.total_s)} trên dock` : ''],
+    ['Thời gian TB mỗi lần', fmtDur(c.avg_s), ''],
+    ['Pin TB lúc về sạc', fmtPct(c.avg_start_pct), ''],
+    ['Pin tăng TB mỗi lần', c.avg_gained_pct == null ? '–' : `+${c.avg_gained_pct}%`,
+      c.pct_per_hour == null ? '' : `≈ ${c.pct_per_hour}% mỗi giờ`],
+  ];
+  $('#charge-kpis').replaceChildren(...tiles.map(([label, value, sub]) => el('div', { class: 'kpi' },
+    el('div', { class: 'label' }, label), el('div', { class: 'value' }, value), el('div', { class: 'sub' }, sub))));
+  const cur = c.current;
+  $('#charge-now').textContent = cur ? `Đang trên dock ${fmtDur(cur.duration_s)} · ${fmtPct(cur.start_pct)} → ${fmtPct(cur.percent)}` : '';
+  const rows = (c.sessions || []).map(r => el('tr', {},
+    el('td', {}, fmtTime(r.started_at)), el('td', { class: 'num' }, fmtDur(r.duration_s)),
+    el('td', { class: 'num' }, fmtPct(r.start_pct)), el('td', { class: 'num' }, fmtPct(r.end_pct)),
+    el('td', { class: 'num' }, r.gained_pct == null ? '–' : `${r.gained_pct > 0 ? '+' : ''}${r.gained_pct}%`)));
+  $('#charge-rows').replaceChildren(...rows);
+  if (!rows.length) $('#charge-rows').append(el('tr', {}, el('td', { colspan: 5, class: 'muted' }, 'Chưa có lần sạc nào.')));
+}
 
 /* ---------- history, users, audit ---------- */
 

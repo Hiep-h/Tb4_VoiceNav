@@ -285,13 +285,20 @@ class Bridge:
         speech = self.core.pop_speech()
         for status in statuses:
             self.store.save_order(status)
+        for charge in self.core.pop_charges():
+            self.store.save_charge(charge)
         if self.publish and (commands or statuses or responses or speech):
             self.publish(commands, statuses, responses, speech)
 
     # ----- statistics for the report -----
 
     def stats(self, since=None):
-        return order_stats(self.store.orders(5000), since)
+        out = order_stats(self.store.orders(5000), since)
+        with self.lock:
+            current = dict(self.core.charge) if self.core.charge else None
+            pct = self.core.power['percent']
+        out['charging'] = charge_stats(self.store.charges(since), current, pct, self.clock())
+        return out
 
 
 def order_stats(orders, since=None):
@@ -339,4 +346,32 @@ def order_stats(orders, since=None):
         'fail_reasons': sorted(({'reason': k, 'count': v} for k, v in reasons.items()),
                                key=lambda r: -r['count']),
         'channels': channels,
+    }
+
+
+def charge_stats(sessions, current=None, percent=None, now=None):
+    """Stays on the dock for the statistics tab: how often, how long, % gained."""
+    rows = [{'started_at': c['started_at'], 'ended_at': c['ended_at'],
+             'duration_s': round(c['ended_at'] - c['started_at'], 1),
+             'start_pct': c['start_pct'], 'end_pct': c['end_pct'],
+             'gained_pct': (round(c['end_pct'] - c['start_pct'], 1)
+                            if c['start_pct'] is not None and c['end_pct'] is not None
+                            else None)} for c in sessions]
+    durations = [r['duration_s'] for r in rows]
+    gains = [r['gained_pct'] for r in rows if r['gained_pct'] is not None]
+    starts = [r['start_pct'] for r in rows if r['start_pct'] is not None]
+    hours = sum(durations) / 3600.0
+    return {
+        'count': len(rows),
+        'total_s': round(sum(durations), 1),
+        'avg_s': round(sum(durations) / len(durations), 1) if durations else None,
+        'avg_start_pct': round(sum(starts) / len(starts), 1) if starts else None,
+        'avg_gained_pct': round(sum(gains) / len(gains), 1) if gains else None,
+        # charging speed: % per hour on the dock (only sessions that gained something)
+        'pct_per_hour': round(sum(gains) / hours, 1) if gains and hours > 0 else None,
+        'sessions': rows[:50],
+        'current': None if current is None else {
+            'started_at': current['start'], 'start_pct': current['start_pct'],
+            'duration_s': round((now or current['start']) - current['start'], 1),
+            'percent': percent},
     }

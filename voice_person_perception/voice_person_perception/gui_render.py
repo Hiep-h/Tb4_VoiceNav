@@ -119,6 +119,8 @@ def describe_command(cmd, names=None):
         return 'Hỏi trạng thái đơn hàng', BLUE
     if intent == contract.INTENT_GO_DOCK:
         return 'Về trạm sạc', BLUE
+    if intent == contract.INTENT_GET_BATTERY:
+        return 'Hỏi pin', BLUE
     return 'Không hiểu lệnh (không có trạm này?)', GREY
 
 

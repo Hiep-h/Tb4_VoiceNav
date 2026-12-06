@@ -751,3 +751,62 @@ def test_voice_go_dock(clock):
     mm.on_dock_status(False)
     r = mm.handle_voice({'request_id': 'v1', 'intent': 'GO_DOCK', 'text': 'về sạc'})
     assert r['decision'] == c.ACCEPTED and nav_last(mm)['station_id'] == 'S'
+
+
+# ----- charging: warning, voice question, history -----
+
+def test_on_dock_but_not_charging_is_reported_once(clock):
+    mm = dock_mm(clock)
+    mm.on_battery(60, charging=False)
+    mm.on_dock_status(True)
+    clock.t += 30
+    mm.tick()
+    assert not mm.power['no_charge']                     # give it a minute
+    clock.t += 40
+    mm.tick()
+    assert mm.power['no_charge'] and 'KHÔNG sạc' in mm.snapshot()['power_text']
+    assert mm.pop_speech()[-1].startswith('Robot đang trên dock nhưng không sạc')
+    mm.tick()
+    assert mm.pop_speech() == []                         # said once
+    mm.on_battery(61, charging=True)
+    mm.tick()
+    assert not mm.power['no_charge']
+
+
+def test_full_battery_on_the_dock_is_not_a_problem(clock):
+    mm = dock_mm(clock)
+    mm.on_battery(100, charging=False)
+    mm.on_dock_status(True)
+    clock.t += 120
+    mm.tick()
+    assert not mm.power['no_charge']
+
+
+def test_voice_battery_question_is_answered_without_approval(clock):
+    mm = dock_mm(clock)                                  # voice_policy confirm
+    mm.on_battery(64.6, charging=True)
+    mm.on_dock_status(True)
+    r = mm.handle_voice({'request_id': 'v9', 'intent': 'GET_BATTERY', 'text': 'pin còn bao nhiêu'})
+    assert r['decision'] == c.ACCEPTED and r['reason'] == 'Pin còn 65 phần trăm, đang sạc.'
+    assert mm.pop_speech() == ['Pin còn 65 phần trăm, đang sạc.']
+
+
+def test_charge_sessions_are_recorded(clock):
+    mm = dock_mm(clock)
+    mm.on_dock_status(True)                              # battery not known yet
+    mm.on_battery(20)
+    clock.t += 1800
+    mm.on_battery(80, charging=True)
+    mm.on_dock_status(False)
+    assert mm.pop_charges() == [{'start': 1000.0, 'start_pct': 20.0, 'end': 2800.0,
+                                 'end_pct': 80.0}]
+    assert mm.pop_charges() == []
+
+
+def test_battery_beeps():
+    assert [c.battery_beeps(p) for p in (None, 5, 30, 60, 99, 100)] == [1, 1, 2, 3, 4, 4]
+
+
+def test_beep_tunes():
+    assert set(c.BEEP_TUNES) >= {'arrive', 'warn', 'stop', 'low'}
+    assert c.BEEP_TUNES['arrive'][0][0] < c.BEEP_TUNES['arrive'][1][0]   # rising "tinh-tinh"

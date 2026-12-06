@@ -53,9 +53,11 @@ CONFIRM_UNLOADED = 'CONFIRM_UNLOADED'
 EMERGENCY_STOP = 'EMERGENCY_STOP'   # latch: nothing moves until RELEASE_STOP
 RELEASE_STOP = 'RELEASE_STOP'
 GO_DOCK = 'GO_DOCK'                 # go to the charging dock
+GET_BATTERY = 'GET_BATTERY'         # asked by voice: how much battery is left
 UNDOCK = 'UNDOCK'
 INTENTS = (CREATE_DELIVERY, GET_STATUS, PAUSE, RESUME, CHANGE_DESTINATION, CANCEL,
-           CONFIRM_LOADED, CONFIRM_UNLOADED, EMERGENCY_STOP, RELEASE_STOP, GO_DOCK, UNDOCK)
+           CONFIRM_LOADED, CONFIRM_UNLOADED, EMERGENCY_STOP, RELEASE_STOP, GO_DOCK, UNDOCK,
+           GET_BATTERY)
 
 # roles
 ADMIN = 'admin'
@@ -70,6 +72,7 @@ ROLE_NAMES = {ADMIN: 'Quản trị', OPERATOR: 'Nhân viên', VIEWER: 'Người 
 # who may ask for what; owner rules are checked separately
 PERMISSIONS = {
     GET_STATUS: {ADMIN, OPERATOR, VIEWER, VOICE, SYSTEM},
+    GET_BATTERY: {ADMIN, OPERATOR, VIEWER, VOICE, SYSTEM},
     PAUSE: {ADMIN, OPERATOR, VOICE, SYSTEM},  # stopping is always allowed
     CREATE_DELIVERY: {ADMIN, OPERATOR, SYSTEM},
     RESUME: {ADMIN, OPERATOR, SYSTEM},
@@ -92,7 +95,7 @@ VOICE_TRUST = 'trust'      # voice acts like an operator (demo only)
 VOICE_POLICIES = (VOICE_CONFIRM, VOICE_TRUST)
 VOICE_NEEDS_APPROVAL = (CREATE_DELIVERY, CHANGE_DESTINATION, CANCEL, RESUME, GO_DOCK)
 # what a voice message may ask for: the contract's six, plus "về sạc"
-VOICE_INTENTS = INTENTS[:6] + (GO_DOCK,)
+VOICE_INTENTS = INTENTS[:6] + (GO_DOCK, GET_BATTERY)
 
 # navigation (navigation_client/protocol.py)
 NAV_IDLE, NAV_MOVING = 'IDLE', 'MOVING'
@@ -179,6 +182,22 @@ def response(request_id, decision, reason, delivery_id=None, **extra):
     return out
 
 
+# Create 3 tunes: (frequency Hz, seconds); 0 Hz = a short pause
+BEEP_TUNES = {
+    'arrive': [(880, 0.15), (1175, 0.25)],          # "tinh-tinh": arrived at a station
+    'warn': [(660, 0.2), (0, 0.08), (660, 0.2)],      # "bíp bíp": please make way / no charge
+    'stop': [(440, 0.5)],                           # long low "bííp": emergency stop
+    'low': [(784, 0.2), (659, 0.2), (523, 0.35)],   # falling: battery low, going to charge
+}
+
+
+def battery_beeps(percent):
+    """Number of short beeps for a battery level: 1 (< 25 %) to 4 (>= 75 %)."""
+    if percent is None:
+        return 1
+    return max(1, min(4, int(percent // 25) + 1))
+
+
 class MissionCore:
     def __init__(self, stations, *, clock=time.time, session=None, voice_policy=VOICE_CONFIRM,
                  max_queue=10, loading_timeout_s=300.0, unloading_timeout_s=300.0,
@@ -235,7 +254,11 @@ class MissionCore:
         self.estop = False
         self.power = {'percent': None, 'charging': False, 'docked': None, 'task': None,
                       'task_since': None, 'waiting_charge': False, 'undock_failed': False,
-                      'paused': False}
+                      'paused': False,
+                      # on the dock but not charging (unplugged dock, robot sitting askew)
+                      'docked_since': None, 'no_charge': False}
+        self.charge = None          # current charging session {'start', 'start_pct'}
+        self.charges = []           # finished sessions, popped by the bridge into the DB
         self.idle_since = self.clock()
         self._dock_retry_at = 0.0
 
@@ -279,6 +302,7 @@ class MissionCore:
             CONFIRM_LOADED: self._confirm_loaded, CONFIRM_UNLOADED: self._confirm_unloaded,
             EMERGENCY_STOP: self._estop, RELEASE_STOP: self._release,
             GO_DOCK: self._go_dock, UNDOCK: self._undock_request,
+            GET_BATTERY: self._get_battery,
         }[intent]
         return handler(rid, req, actor, now)
 
@@ -366,6 +390,27 @@ class MissionCore:
         if order.state in MOVING and self.nav['distance_remaining_m'] is not None:
             text += f", còn {self.nav['distance_remaining_m']:.1f} m"
         return response(rid, ACCEPTED, text, order.delivery_id, status=order.status())
+
+    def battery_text(self):
+        p = self.power
+        if p['percent'] is None:
+            return 'Chưa biết pin robot.'
+        text = f"Pin còn {p['percent']:.0f} phần trăm"
+        if p['charging']:
+            text += ', đang sạc'
+        elif p['no_charge']:
+            text += ', đang trên dock nhưng không sạc'
+        elif p['docked']:
+            text += ', đang trên dock'
+        else:
+            text += ', không sạc'
+        return text + '.'
+
+    def _get_battery(self, rid, req, actor, now):
+        text = self.battery_text()
+        self._log(f'{actor.label} hỏi pin: {text}')
+        self._say(text)
+        return response(rid, ACCEPTED, text)
 
     def _pause(self, rid, req, actor, now):
         order, error = self._target(req, allow_pending=False)
@@ -568,8 +613,8 @@ class MissionCore:
         actor = Actor('voice', VOICE, 'VOICE')
         if intent not in VOICE_INTENTS:
             out = response(rid, INVALID, f'Không hiểu lệnh: "{msg.get("text", "")}"')
-        elif self.voice_policy == VOICE_TRUST and intent not in (PAUSE, GET_STATUS) \
-                and not msg.get('needs_confirm'):
+        elif self.voice_policy == VOICE_TRUST and \
+                intent not in (PAUSE, GET_STATUS, GET_BATTERY) and not msg.get('needs_confirm'):
             out = self._dispatch(rid, msg, Actor('voice', SYSTEM, 'VOICE'), now)
         elif intent in VOICE_NEEDS_APPROVAL:
             self.voice_requests[rid] = {
@@ -748,9 +793,29 @@ class MissionCore:
         """percent 0-100 (sensor_msgs/BatteryState.percentage * 100)."""
         self.power['percent'] = None if percent is None else round(float(percent), 1)
         self.power['charging'] = bool(charging)
+        if self.charge is not None and self.charge['start_pct'] is None:
+            self.charge['start_pct'] = self.power['percent']   # battery came after dock
 
     def on_dock_status(self, docked):
-        self.power['docked'] = bool(docked)
+        docked = bool(docked)
+        was = self.power['docked']
+        self.power['docked'] = docked
+        now = self.clock()
+        if docked and was is not True:
+            self.power.update(docked_since=now, no_charge=False)
+            self.charge = {'start': now, 'start_pct': self.power['percent']}
+        elif not docked and was:
+            self.power.update(docked_since=None, no_charge=False)
+            if self.charge is not None:
+                self.charges.append(dict(self.charge, end=now, end_pct=self.power['percent']))
+                self.charge = None
+
+    def pop_charges(self):
+        out, self.charges = self.charges, []
+        return out
+
+    NO_CHARGE_AFTER_S = 60.0     # on the dock this long without charging: warn
+    FULL_PCT = 95.0              # a full battery may stop charging: that is fine
 
     def on_dock_result(self, action, ok):
         """Result of the Dock / Undock action (action = 'DOCK' or 'UNDOCK')."""
@@ -841,6 +906,17 @@ class MissionCore:
                     self.outbox.append({'action': 'CANCEL_DOCK'})
                 self._dock_failed(f"Quá lâu: robot {TASK_TEXT[p['task']]}")
         pct = p['percent']
+        if p['docked'] and p['docked_since'] is not None and pct is not None:
+            stuck = not p['charging'] and pct < self.FULL_PCT and \
+                now - p['docked_since'] > self.NO_CHARGE_AFTER_S
+            if stuck and not p['no_charge']:
+                p['no_charge'] = True
+                self._log(f'Robot nằm trên dock {now - p["docked_since"]:.0f} s nhưng KHÔNG '
+                          f'sạc (pin {pct:.0f}%): kiểm tra dock đã cắm điện, robot nằm đúng chỗ')
+                self._say('Robot đang trên dock nhưng không sạc. Kiểm tra dock.')
+            elif p['no_charge'] and p['charging']:
+                p['no_charge'] = False
+                self._log('Robot đã sạc lại')
         if pct is not None:
             if not p['waiting_charge'] and pct < self.low_battery_pct and not p['charging']:
                 p['waiting_charge'] = True
@@ -1012,8 +1088,11 @@ class MissionCore:
             'auto_confirm_s': self.auto_confirm_s,
             'estop': self.estop,
             'power': {k: self.power[k] for k in ('percent', 'charging', 'docked', 'task',
-                                                 'waiting_charge', 'undock_failed')},
-            'power_text': TASK_TEXT.get(self.power['task']),
+                                                 'waiting_charge', 'undock_failed',
+                                                 'no_charge')},
+            'power_text': TASK_TEXT.get(self.power['task']) or
+            ('trên dock nhưng KHÔNG sạc' if self.power['no_charge'] else None),
+            'charge': dict(self.charge) if self.charge else None,
             'dock_station': self.dock_station,
             'spoken': [{'t': round(t, 3), 'text': text} for t, text in self.spoken[-10:]],
         }

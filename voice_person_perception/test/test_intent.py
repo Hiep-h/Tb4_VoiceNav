@@ -178,3 +178,13 @@ def test_di_is_go_not_station_d(text):
 @pytest.mark.parametrize('text', ['về sạc', 'robot về trạm sạc đi', 'đi sạc pin', 've dock'])
 def test_go_charge(text):
     assert say(text).intent == 'GO_DOCK'
+
+
+@pytest.mark.parametrize('text', ['pin còn bao nhiêu', 'robot còn bao nhiêu pin',
+                                  'kiểm tra pin', 'pin con bao nhieu'])
+def test_battery_question(text):
+    assert say(text).intent == 'GET_BATTERY'
+
+
+def test_charge_command_is_not_a_question():
+    assert say('đi sạc pin').intent == 'GO_DOCK'
