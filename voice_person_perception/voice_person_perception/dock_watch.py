@@ -53,9 +53,10 @@ class DockWatcher:
         elif now - self._still_since >= self.still_s:
             self._left_at = None
             return ('settled', pose)
-        if now - self._left_at > self.timeout_s + 10.0:   # keeps creeping: take it
+        if now - self._left_at > self.timeout_s:
+            # still moving long after leaving the dock (driven away, drawing the map):
+            # the pose is not "in front of the dock", save nothing
             self._left_at = None
-            return ('settled', pose)
         return None
 
     def _moved(self, pose):

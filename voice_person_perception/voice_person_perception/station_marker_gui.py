@@ -123,8 +123,8 @@ class StationMarkerGui(Node):
             from irobot_create_msgs.msg import DockStatus
             self.create_subscription(DockStatus, '/dock_status', self._on_dock_status,
                                      qos_profile_sensor_data)
-        except ImportError:                  # no irobot_create_msgs: use "charging"
-            self.get_logger().info('Không có irobot_create_msgs: đoán dock theo trạng thái sạc')
+        except ImportError:                  # no irobot_create_msgs: no dock features
+            self.get_logger().info('Không có irobot_create_msgs: bỏ qua theo dõi dock')
         self.get_logger().info(f'File trạm: {self.path}')
 
         # running SLAM / Nav2 from this window
@@ -147,7 +147,9 @@ class StationMarkerGui(Node):
         self.goal_left = None
         # L: find the robot on the map by itself (AMCL global localization + turning)
         self.glocal = GlobalLocalizer()
-        self._glocal_lock = threading.Lock()
+        self._glocal_lock = threading.RLock()
+        self._spin_seq = 0
+        self._spin_live = None                   # seq of the Spin goal we still want
         self._spin_client = self._spin_handle = None
         try:
             from nav2_msgs.action import Spin
@@ -280,7 +282,7 @@ class StationMarkerGui(Node):
         self.selected = self.DOCK_ID
         self.set_pose(*robot, how='trạm sạc, vị trí robot')
         self.selected = self.DOCK_ID
-        if added:
+        if added and self.message_colour != gr.RED:   # keep a write error / wall warning
             self.say(f'Đã thêm trạm sạc S tại x={robot[0]:.2f} y={robot[1]:.2f}. Chạy demo với '
                      'dock_station:=S initial_station:=S.', gr.GREEN)
 
@@ -333,11 +335,14 @@ class StationMarkerGui(Node):
         map, the robot turns slowly on the spot (Nav2 Spin, checks obstacles) until the
         guesses collapse onto one place. L again stops."""
         if self.glocal.active:
-            self._do_glocal(self.glocal.cancel())
-            self.say('Đã dừng tự dò vị trí.', gr.AMBER)
+            self.stop_glocal('Đã dừng tự dò vị trí.')
             return
         if not self.nav_running():
             self.say('Chỉ dùng khi AMCL/Nav2 đang chạy (nút Chạy Nav2).', gr.RED)
+            return
+        if self.docked_now():
+            self.say('Robot đang trên dock: cho rời dock trước (/undock), rồi bấm L. Rời dock '
+                     'xong mà đã có trạm sạc S thì robot tự được đặt ở S.', gr.RED)
             return
         if self.goal_handle is not None or self.goal_station is not None:
             self.say('Robot đang đi: hủy đường đi (G) trước khi tự dò.', gr.RED)
@@ -352,20 +357,43 @@ class StationMarkerGui(Node):
         self._auto_done, self._go_home = True, False
         if self.modes.state in (rm.NAV_STARTING, rm.NAV_READY):
             self.modes.initial_pose = None       # do not pull it back to an old guess
-        self._do_glocal(self.glocal.start(time.monotonic()))
         self.say('Đang tự dò vị trí: robot xoay chậm tại chỗ (tối đa 2 vòng). Để chỗ quanh '
                  'robot trống.', gr.BLUE)
+        with self._glocal_lock:
+            actions = self.glocal.start(time.monotonic())
+        self._do_glocal(actions)
+
+    def stop_glocal(self, message=None):
+        """Stop "find myself" (L again, another mode, a goal, I/R, quitting)."""
+        with self._glocal_lock:
+            actions = self.glocal.cancel()
+        self._do_glocal(actions)
+        if message and actions is not None:
+            self.say(message, gr.AMBER)
 
     def _do_glocal(self, actions):
         for action in actions:
             if action == 'reinit':
                 from std_srvs.srv import Empty
-                self._global_cli.call_async(Empty.Request())
+                future = self._global_cli.call_async(Empty.Request())
+
+                def reinit_done(fut):
+                    try:
+                        ok = fut.result() is not None
+                    except Exception:  # noqa: BLE001 - AMCL gone
+                        ok = False
+                    with self._glocal_lock:
+                        follow = self.glocal.on_reinit_done(time.monotonic(), ok)
+                    self._do_glocal(follow)
+                future.add_done_callback(reinit_done)
             elif action == 'spin':
                 self._send_spin()
-            elif action == 'cancel_spin' and self._spin_handle is not None:
-                self._spin_handle.cancel_goal_async()
-                self._spin_handle = None
+            elif action == 'cancel_spin':
+                with self._glocal_lock:
+                    self._spin_live = None           # any late accept cancels itself
+                    handle, self._spin_handle = self._spin_handle, None
+                if handle is not None:
+                    handle.cancel_goal_async()
             elif action == 'done_ok':
                 self.say('Đã tự định vị: kiểm tra chấm robot trên map đúng chỗ, rồi chọn trạm '
                          'bấm G.', gr.GREEN)
@@ -378,10 +406,14 @@ class StationMarkerGui(Node):
             elif action == 'done_blocked':
                 self.say('Không xoay được (vật cản quá gần robot): dời robot ra chỗ thoáng '
                          'rồi bấm L lại, hoặc chỉ bằng R.', gr.RED)
+            elif action == 'done_failed':
+                self.say('AMCL không trả lời lệnh tự dò: kiểm tra Nav2/AMCL rồi bấm L lại, '
+                         'hoặc chỉ bằng R.', gr.RED)
 
     def _send_spin(self):
         if self._spin_client is None or not self._spin_client.server_is_ready():
-            self.glocal.cancel()
+            with self._glocal_lock:
+                self.glocal.cancel()
             self.say('Không có Nav2 Spin (/spin): lái robot xoay chậm một vòng bằng tay, '
                      'AMCL vẫn đang dò; hoặc chỉ bằng R.', gr.AMBER)
             return
@@ -391,22 +423,33 @@ class StationMarkerGui(Node):
             goal.time_allowance.sec = 60
         except AttributeError:
             pass
+        with self._glocal_lock:
+            self._spin_seq += 1
+            seq = self._spin_live = self._spin_seq
         future = self._spin_client.send_goal_async(goal)
 
         def accepted(fut):
             handle = fut.result()
             if handle is None or not handle.accepted:
-                self._spin_result(False)
+                self._spin_result(seq, False)
                 return
-            self._spin_handle = handle
+            with self._glocal_lock:
+                stale = seq != self._spin_live or not self.glocal.active
+                if not stale:
+                    self._spin_handle = handle
+            if stale:                              # cancelled before Nav2 accepted it
+                handle.cancel_goal_async()
+                return
             handle.get_result_async().add_done_callback(
-                lambda f: self._spin_result(getattr(f.result(), 'status', 0) == 4))
+                lambda f: self._spin_result(seq, getattr(f.result(), 'status', 0) == 4))
         future.add_done_callback(accepted)
 
-    def _spin_result(self, ok):
+    def _spin_result(self, seq, ok):
         # executor thread: the GUI thread ticks the same localizer
         with self._glocal_lock:
-            self._spin_handle = None
+            if seq != self._spin_live:
+                return                             # an old, cancelled turn
+            self._spin_live = self._spin_handle = None
             actions = self.glocal.on_spin_done(time.monotonic(), ok)
         self._do_glocal(actions)
 
@@ -427,12 +470,9 @@ class StationMarkerGui(Node):
         self.is_docked = bool(msg.is_docked)
 
     def docked_now(self):
-        """True / False, or None when unknown (no /dock_status and no battery)."""
-        if self.is_docked is not None:
-            return self.is_docked
-        if self.battery is not None and time.monotonic() - self.battery[2] < 5.0:
-            return self.battery[1]           # charging = on the dock
-        return None
+        """True / False from Create 3's /dock_status, None without it. Not guessed from
+        "charging": a full battery stops charging while the robot is still on the dock."""
+        return self.is_docked
 
     def on_undocked(self, event, pose):
         """The robot has just left the dock and stopped in front of it."""
@@ -498,6 +538,7 @@ class StationMarkerGui(Node):
                  gr.AMBER)
 
     def place_robot(self, pose, how):
+        self.stop_glocal()
         self.send_initial_pose(pose)
         if self.modes.state in (rm.NAV_STARTING, rm.NAV_READY):
             self.modes.set_initial_pose(pose)
@@ -572,6 +613,7 @@ class StationMarkerGui(Node):
         return None
 
     def mode_mapping(self):
+        self.stop_glocal()
         if self.modes.state == rm.SWITCHING:
             return
         ext = self.external()
@@ -595,6 +637,7 @@ class StationMarkerGui(Node):
         threading.Thread(target=run, daemon=True).start()
 
     def mode_nav(self):
+        self.stop_glocal()
         if self.modes.state == rm.SWITCHING:
             return
         ext = self.external()
@@ -623,6 +666,10 @@ class StationMarkerGui(Node):
                 self.say(f'Chưa có map {map_yaml}: bấm Vẽ map trước.', gr.RED)
                 self.modes.state = before
                 return
+            home = self.dock_pose() if pose is None and self._go_home else None
+            if home is not None:
+                pose = home                          # just left the dock: it stands at S
+                self._go_home = False
             remembered = pose is None and self.load_last_pose(map_yaml) is not None
             if pose is None:
                 pose = self.load_last_pose(map_yaml)  # where it was when last used
@@ -647,6 +694,7 @@ class StationMarkerGui(Node):
         threading.Thread(target=run, daemon=True).start()
 
     def mode_stop(self):
+        self.stop_glocal()
         self.cancel_goal()
         if not self.modes.running:
             self.say('Cửa sổ này chưa bật SLAM/Nav2 nào.', gr.GREY)
@@ -687,6 +735,7 @@ class StationMarkerGui(Node):
         return self.nav_client is not None and self.nav_client.server_is_ready()
 
     def go_toggle(self):
+        self.stop_glocal()                       # no /spin fighting /navigate_to_pose
         if self.goal_handle is not None or self.goal_station is not None:
             self.cancel_goal()
             self.say('Đã hủy đường đi.', gr.AMBER)
@@ -772,16 +821,38 @@ class StationMarkerGui(Node):
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
-    def go_home(self, robot):
-        """Robot left the dock before Nav2/AMCL knew where it was: it stands at S."""
-        if not self._go_home or not self.nav_ready():
-            return
-        self._go_home = False
+    def dock_pose(self):
         dock = wp.find(self.data, self.DOCK_ID)
-        if robot is None and dock is not None and 'pose' in dock:
-            p = dock['pose']
-            self.place_robot((float(p['x']), float(p['y']), float(p.get('yaw', 0.0))),
-                             'vừa rời dock, ở trạm sạc S')
+        if dock is None or 'pose' not in dock:
+            return None
+        p = dock['pose']
+        return float(p['x']), float(p['y']), float(p.get('yaw', 0.0))
+
+    def go_home(self, robot):
+        """Robot left the dock before AMCL knew where it was: it stands at S. Sent as soon
+        as AMCL runs (Nav2 itself waits for that pose), repeated a few times for a Nav2
+        started elsewhere; this window's own Nav2 repeats it via RobotModes."""
+        if not self._go_home or not self.nav_running():
+            return
+        home = self.dock_pose()
+        if home is None or robot is not None:
+            self._go_home = False                # nothing to do / already localized
+            return
+        if self.modes.state in (rm.NAV_STARTING, rm.NAV_READY):
+            self._go_home = False
+            self.place_robot(home, 'vừa rời dock, ở trạm sạc S')
+            return
+        now = time.monotonic()                   # external Nav2: resend until it sticks
+        if now < getattr(self, '_home_next', 0.0):
+            return
+        self._home_tries = getattr(self, '_home_tries', 0) + 1
+        self._home_next = now + 3.0
+        self.send_initial_pose(home)
+        self._auto_done = True
+        if self._home_tries == 1:
+            self.say('Đã báo AMCL vị trí robot (vừa rời dock, ở trạm sạc S).', gr.GREEN)
+        if self._home_tries >= 5:
+            self._go_home, self._home_tries = False, 0
 
     def auto_localize(self, robot):
         """Nav2 from another terminal and AMCL does not know where the robot is: send the
@@ -808,8 +879,8 @@ class StationMarkerGui(Node):
 
     def tick_modes(self):
         robot, _ = self.robot_pose()
-        if robot is not None and self.nav_running():
-            self.save_last_pose(robot)
+        if robot is not None and self.nav_running() and not self.glocal.active:
+            self.save_last_pose(robot)               # not the noisy guesses while finding
         event = self.dock_watch.update(time.monotonic(), self.docked_now(), robot)
         if event:
             self.on_undocked(*event)
@@ -991,6 +1062,7 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
+        node.stop_glocal()
         if node.goal_handle is not None:
             node.cancel_goal()
             time.sleep(0.3)              # let the cancel reach Nav2 before shutting down

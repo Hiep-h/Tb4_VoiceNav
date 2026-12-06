@@ -810,3 +810,37 @@ def test_battery_beeps():
 def test_beep_tunes():
     assert set(c.BEEP_TUNES) >= {'arrive', 'warn', 'stop', 'low'}
     assert c.BEEP_TUNES['arrive'][0][0] < c.BEEP_TUNES['arrive'][1][0]   # rising "tinh-tinh"
+
+
+def test_dock_result_before_dock_status_still_starts_and_ends_the_session(clock):
+    """R6.3: /dock finishes before /dock_status says docked (and the same for undock)."""
+    mm = dock_mm(clock)
+    mm.on_battery(30)
+    mm.on_dock_status(False)
+    mm.handle({'intent': 'GO_DOCK'}, AN)
+    mm.pop_outbox()
+    nav_done(mm)
+    mm.pop_outbox()
+    mm.on_dock_result('DOCK', True)            # result first
+    mm.on_dock_status(True)                    # status after: no double start
+    assert mm.charge is not None and mm.power['docked_since'] is not None
+    clock.t += 600
+    mm.on_battery(60, charging=True)
+    mm.handle({'intent': 'UNDOCK'}, AN)
+    mm.pop_outbox()
+    mm.on_dock_result('UNDOCK', True)          # result first again
+    mm.on_dock_status(False)
+    charges = mm.pop_charges()
+    assert len(charges) == 1 and charges[0]['start_pct'] == 30.0 and charges[0]['end_pct'] == 60.0
+    assert mm.charge is None
+
+
+def test_refused_voice_go_dock_says_why(clock):
+    """R6.8: trust policy, "về sạc" while delivering: the robot says the reason."""
+    mm = dock_mm(clock)
+    mm.voice_policy = c.VOICE_TRUST
+    mm.on_dock_status(False)
+    create(mm)
+    mm.pop_speech()
+    r = mm.handle_voice({'request_id': 'v2', 'intent': 'GO_DOCK', 'text': 'về sạc'})
+    assert r['decision'] == c.REJECTED and mm.pop_speech()[-1] == r['reason']

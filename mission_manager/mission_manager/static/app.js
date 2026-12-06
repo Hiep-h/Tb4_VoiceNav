@@ -752,7 +752,7 @@ function renderCharging(c) {
     ['Số lần sạc', c.count ?? 0, c.total_s ? `tổng ${fmtDur(c.total_s)} trên dock` : ''],
     ['Thời gian TB mỗi lần', fmtDur(c.avg_s), ''],
     ['Pin TB lúc về sạc', fmtPct(c.avg_start_pct), ''],
-    ['Pin tăng TB mỗi lần', c.avg_gained_pct == null ? '–' : `+${c.avg_gained_pct}%`,
+    ['Pin tăng TB mỗi lần', c.avg_gained_pct == null ? '–' : `${c.avg_gained_pct > 0 ? '+' : ''}${c.avg_gained_pct}%`,
       c.pct_per_hour == null ? '' : `≈ ${c.pct_per_hour}% mỗi giờ`],
   ];
   $('#charge-kpis').replaceChildren(...tiles.map(([label, value, sub]) => el('div', { class: 'kpi' },

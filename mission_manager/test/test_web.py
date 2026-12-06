@@ -339,3 +339,13 @@ def test_charging_history_in_stats(setup):
     st = client(app, 'an').get('/api/stats?period=all').json()['charging']
     assert st['count'] == 1 and st['sessions'][0]['gained_pct'] == 45.0
     assert st['avg_start_pct'] == 30.0 and st['pct_per_hour'] == 90.0
+
+
+def test_charge_speed_counts_only_stays_that_charged():
+    """R6.9: a stay that did not charge must not pull %/hour down."""
+    from mission_manager.bridge import charge_stats
+    rows = [{'started_at': 0, 'ended_at': 3600, 'start_pct': 20, 'end_pct': 80},
+            {'started_at': 5000, 'ended_at': 8600, 'start_pct': 50, 'end_pct': 50},
+            {'started_at': 9000, 'ended_at': 12600, 'start_pct': None, 'end_pct': 70}]
+    st = charge_stats(rows)
+    assert st['pct_per_hour'] == 60.0 and st['avg_gained_pct'] == 30.0

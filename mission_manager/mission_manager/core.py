@@ -630,8 +630,9 @@ class MissionCore:
                            status='NEEDS_CONFIRMATION')
         else:
             out = self._dispatch(rid, msg, actor, now)
-        if intent in INTENTS[:6] and (intent == GET_STATUS or
-                                      out['decision'] in (REJECTED, INVALID)):
+        # answer out loud; GET_BATTERY already spoke in _get_battery
+        if intent in VOICE_INTENTS and intent != GET_BATTERY and (
+                intent == GET_STATUS or out['decision'] in (REJECTED, INVALID)):
             self._say(out['reason'])
         self._remember(rid, out)
         self.responses.append(out)
@@ -824,20 +825,20 @@ class MissionCore:
         if self.power['task'] != expected:
             # cancelled (emergency stop) or timed out already: only record the dock state
             if action == 'DOCK' and ok:
-                self.power['docked'] = True
+                self.on_dock_status(True)
             elif action == 'UNDOCK' and ok:
-                self.power['docked'] = False
+                self.on_dock_status(False)
             return
         self.power.update(task=None, task_since=None)
         if action == 'DOCK':
             if ok:
-                self.power['docked'] = True
+                self.on_dock_status(True)            # starts the charging session too
                 self._log('Đã vào dock sạc')
                 self._say('Đã về trạm sạc.')
             else:
                 self._dock_failed('Không vào được dock')
         elif ok:
-            self.power['docked'] = False
+            self.on_dock_status(False)               # closes the charging session
             self._log('Đã rời dock')
             self._start_next()
         else:

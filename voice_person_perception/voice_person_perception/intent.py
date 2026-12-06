@@ -61,10 +61,12 @@ _BATTERY_RE = _words('pin còn bao nhiêu', 'còn bao nhiêu pin', 'pin bao nhi�
 _BATTERY_PLAIN_RE = _words('pin con bao nhieu', 'con bao nhieu pin', 'pin bao nhieu',
                            'muc pin', 'kiem tra pin', 'xem pin', 'pin the nao')
 # go and charge: drive to the dock station, then Create 3 docks by itself
+# Any way of naming the charging place means "go and dock" (not a delivery to S, which
+# would stop in front of the dock and wait for "mời nhận hàng").
 _DOCK_RE = _words('về sạc', 'đi sạc', 'sạc pin', 'nạp pin', 'về dock', 'vào dock',
-                  'về chỗ sạc', 'về trạm sạc', 'về điểm sạc', 'đi về sạc')
+                  'đi dock', 'trạm sạc', 'chỗ sạc', 'điểm sạc', 'nơi sạc', 'đế sạc')
 _DOCK_PLAIN_RE = _words('ve sac', 'di sac', 'sac pin', 'nap pin', 've dock', 'vao dock',
-                        've cho sac', 've tram sac', 've diem sac')
+                        'tram sac', 'cho sac', 'diem sac')
 _RESUME_RE = _words('tiếp tục', 'đi tiếp', 'chạy tiếp', 'tiếp đi', 'giao tiếp')
 _RESUME_PLAIN_RE = _words('tiep tuc', 'di tiep', 'chay tiep')
 _STATUS_RE = _words('trạng thái', 'đến đâu', 'tới đâu', 'ở đâu', 'bao giờ', 'khi nào',
@@ -275,10 +277,11 @@ def parse_utterance(text, destinations, asr_conf=1.0, accept=0.75,
                                candidates, asr_conf, confident, margin, min_asr_conf)
     if _search(_BATTERY_RE, _BATTERY_PLAIN_RE, text):
         return keyword(INTENT_GET_BATTERY)
-    if _search(_DOCK_RE, _DOCK_PLAIN_RE, text):
-        return keyword(INTENT_GO_DOCK)       # before stations: "về trạm sạc" docks
-    if _search(_CANCEL_RE, _CANCEL_PLAIN_RE, text) or (
-            not found and _search(_CANCEL_WEAK_RE, _CANCEL_WEAK_PLAIN_RE, text)):
+    # before stations ("về trạm sạc" docks), after cancel words ("hủy đi sạc" cancels)
+    cancel = _search(_CANCEL_RE, _CANCEL_PLAIN_RE, text)
+    if _search(_DOCK_RE, _DOCK_PLAIN_RE, text) and not cancel:
+        return keyword(INTENT_GO_DOCK)
+    if cancel or (not found and _search(_CANCEL_WEAK_RE, _CANCEL_WEAK_PLAIN_RE, text)):
         return keyword(INTENT_CANCEL)
     if not found and _search(_RESUME_RE, _RESUME_PLAIN_RE, text):
         return keyword(INTENT_RESUME)

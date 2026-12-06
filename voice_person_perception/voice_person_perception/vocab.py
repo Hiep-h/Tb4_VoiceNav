@@ -30,6 +30,10 @@ RESUME_PHRASES = ('tiếp tục', 'đi tiếp', 'chạy tiếp', 'tiếp tục g
 CANCEL_PHRASES = ('hủy', 'hủy đơn', 'hủy lệnh', 'bỏ qua', 'không cần', 'không cần nữa', 'thôi')
 STATUS_PHRASES = ('trạng thái', 'đơn hàng đến đâu rồi', 'đến đâu rồi', 'robot đang ở đâu',
                   'giao xong chưa', 'bao giờ đến')
+DOCK_PHRASES = ('về sạc', 'đi sạc', 'đi sạc pin', 'về trạm sạc', 'về chỗ sạc', 'về dock',
+                'vào dock', 'đi tới trạm sạc')
+BATTERY_PHRASES = ('pin còn bao nhiêu', 'còn bao nhiêu pin', 'kiểm tra pin', 'xem pin',
+                   'mức pin', 'pin thế nào')
 
 
 def destination_phrases(data):
@@ -57,7 +61,8 @@ def vosk_grammar(data, templates=GO_TEMPLATES):
         for dst in names:
             if src != dst:
                 phrases.extend(t.format(src, dst) for t in ROUTE_TEMPLATES)
-    for group in (PAUSE_PHRASES, RESUME_PHRASES, CANCEL_PHRASES, STATUS_PHRASES):
+    for group in (PAUSE_PHRASES, RESUME_PHRASES, CANCEL_PHRASES, STATUS_PHRASES,
+                  DOCK_PHRASES, BATTERY_PHRASES):
         phrases.extend(group)
     phrases = list(dict.fromkeys(phrases))
     phrases.append(UNK)

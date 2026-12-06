@@ -38,3 +38,11 @@ def test_back_on_the_dock_cancels():
     steps = [(0, True, None), (1, False, (0, 0, 0)), (1.2, True, (0, 0, 0))]
     steps += [(t, True, (0, 0, 0)) for t in range(2, 6)]
     assert run(w, steps) == []
+
+
+def test_driven_away_without_stopping_saves_nothing():
+    """R6.5: undock, then drive off drawing the map for 30 s without stopping."""
+    w = DockWatcher(timeout_s=20.0)
+    steps = [(0.0, True, (0, 0, 0)), (1.0, False, (0, 0, 0))]
+    steps += [(1.0 + 0.2 * i, False, (0.1 * i, 0.0, 0.0)) for i in range(1, 160)]
+    assert run(w, steps) == []

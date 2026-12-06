@@ -3,18 +3,20 @@ from voice_person_perception.global_localize import GlobalLocalizer, std_from_co
 
 def test_converges_while_spinning():
     g = GlobalLocalizer(settle_s=2.0)
-    assert g.start(0.0) == ['reinit', 'spin']
+    assert g.start(0.0) == ['reinit']
+    assert g.on_reinit_done(0.2, True) == ['spin']
     g.on_pose(1.0, 3.0, 1.5)                  # guesses all over the map
     assert g.tick(1.0) == []
-    g.on_pose(5.0, 0.12, 0.1)                 # collapsed onto one place
+    for t in (5.0, 5.5, 6.0, 6.5, 7.0):       # collapsed onto one place, still reporting
+        g.on_pose(t, 0.12, 0.1)
     assert g.tick(6.0) == []                  # must stay good for settle_s
-    g.on_pose(7.0, 0.10, 0.08)
-    assert g.tick(7.5) == ['cancel_spin', 'done_ok'] and g.result == 'ok'
+    assert g.tick(7.2) == ['cancel_spin', 'done_ok'] and g.result == 'ok'
 
 
 def test_second_turn_then_unsure_in_similar_corridors():
     g = GlobalLocalizer(spins=2)
     g.start(0.0)
+    g.on_reinit_done(0.1, True)
     g.on_pose(3.0, 2.0, 0.6)                  # two corridors still possible
     assert g.on_spin_done(14.0, True) == []
     assert g.tick(14.1) == ['spin']           # one more turn
@@ -26,24 +28,30 @@ def test_second_turn_then_unsure_in_similar_corridors():
 def test_obstacle_stops_the_turn():
     g = GlobalLocalizer()
     g.start(0.0)
+    g.on_reinit_done(0.1, True)
     assert g.on_spin_done(2.0, False) == ['done_blocked']
 
 
 def test_good_right_at_the_end_of_the_last_turn_waits_to_settle():
     g = GlobalLocalizer(spins=1, settle_s=2.0)
     g.start(0.0)
+    g.on_reinit_done(0.1, True)
     g.on_pose(12.0, 0.1, 0.1)
     g.on_spin_done(12.5, True)
     assert g.tick(12.6) == []                 # settling, not "unsure"
+    for t in (13.0, 13.5, 14.0):
+        g.on_pose(t, 0.1, 0.1)
     assert g.tick(14.1) == ['done_ok']
 
 
 def test_timeout_and_cancel():
     g = GlobalLocalizer(timeout_s=10.0)
     g.start(0.0)
+    g.on_reinit_done(0.1, True)
     assert g.tick(11.0) == ['cancel_spin', 'done_unsure']
     g2 = GlobalLocalizer()
     g2.start(0.0)
+    g2.on_reinit_done(0.1, True)
     assert g2.cancel() == ['cancel_spin'] and not g2.active
 
 
@@ -51,3 +59,30 @@ def test_std_from_covariance():
     cov = [0.0] * 36
     cov[0], cov[7], cov[35] = 0.04, 0.09, 0.01
     assert std_from_covariance(cov) == (0.3, 0.1)
+
+
+def test_old_tight_pose_before_reinit_is_not_found():
+    """R6.2: a stale /amcl_pose (wrong but tight) arriving before AMCL spread its guesses."""
+    g = GlobalLocalizer()
+    g.start(0.0)
+    g.on_pose(0.1, 0.05, 0.05)                # old pose, reinit not answered yet
+    assert g.tick(3.0) == []
+    g.on_reinit_done(3.1, True)
+    assert g.tick(6.0) == [] and g.result is None
+
+
+def test_one_good_sample_then_silence_is_not_found():
+    g = GlobalLocalizer()
+    g.start(0.0)
+    g.on_reinit_done(0.1, True)
+    g.on_pose(1.0, 0.1, 0.1)
+    assert g.tick(4.0) == []                  # no fresh samples: not proven
+
+
+def test_reinit_failure_or_no_answer():
+    g = GlobalLocalizer(reinit_timeout_s=5.0)
+    g.start(0.0)
+    assert g.on_reinit_done(0.5, False) == ['done_failed']
+    g2 = GlobalLocalizer(reinit_timeout_s=5.0)
+    g2.start(0.0)
+    assert g2.tick(6.0) == ['done_failed']

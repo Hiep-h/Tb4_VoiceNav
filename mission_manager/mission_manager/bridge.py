@@ -360,7 +360,9 @@ def charge_stats(sessions, current=None, percent=None, now=None):
     durations = [r['duration_s'] for r in rows]
     gains = [r['gained_pct'] for r in rows if r['gained_pct'] is not None]
     starts = [r['start_pct'] for r in rows if r['start_pct'] is not None]
-    hours = sum(durations) / 3600.0
+    # charging speed only from stays that really charged (known % and a gain)
+    charged = [r for r in rows if r['gained_pct'] is not None and r['gained_pct'] > 0]
+    charged_hours = sum(r['duration_s'] for r in charged) / 3600.0
     return {
         'count': len(rows),
         'total_s': round(sum(durations), 1),
@@ -368,7 +370,8 @@ def charge_stats(sessions, current=None, percent=None, now=None):
         'avg_start_pct': round(sum(starts) / len(starts), 1) if starts else None,
         'avg_gained_pct': round(sum(gains) / len(gains), 1) if gains else None,
         # charging speed: % per hour on the dock (only sessions that gained something)
-        'pct_per_hour': round(sum(gains) / hours, 1) if gains and hours > 0 else None,
+        'pct_per_hour': (round(sum(r['gained_pct'] for r in charged) / charged_hours, 1)
+                         if charged and charged_hours > 0 else None),
         'sessions': rows[:50],
         'current': None if current is None else {
             'started_at': current['start'], 'start_pct': current['start_pct'],

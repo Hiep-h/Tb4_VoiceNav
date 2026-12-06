@@ -188,3 +188,19 @@ def test_battery_question(text):
 
 def test_charge_command_is_not_a_question():
     assert say('đi sạc pin').intent == 'GO_DOCK'
+
+
+@pytest.mark.parametrize('text', ['hủy đi sạc', 'không cần về sạc', 'không cần sạc pin nữa'])
+def test_cancel_wins_over_charging_words(text):
+    assert say(text).intent == 'CANCEL'                       # R6.7
+
+
+def test_naming_the_charging_place_means_go_dock():
+    for text in ('đi tới trạm sạc', 'ra chỗ sạc'):
+        assert say(text).intent == 'GO_DOCK'                  # not a delivery to S
+
+
+def test_grammar_has_the_new_commands():
+    from voice_person_perception.vocab import vosk_grammar
+    g = vosk_grammar({'destinations': [{'id': 'A', 'name': 'trạm A'}]})
+    assert 'về sạc' in g and 'pin còn bao nhiêu' in g          # R6.12
