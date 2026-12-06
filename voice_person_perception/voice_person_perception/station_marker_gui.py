@@ -25,7 +25,9 @@ Running the robot from the same window (robot_modes.py, robot_bringup):
   pose (~/.ros/robot_bringup/last_pose.json) is sent to AMCL by itself.
 - "để AMCL tự dò" / L: global localization (robot moved, nobody knows where): drive
   around until the robot dot settles.
-- K: save the robot's pose as the charging station S (added if missing).
+- K: save the robot's pose as the charging station S (added if missing). Done by itself
+  when the robot leaves the dock (/dock_status): the first time, or while drawing the
+  map; later, leaving the dock before Nav2 knows where the robot is puts it at S.
 - Stations closer than 0.4 m to a wall (or off the free floor) are flagged in red.
 - "Đi thử tới" / G: drive to the selected station with Nav2 (G again cancels).
 - "Dừng" / 0: stops what this window started. Quitting stops it too.
@@ -53,6 +55,7 @@ from voice_person_perception import gui_render as gr
 from voice_person_perception import robot_modes as rm
 from voice_person_perception import station_gui as sg
 from voice_person_perception import waypoints as wp
+from voice_person_perception.dock_watch import DockWatcher
 from voice_person_perception.fileio import atomic_write, shutdown, sigterm_as_ctrl_c
 
 WINDOW = 'TB4 - danh dau tram'
@@ -111,6 +114,16 @@ class StationMarkerGui(Node):
         self._battery_warned = False
         self.create_subscription(BatteryState, '/battery_state', self._on_battery,
                                  qos_profile_sensor_data)
+        # Create 3 dock: leaving it saves the charging station S / puts the robot there
+        self.dock_watch = DockWatcher()
+        self.is_docked = None
+        self._go_home = False                # robot is at S: tell AMCL when Nav2 is up
+        try:
+            from irobot_create_msgs.msg import DockStatus
+            self.create_subscription(DockStatus, '/dock_status', self._on_dock_status,
+                                     qos_profile_sensor_data)
+        except ImportError:                  # no irobot_create_msgs: use "charging"
+            self.get_logger().info('Không có irobot_create_msgs: đoán dock theo trạng thái sạc')
         self.get_logger().info(f'File trạm: {self.path}')
 
         # running SLAM / Nav2 from this window
@@ -238,11 +251,12 @@ class StationMarkerGui(Node):
     DOCK_ID = 'S'
     DOCK_ALIASES = ['trạm sạc', 'chỗ sạc', 'điểm sạc', 'dock']
 
-    def mark_dock(self):
+    def mark_dock(self, pose=None):
         """K: save the robot's pose as the charging station S (adds S if missing).
         Stand the robot just in front of the dock (after /undock it is there by itself),
-        facing away from it; Nav2 drives to S, Create 3's /dock does the last part."""
-        robot, why = self.robot_pose()
+        facing away from it; Nav2 drives to S, Create 3's /dock does the last part.
+        Also done by itself when the robot leaves the dock (see on_undocked)."""
+        robot, why = (pose, '') if pose is not None else self.robot_pose()
         if robot is None:
             self.say(why, gr.RED)
             return
@@ -326,6 +340,37 @@ class StationMarkerGui(Node):
             self.say(f'Pin yếu {pct:.0f}%: cho robot về dock sạc trước khi đi tiếp.', gr.RED)
         elif pct >= sg.BATTERY_LOW + 5 or charging:
             self._battery_warned = False
+
+    def _on_dock_status(self, msg):
+        self.is_docked = bool(msg.is_docked)
+
+    def docked_now(self):
+        """True / False, or None when unknown (no /dock_status and no battery)."""
+        if self.is_docked is not None:
+            return self.is_docked
+        if self.battery is not None and time.monotonic() - self.battery[2] < 5.0:
+            return self.battery[1]           # charging = on the dock
+        return None
+
+    def on_undocked(self, event, pose):
+        """The robot has just left the dock and stopped in front of it."""
+        dock = wp.find(self.data, self.DOCK_ID)
+        if event == 'settled':
+            mapping = self.display_mode()[0] == rm.MAPPING
+            if dock is None or 'pose' not in dock or mapping:
+                # first time, or drawing the map (SLAM knows exactly where it is)
+                self.mark_dock(pose)
+            else:
+                self.say('Robot đã rời dock, đang ở trạm sạc S.', gr.BLUE)
+            return
+        # no map pose yet: it is standing at S, use that as its start ("gốc")
+        if dock is not None and 'pose' in dock:
+            self._go_home = True
+            self.say('Robot đã rời dock: đặt vị trí robot ở trạm sạc S '
+                     '(khi Nav2 chạy).', gr.BLUE)
+        else:
+            self.say('Robot đã rời dock nhưng chưa có vị trí trên map: bấm Chạy Nav2, '
+                     'báo vị trí (I/R) rồi bấm K để lưu trạm sạc.', gr.AMBER)
 
     def battery_view(self):
         if self.battery is None:
@@ -626,10 +671,21 @@ class StationMarkerGui(Node):
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
+    def go_home(self, robot):
+        """Robot left the dock before Nav2/AMCL knew where it was: it stands at S."""
+        if not self._go_home or not self.nav_ready():
+            return
+        self._go_home = False
+        dock = wp.find(self.data, self.DOCK_ID)
+        if robot is None and dock is not None and 'pose' in dock:
+            p = dock['pose']
+            self.place_robot((float(p['x']), float(p['y']), float(p.get('yaw', 0.0))),
+                             'vừa rời dock, ở trạm sạc S')
+
     def auto_localize(self, robot):
         """Nav2 from another terminal and AMCL does not know where the robot is: send the
         last known pose a few times. The user can always correct it with I or R."""
-        if self.modes.state != rm.IDLE or self.external() != 'nav':
+        if self.modes.state != rm.IDLE or self.external() != 'nav' or self._go_home:
             self._auto_done, self._auto_tries = False, 0     # ready for the next start
             return
         if robot is not None:
@@ -653,6 +709,10 @@ class StationMarkerGui(Node):
         robot, _ = self.robot_pose()
         if robot is not None and self.nav_running():
             self.save_last_pose(robot)
+        event = self.dock_watch.update(time.monotonic(), self.docked_now(), robot)
+        if event:
+            self.on_undocked(*event)
+        self.go_home(robot)
         self.auto_localize(robot)
         for action in self.modes.tick(self.nav_ready(), robot is not None):
             if action == 'initial_pose' and self.modes.initial_pose is not None:

@@ -305,11 +305,16 @@ ros2 run voice_person_perception station_marker_gui --ros-args -p file:=$DEST -p
 Góc trên cửa sổ hiện **% pin** robot (`/battery_state`: xanh ≥ 40 %, cam 20–40 %, đỏ < 20 %,
 "Sạc" khi đang trên dock, "Pin ?" khi chưa nối robot); pin < 20 % thì báo đỏ trước khi đi.
 
-**Trạm sạc (xuất phát từ dock):** cho robot rời dock (`ros2 action send_goal /undock
-irobot_create_msgs/action/Undock "{}"`, robot tự lùi ra trước dock), chạy Nav2, báo vị trí
-robot ([I]/[R]), rồi bấm **K**: vị trí robot thành trạm **S** "trạm sạc" (tự thêm vào file trạm).
-Các lần sau: rời dock rồi `demo.launch.py ... initial_station:=S dock_station:=S`. Nói "về sạc"
-(hoặc pin < `low_battery_pct`) thì robot đi tới S rồi Create 3 tự vào dock.
+**Trạm sạc S (tự động khi rời dock):** cửa sổ trạm theo dõi `/dock_status` của Create 3.
+Khi robot **rời dock** (`ros2 action send_goal /undock irobot_create_msgs/action/Undock "{}"`,
+robot tự lùi ra trước dock) và dừng lại:
+- chưa có trạm S, hoặc đang **Vẽ map**: vị trí robot lưu luôn thành trạm **S** "trạm sạc" (bắt
+  đầu vẽ map từ dock là có S, không cần làm gì thêm);
+- đã có S mà AMCL chưa biết robot ở đâu: robot được đặt ở S ("gốc") ngay khi Nav2 sẵn sàng,
+  không cần I/R.
+Phím **K** lưu S bằng tay (vị trí robot hiện tại). Chạy cả hệ thống: rời dock rồi
+`demo.launch.py ... initial_station:=S dock_station:=S`. Nói "về sạc" (hoặc pin <
+`low_battery_pct`) thì robot đi tới S rồi Create 3 tự vào dock.
 
 **Chạy Nav2 [2]** → báo AMCL robot ở đâu: chọn trạm robot đang đứng bấm **Ở trạm [I]**, hoặc
 bấm **Đặt robot [R]** rồi bấm vào chỗ robot trên map, kéo theo hướng mặt robot (thay 2D Pose
