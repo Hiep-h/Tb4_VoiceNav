@@ -90,3 +90,15 @@ def test_file_without_stations_is_refused(tmp_path):
     p = tmp_path / 'x.yaml'
     p.write_text('version: 1\n')
     assert imp.main([str(p), '--into', str(tmp_path / 'd.yaml')]) == 2
+
+
+def test_hash_of_only_one_file_is_not_accepted(tmp_path):
+    import hashlib
+    from voice_person_perception.import_stations import map_hashes
+    (tmp_path / 'm.pgm').write_bytes(b'P5 1 1 255\n\x00')
+    (tmp_path / 'm.yaml').write_text('image: m.pgm\nresolution: 0.05\n')
+    hashes = map_hashes(str(tmp_path / 'm.yaml'))
+    assert hashlib.sha256((tmp_path / 'm.pgm').read_bytes()).hexdigest() not in hashes
+    assert hashlib.sha256((tmp_path / 'm.yaml').read_bytes()).hexdigest() not in hashes
+    both = (tmp_path / 'm.yaml').read_bytes() + (tmp_path / 'm.pgm').read_bytes()
+    assert hashlib.sha256(both).hexdigest() in hashes

@@ -48,10 +48,11 @@ def read_duc(path):
 
 
 def map_hashes(map_yaml):
-    """Possible sha256 of a map: of yaml+image bytes together, of the yaml, of the image.
+    """Possible sha256 of a map, each covering BOTH the yaml and the image.
 
     Đức hashes "the YAML bytes and the image"; the exact recipe is not written down, so the
-    usual ones are all tried.
+    usual ways of combining the two are tried. A hash of only one file is not accepted:
+    an edited image with the old yaml (or the reverse) must not pass.
     """
     map_yaml = os.path.expanduser(map_yaml)
     with open(map_yaml, 'rb') as f:
@@ -64,7 +65,7 @@ def map_hashes(map_yaml):
         image_bytes = f.read()
     h = hashlib.sha256
     yh, ih = h(yaml_bytes).hexdigest(), h(image_bytes).hexdigest()
-    return {h(yaml_bytes + image_bytes).hexdigest(), yh, ih,
+    return {h(yaml_bytes + image_bytes).hexdigest(), h(image_bytes + yaml_bytes).hexdigest(),
             h((yh + ih).encode()).hexdigest(), h((yh + '\n' + ih + '\n').encode()).hexdigest()}
 
 

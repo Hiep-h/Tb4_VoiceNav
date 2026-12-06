@@ -532,7 +532,8 @@ class StationMarkerGui(Node):
             self.say('Nav2 chưa sẵn sàng (bấm "Chạy Nav2" và chờ).', gr.RED)
             return
         low = self.battery is not None and self.battery[0] < sg.BATTERY_LOW \
-            and not self.battery[1]
+            and not self.battery[1] \
+            and time.monotonic() - self.battery[2] <= sg.BATTERY_STALE_S   # not a stale %
         p = item['pose']
         goal = self._NavigateToPose.Goal()
         goal.pose.header.frame_id = self.map_frame   # stamp 0: latest TF (clocks differ)

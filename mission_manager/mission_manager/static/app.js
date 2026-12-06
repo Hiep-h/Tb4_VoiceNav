@@ -56,9 +56,9 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
-async function api(method, path, body) {
+async function api(method, path, body, signal) {
   const res = await fetch(path, {
-    method, credentials: 'same-origin',
+    method, credentials: 'same-origin', signal,
     headers: { 'X-TB4': '1', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
@@ -123,6 +123,7 @@ function showLogin() {
 
 async function showApp(user) {
   me = user;
+  lastOk = Date.now();                   // the time spent on the login page is not "offline"
   $('#login-view').hidden = true;
   $('#app-view').hidden = false;
   $('#me-name').textContent = me.login === false ? '' : me.username;
@@ -194,14 +195,22 @@ function setOffline(on, seconds) {
     'số liệu trên trang có thể đã cũ.';
 }
 
+let polling = false;
+
 async function poll() {
-  if (!me) return;
+  if (!me || polling) return;            // never pile requests up on a stuck network
+  polling = true;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 2500);   // half-open wifi: give up quickly
   try {
-    snap = await api('GET', '/api/state');
+    snap = await api('GET', '/api/state', undefined, ctl.signal);
   } catch (e) {
     const s = Math.round((Date.now() - lastOk) / 1000);
     if (s >= 3) setOffline(true, s);       // say so instead of showing stale numbers
     return;
+  } finally {
+    clearTimeout(timer);
+    polling = false;
   }
   lastOk = Date.now();
   setOffline(false);

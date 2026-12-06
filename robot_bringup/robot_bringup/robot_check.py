@@ -19,7 +19,8 @@ import time
 from dataclasses import asdict, dataclass
 
 STAGES = ('base', 'mapping', 'navigation')
-NAV_NODES = ('map_server', 'amcl', 'controller_server', 'planner_server', 'bt_navigator')
+NAV_NODES = ('map_server', 'amcl', 'controller_server', 'planner_server', 'bt_navigator',
+             'behavior_server', 'velocity_smoother')   # recoveries; speed limits live here
 
 
 @dataclass
