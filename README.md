@@ -292,6 +292,9 @@ Còn dải trắng hình quạt: thêm `--min-width 0.5`; lỡ mất cửa: `--m
 ```bash
 ros2 run voice_person_perception station_marker_gui --ros-args -p file:=$DEST -p map_name:=lab_clean
 ```
+Góc trên cửa sổ hiện **% pin** robot (`/battery_state`: xanh ≥ 40 %, cam 20–40 %, đỏ < 20 %,
+"Sạc" khi đang trên dock, "Pin ?" khi chưa nối robot); pin < 20 % thì báo đỏ trước khi đi.
+
 **Chạy Nav2 [2]** → báo AMCL robot ở đâu: chọn trạm robot đang đứng bấm **Ở trạm [I]**, hoặc
 bấm **Đặt robot [R]** rồi bấm vào chỗ robot trên map, kéo theo hướng mặt robot (thay 2D Pose
 Estimate của RViz; lần sau tự dùng vị trí lần trước) → chờ "Nav2 sẵn sàng" → chọn trạm khác →

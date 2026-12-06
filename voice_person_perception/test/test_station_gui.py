@@ -113,3 +113,12 @@ def test_special_keys_are_not_commands():
     for c in 'qQ g12 ':
         assert sg.is_char_key(ord(c))
     assert sg.is_char_key(0x100000 | ord('q'))                   # with a modifier flag
+
+
+def test_battery_chip():
+    assert sg.battery_chip(None) == ('Pin ?', (150, 150, 150))
+    assert sg.battery_chip(80, age_s=1)[1] == sg.GREEN
+    assert sg.battery_chip(30, age_s=1)[1] == sg.AMBER
+    assert sg.battery_chip(12, age_s=1) == ('Pin 12%', sg.RED)
+    assert sg.battery_chip(12, charging=True, age_s=1) == ('Sạc 12%', sg.GREEN)
+    assert sg.battery_chip(80, age_s=60)[0] == 'Pin ?'       # robot gone quiet

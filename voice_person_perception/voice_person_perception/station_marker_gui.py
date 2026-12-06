@@ -42,8 +42,10 @@ import numpy as np
 import rclpy
 from geometry_msgs.msg import PoseWithCovarianceStamped
 from nav_msgs.msg import OccupancyGrid
+from sensor_msgs.msg import BatteryState
 from rclpy.node import Node
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
+                       qos_profile_sensor_data)
 from rclpy.time import Time
 
 from voice_person_perception import gui_render as gr
@@ -103,6 +105,11 @@ class StationMarkerGui(Node):
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                          reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(OccupancyGrid, get('map_topic'), self._on_map, qos)
+        # Create 3 battery: shown in the header, warning before a long trip
+        self.battery = None                  # (percent, charging, monotonic time)
+        self._battery_warned = False
+        self.create_subscription(BatteryState, '/battery_state', self._on_battery,
+                                 qos_profile_sensor_data)
         self.get_logger().info(f'File trạm: {self.path}')
 
         # running SLAM / Nav2 from this window
@@ -285,6 +292,26 @@ class StationMarkerGui(Node):
         self.say('AMCL đang tự dò: lái robot chậm vài mét, xoay một vòng chỗ thoáng tới khi '
                  'chấm robot đứng yên đúng chỗ. Hành lang giống nhau dễ dò sai: kiểm tra lại.',
                  gr.AMBER)
+
+    def _on_battery(self, msg):
+        pct = msg.percentage
+        if pct != pct or pct < 0:            # NaN / -1: unknown
+            return
+        pct = pct * 100.0 if pct <= 1.0 else pct
+        charging = msg.power_supply_status == BatteryState.POWER_SUPPLY_STATUS_CHARGING
+        self.battery = (pct, charging, time.monotonic())
+        if pct < sg.BATTERY_LOW and not charging and not self._battery_warned:
+            self._battery_warned = True
+            self.say(f'Pin yếu {pct:.0f}%: cho robot về dock sạc trước khi đi tiếp.', gr.RED)
+        elif pct >= sg.BATTERY_LOW + 5 or charging:
+            self._battery_warned = False
+
+    def battery_view(self):
+        if self.battery is None:
+            return {'battery_pct': None}
+        pct, charging, t = self.battery
+        return {'battery_pct': pct, 'battery_charging': charging,
+                'battery_age_s': time.monotonic() - t}
 
     def nav_running(self):
         return self.modes.state in (rm.NAV_STARTING, rm.NAV_READY) or self.external() == 'nav'
@@ -504,17 +531,22 @@ class StationMarkerGui(Node):
         if not self.nav_ready():
             self.say('Nav2 chưa sẵn sàng (bấm "Chạy Nav2" và chờ).', gr.RED)
             return
+        low = self.battery is not None and self.battery[0] < sg.BATTERY_LOW \
+            and not self.battery[1]
         p = item['pose']
         goal = self._NavigateToPose.Goal()
-        goal.pose.header.frame_id = self.map_frame
-        goal.pose.header.stamp = self.get_clock().now().to_msg()
+        goal.pose.header.frame_id = self.map_frame   # stamp 0: latest TF (clocks differ)
         goal.pose.pose.position.x, goal.pose.pose.position.y = float(p['x']), float(p['y'])
         _, _, qz, qw = wp.quaternion_from_yaw(float(p.get('yaw', 0.0)))
         goal.pose.pose.orientation.z, goal.pose.pose.orientation.w = qz, qw
         self.goal_station, self.goal_left = self.selected, None
         future = self.nav_client.send_goal_async(goal, feedback_callback=self._on_feedback)
         future.add_done_callback(self._on_goal_response)
-        self.say(f'Đang đi tới trạm {self.selected} ...', gr.BLUE)
+        if low:
+            self.say(f'Đang đi tới trạm {self.selected}, NHƯNG pin chỉ còn '
+                     f'{self.battery[0]:.0f}%: robot có thể dừng giữa đường.', gr.RED)
+        else:
+            self.say(f'Đang đi tới trạm {self.selected} ...', gr.BLUE)
 
     def _on_feedback(self, msg):
         self.goal_left = getattr(msg.feedback, 'distance_remaining', None)
@@ -638,7 +670,7 @@ class StationMarkerGui(Node):
             'place_mode': self.pick_mode == 'robot', 'robot_ok': robot is not None,
             'message': self.message, 'message_colour': self.message_colour,
             'map_target': f"{self._short(self.maps_dir)}/{self.map_name or 'map'}",
-            'saving_map': self.saving_map})
+            'saving_map': self.saving_map, **self.battery_view()})
         self.view = self.mapview()
         self.check_all_stations()
         preview = None

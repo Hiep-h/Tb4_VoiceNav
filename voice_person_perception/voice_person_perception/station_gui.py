@@ -102,6 +102,21 @@ def is_char_key(key):
     return True
 
 
+BATTERY_LOW = 20        # % : red, "charge before a long trip"
+BATTERY_WARN = 40       # % : amber
+BATTERY_STALE_S = 15.0  # no /battery_state for this long: unknown
+
+
+def battery_chip(pct, charging=False, age_s=None):
+    """(label, background) for the header. pct 0-100 or None (no robot / no data)."""
+    if pct is None or age_s is None or age_s > BATTERY_STALE_S:
+        return 'Pin ?', (150, 150, 150)
+    label = f"{'Sạc' if charging else 'Pin'} {pct:.0f}%"
+    if charging or pct >= BATTERY_WARN:
+        return label, GREEN
+    return label, (AMBER if pct >= BATTERY_LOW else RED)
+
+
 WALL_WARN_M = 0.4   # robot radius 0.17 m + Nav2 inflation: closer stations are hard to reach
 
 
@@ -186,11 +201,11 @@ def _fit(d, path, max_w=300):
 def render_left(view):
     """view: stations (list of dicts), selected, pick_mode, robot_ok, message,
     message_colour, map_target (e.g. '~/maps/lab'), saving_map, mode (robot_modes state),
-    mode_text, nav_ready, goal_active."""
+    mode_text, nav_ready, goal_active, battery_pct, battery_charging, battery_age_s."""
     img = Image.new('RGB', (PANEL_W, PANEL_H), gr.BG)
     d = ImageDraw.Draw(img)
     d.rectangle([0, 0, PANEL_W, 56], fill=gr.TITLE_BG)
-    d.text((14, 14), 'Map, trạm và Nav2', font=gr.font(20, True), fill=(255, 255, 255))
+    d.text((14, 16), 'Map, trạm, Nav2', font=gr.font(17, True), fill=(255, 255, 255))
     mode = view.get('mode', 'IDLE')
     bg, fg = MODE_PILL.get(mode, MODE_PILL['IDLE'])
     label = MODE_SHORT.get(mode, mode)
@@ -198,6 +213,13 @@ def render_left(view):
     w = gr.text_w(d, label, f) + 20
     d.rounded_rectangle([PANEL_W - 14 - w, 16, PANEL_W - 14, 40], radius=12, fill=bg)
     d.text((PANEL_W - 14 - w + 10, 19), label, font=f, fill=fg)
+    blabel, bbg = battery_chip(view.get('battery_pct'), view.get('battery_charging', False),
+                               view.get('battery_age_s'))
+    fb = gr.font(13, True)
+    bw = gr.text_w(d, blabel, fb) + 16
+    bx1 = PANEL_W - 14 - w - 6
+    d.rounded_rectangle([bx1 - bw, 16, bx1, 40], radius=12, fill=bbg)
+    d.text((bx1 - bw + 8, 20), blabel, font=fb, fill=(255, 255, 255))
     stations = view.get('stations', [])
     rects = layout([s['id'] for s in stations])
     for item in stations:
