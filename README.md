@@ -21,6 +21,9 @@ người phía trước): xem [mission_manager/README.md](mission_manager/README
 và package **`robot_bringup`** (vẽ map, AMCL + Nav2 giới hạn tốc độ cho xe chở hàng,
 `robot_check`): xem [robot_bringup/README.md](robot_bringup/README.md).
 
+**Mới clone về, chưa chạy bao giờ: đọc `HUONG_DAN_CHAY.md`** ở thư mục gốc repo (cài, chạy, lưu
+trạm sạc, về sạc, lỗi hay gặp).
+
 **Chạy robot từ đầu: [Các lệnh từ vẽ map đến giao hàng](#các-lệnh-từ-vẽ-map-đến-giao-hàng-chép-chạy-theo-thứ-tự)**
 (chi tiết từng bước ở [Từ vẽ map đến lúc robot đi](#từ-vẽ-map-đến-lúc-robot-đi-làm-theo-thứ-tự)).
 

@@ -48,6 +48,16 @@ for pkg in $PKGS; do
   ci_args+=("$pkg=$dir")
 done
 
+# README.md + requirements.txt gốc của repo cá nhân là README/requirements của voice package
+# trong repo nhóm; hướng dẫn cho người mới ở thư mục gốc repo nhóm
+voice_dir=$(printf '%s\n' "${ci_args[@]}" | sed -n 's/^voice_person_perception=//p')
+for pair in "README.md:$voice_dir/README.md" "requirements.txt:$voice_dir/requirements.txt" \
+            "HUONG_DAN_CHAY.md:HUONG_DAN_CHAY.md"; do
+  from=${pair%%:*}; to=${pair#*:}
+  echo "== $from -> $to"
+  [ -n "${DRY:-}" ] || cp "$SRC/$from" "$to"
+done
+
 echo "== CI: .github/workflows/ci.yml (đường dẫn theo repo nhóm)"
 if [ -z "${DRY:-}" ]; then
   mkdir -p .github/workflows
@@ -74,6 +84,6 @@ fi
 git status --short
 REV=$(git -C "$SRC" rev-parse --short HEAD)
 git -c user.name="Hiep-h" -c user.email="hiepga05102005@gmail.com" commit -q \
-  -m "sync: HRI từ Tb4_VoiceNav $REV (dock/sạc, tự định vị L + khớp tường, AMCL, vòng đèn, review vòng 6-11)"
+  -m "sync: HRI từ Tb4_VoiceNav $REV"
 git push origin "$BRANCH"
 echo "Xong: đã đẩy $BRANCH. Nhắn Claude \"merge đi\" để tạo PR vào main."

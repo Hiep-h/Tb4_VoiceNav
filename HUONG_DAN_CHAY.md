@@ -1,0 +1,449 @@
+# Hướng dẫn chạy robot giao hàng (phần HRI) cho người mới clone
+
+Tài liệu này dành cho người **chưa từng chạy** phần của Hiệp. Làm lần lượt từ trên xuống. Phần
+đầu chỉ làm một lần trên mỗi laptop; phần sau làm mỗi buổi chạy robot.
+
+> Người phụ trách: Hiệp. Robot: TurtleBot 4 **Lite** (Create 3 + RPLIDAR + OAK-D Lite), ROS 2
+> **Humble**, Ubuntu 22.04. Mọi lệnh chạy trên **laptop**, không cần SSH vào robot.
+
+Mục lục
+
+1. [Cài đặt một lần](#1-cài-đặt-một-lần)
+2. [Mỗi terminal mới](#2-mỗi-terminal-mới)
+3. [Kiểm tra kết nối robot](#3-kiểm-tra-kết-nối-robot)
+4. [Cửa sổ trạm: phím tắt](#4-cửa-sổ-trạm-phím-tắt)
+5. [Lần đầu: vẽ map, lưu trạm sạc S và các trạm A–D](#5-lần-đầu-vẽ-map-lưu-trạm-sạc-s-và-các-trạm-ad)
+6. [Các lần sau: chạy trên map đã có, robot đang ở dock](#6-các-lần-sau-chạy-trên-map-đã-có-robot-đang-ở-dock)
+7. [Map có rồi nhưng chưa có trạm sạc S](#7-map-có-rồi-nhưng-chưa-có-trạm-sạc-s)
+8. [Robot không biết mình ở đâu](#8-robot-không-biết-mình-ở-đâu)
+9. [Chạy cả hệ thống: giọng nói, camera, web, giao hàng](#9-chạy-cả-hệ-thống-giọng-nói-camera-web-giao-hàng)
+10. [Cho robot về sạc](#10-cho-robot-về-sạc)
+11. [Đèn và tiếng bíp của robot](#11-đèn-và-tiếng-bíp-của-robot)
+12. [File nằm ở đâu, dùng map của người khác](#12-file-nằm-ở-đâu-dùng-map-của-người-khác)
+13. [Lỗi hay gặp](#13-lỗi-hay-gặp)
+
+---
+
+## 1. Cài đặt một lần
+
+### 1.1 ROS và gói TurtleBot 4
+
+Laptop cần ROS 2 Humble và các gói TurtleBot 4 (vẽ map, Nav2, message của Create 3):
+
+```bash
+sudo apt update
+sudo apt install ros-humble-turtlebot4-navigation ros-humble-turtlebot4-msgs \
+    ros-humble-irobot-create-msgs ros-humble-teleop-twist-keyboard \
+    ros-humble-nav2-map-server ros-humble-rmw-cyclonedds-cpp \
+    portaudio19-dev mpg123 espeak-ng
+```
+
+### 1.2 Lấy code và build
+
+```bash
+mkdir -p ~/ros2_ws/src && cd ~/ros2_ws/src
+git clone https://github.com/dhung68/tb4-hri-delivery        # repo nhóm (cần quyền truy cập)
+cd ~/ros2_ws
+pip install -r src/tb4-hri-delivery/src/voice_interaction/voice_person_perception/requirements.txt
+pip install -r src/tb4-hri-delivery/src/mission_manager/requirements.txt
+colcon build --symlink-install --packages-up-to \
+    voice_person_perception navigation_client mission_manager robot_bringup
+```
+
+- `requirements.txt` đã ghim `numpy<2` và `opencv<4.12`. Không tự nâng 2 gói này, vì ROS
+  Humble sẽ lỗi.
+- `--packages-up-to ...` chỉ build 4 package của phần HRI, không build phần của Đức.
+- `--symlink-install`: sửa code Python không cần build lại. Thêm file mới hoặc sửa launch/setup.py
+  thì build lại.
+
+### 1.3 Cập nhật code về sau
+
+```bash
+cd ~/ros2_ws/src/tb4-hri-delivery && git switch main && git pull
+cd ~/ros2_ws && colcon build --symlink-install --packages-up-to \
+    voice_person_perception navigation_client mission_manager robot_bringup
+```
+
+`git pull` báo xung đột ở `destinations.yaml`: bạn đã lưu trạm vào file trong repo. Đọc mục
+[2](#2-mỗi-terminal-mới) để để file trạm ra ngoài repo.
+
+### 1.4 Mạng
+
+Laptop và robot **cùng wifi**, cùng `ROS_DOMAIN_ID` và cùng RMW với robot. Thêm vào cuối
+`~/.bashrc`, thay số domain cho đúng robot của nhóm:
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/ros2_ws/install/setup.bash
+export ROS_DOMAIN_ID=0                         # giống robot
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp   # giống robot
+```
+
+`~/.bashrc` còn dòng `source` tới workspace không còn tồn tại thì xóa dòng đó đi. Nếu để lại,
+mỗi terminal mới sẽ báo `No such file or directory`.
+
+---
+
+## 2. Mỗi terminal mới
+
+Mọi công cụ đọc và ghi một **file trạm** (`destinations.yaml`: vị trí trạm A–D, trạm sạc S, tên
+gọi cho giọng nói). Đặt biến `DEST` trỏ tới file đó trong **mỗi terminal**.
+
+Nên để file trạm **cạnh map, ngoài repo**. Như vậy `git pull` không đè mất trạm, và map với trạm
+luôn đi cùng nhau. Làm một lần:
+
+```bash
+mkdir -p ~/maps
+cp ~/ros2_ws/src/tb4-hri-delivery/src/voice_interaction/voice_person_perception/config/destinations.yaml \
+   ~/maps/lab_tram.yaml
+```
+
+Sau đó mỗi terminal (hoặc thêm vào `~/.bashrc`):
+
+```bash
+export DEST=~/maps/lab_tram.yaml
+```
+
+> **Map và file trạm đi theo cặp.** Vẽ map mới thì phải đánh dấu lại trạm. Sửa nhiễu bằng
+> `map_clean` thì không phải đánh dấu lại.
+
+---
+
+## 3. Kiểm tra kết nối robot
+
+Bật robot, chờ robot khởi động xong (khoảng 1–2 phút), rồi:
+
+```bash
+ros2 run robot_bringup robot_check
+```
+
+Phải thấy ✓ ở `/scan`, `/odom`, `/tf`, pin. Nếu ✗:
+
+- Robot đã bật hẳn chưa, laptop có cùng wifi không.
+- `echo $ROS_DOMAIN_ID $RMW_IMPLEMENTATION` phải giống robot.
+- Thử `ros2 topic list`. Không thấy `/scan` nghĩa là chưa thông mạng với robot.
+
+---
+
+## 4. Cửa sổ trạm: phím tắt
+
+Gần như mọi thao tác map và trạm làm trong **một cửa sổ**:
+
+```bash
+ros2 run voice_person_perception station_marker_gui --ros-args -p file:=$DEST -p map_name:=lab
+```
+
+`map_name:=lab` nghĩa là map lưu và đọc ở `~/maps/lab.yaml`. Dùng map đã làm sạch thì đặt
+`map_name:=lab_clean`.
+
+| Phím | Làm gì |
+|---|---|
+| **1** | Vẽ map: bật SLAM |
+| **2** | Chạy Nav2: tự lưu map nếu đang vẽ, tắt SLAM, bật AMCL + Nav2 (chậm 0,15 m/s) |
+| **0** | Dừng: tắt SLAM/Nav2 do cửa sổ bật |
+| **M** | Lưu map vào `~/maps/<map_name>` (chỉ dùng khi đang vẽ map) |
+| **A**…**D**, **S** | Chọn trạm (S là trạm sạc) |
+| **Space** | Lưu vị trí + hướng robot hiện tại thành vị trí trạm đang chọn |
+| **P** | Chọn trạm bằng chuột: bấm vào map, kéo để chọn hướng |
+| **Delete** | Xóa vị trí trạm đang chọn |
+| **K** | Lưu vị trí robot hiện tại thành **trạm sạc S** |
+| **I** | Báo AMCL "robot đang đứng ở trạm đang chọn" |
+| **R** | Báo AMCL vị trí robot bằng chuột: bấm vào chỗ robot, kéo theo hướng mặt robot |
+| **L** | Robot không biết mình ở đâu: tự dò, robot xoay chậm tại chỗ |
+| **G** | Đi tới trạm đang chọn (bấm lần nữa để hủy) |
+
+Trên màn hình:
+
+- Góc trên bên trái là **% pin**: xanh ≥ 40 %, cam 20–40 %, đỏ < 20 %, "Sạc" khi đang trên dock.
+- Map bên phải có **chấm đỏ** là tia laser.
+- Ô **"Khớp tường X%"** ở góc trên phải cho biết vị trí robot trên map có đúng không: xanh ≥ 50 %
+  là ổn, cam là có thể sai chỗ.
+- Dòng chữ màu ở trên cùng là thông báo. Đỏ là lỗi, cần đọc.
+
+Lái robot bằng bàn phím ở terminal khác:
+
+```bash
+ros2 run teleop_twist_keyboard teleop_twist_keyboard     # i: tiến, j/l: xoay, k: dừng; lái chậm
+```
+
+---
+
+## 5. Lần đầu: vẽ map, lưu trạm sạc S và các trạm A–D
+
+Bắt đầu với **robot nằm trên dock sạc**. Đây là cách dễ nhất: trạm sạc S được lưu **tự động**.
+
+**Bước 1.** Mở cửa sổ trạm (terminal 1) và bàn phím lái (terminal 2):
+
+```bash
+ros2 run voice_person_perception station_marker_gui --ros-args -p file:=$DEST -p map_name:=lab   # T1
+ros2 run teleop_twist_keyboard teleop_twist_keyboard                                            # T2
+```
+
+**Bước 2.** Bấm **1** (Vẽ map). Chờ map bắt đầu hiện bên phải.
+
+**Bước 3.** Cho robot rời dock (terminal 3):
+
+```bash
+ros2 action send_goal /undock irobot_create_msgs/action/Undock "{}"
+```
+
+Robot tự lùi ra khỏi dock rồi dừng. Khoảng 1 giây sau khi robot đứng yên, cửa sổ báo xanh:
+**"Đã thêm trạm sạc S tại x=… y=…"**. Trạm S có trong danh sách bên trái.
+
+> **Phải mở cửa sổ trạm và bấm 1 TRƯỚC khi rời dock.** Cửa sổ chỉ lưu S khi nó *thấy* robot
+> rời dock. Lỡ rời dock trước thì xem [mục 7](#7-map-có-rồi-nhưng-chưa-có-trạm-sạc-s).
+>
+> Nếu robot rời dock rồi lái đi luôn, không dừng lại, cửa sổ **không** lưu S. Làm vậy để tránh lưu
+> S ra giữa hành lang. Khi đó cho robot về dock rồi làm lại bước 3.
+
+**Bước 4.** Lái robot **chậm**, xoay chậm, đi hết một vòng khu vực rồi quay về gần chỗ xuất phát.
+SLAM nắn lại map khi quay về chỗ cũ, nên đi hết vòng **trước** rồi mới đánh dấu trạm.
+
+**Bước 5.** Đánh dấu từng trạm:
+
+- Lái tới chỗ giao/nhận hàng, **dừng hẳn**.
+- Quay mặt robot theo hướng muốn đứng khi tới nơi.
+- Bấm chữ của trạm (**A**…**D**), rồi bấm **Space**. Dòng trạm có dấu ✓.
+
+Trạm cách tường dưới 0,4 m bị báo đỏ. Khi đó dời trạm ra xa tường một chút, vì Nav2 khó tới chỗ
+quá sát tường.
+
+**Bước 6.** Bấm **M** (Lưu map). Map được ghi vào `~/maps/lab.yaml` và `lab.pgm`.
+
+**Bước 7.** Bấm **2** (Chạy Nav2). Cửa sổ tắt SLAM, bật AMCL + Nav2 trên map vừa lưu và tự báo
+vị trí robot. Chờ nhãn chuyển **"Nav2 sẵn sàng"**.
+
+**Bước 8.** Thử: chọn một trạm, bấm **G**. Robot tự đi tới. Bấm **G** lần nữa để hủy.
+
+**Bước 9.** Cho robot về dock (xem [mục 10](#10-cho-robot-về-sạc)), rồi bấm **0** hoặc đóng cửa
+sổ.
+
+Xong lần đầu: đã có `~/maps/lab.yaml`, `lab.pgm` và file trạm `$DEST` với S, A–D.
+
+**Map nhiều chấm nhiễu** (thường gặp ở chỗ có cửa kính): làm sạch, không cần vẽ lại, không cần
+đánh dấu lại trạm.
+
+```bash
+ros2 run voice_person_perception map_clean ~/maps/lab.yaml   # → ~/maps/lab_clean.yaml, .pgm
+xdg-open ~/maps/lab_clean_compare.png                        # so sánh trước | sau
+```
+
+Từ đó dùng `map_name:=lab_clean` và `map:=$HOME/maps/lab_clean.yaml`.
+
+---
+
+## 6. Các lần sau: chạy trên map đã có, robot đang ở dock
+
+Đây là cách chạy hằng ngày. Robot **nằm trên dock**, map và trạm S đã có từ lần đầu.
+
+```bash
+ros2 run voice_person_perception station_marker_gui --ros-args -p file:=$DEST -p map_name:=lab
+```
+
+1. Bấm **2** (Chạy Nav2).
+2. Rời dock: `ros2 action send_goal /undock irobot_create_msgs/action/Undock "{}"`
+3. Robot lùi ra rồi dừng. Cửa sổ báo xanh, một trong hai câu sau:
+   - **"Robot đã rời dock: đặt vị trí robot ở trạm sạc S"**: khi Nav2 sẵn sàng, AMCL được báo
+     robot đang ở S.
+   - **"Robot đã rời dock, đang ở trạm sạc S"**: AMCL đã có vị trí (từ lần trước).
+
+   Không cần bấm I/R, không cần RViz.
+4. Nhìn ô **"Khớp tường"**:
+   - Xanh, và chấm đỏ nằm trùng tường trên map: vị trí đúng, robot đi được.
+   - Cam, hoặc cửa sổ báo "Vị trí robot có vẻ sai": dock đã bị dời chỗ so với lúc lưu S. Bấm
+     **L** để tự dò, hoặc **R** để chỉ trên map. Sau đó lưu lại S: cho robot về dock, rời dock lại
+     khi đang ở chế độ Vẽ map, hoặc đứng trước dock rồi bấm **K**.
+
+> Vẫn phải **mở cửa sổ trước rồi mới rời dock**. Rời dock trước thì cửa sổ không biết robot vừa
+> ở S. Khi đó cửa sổ gửi vị trí lần trước đã lưu (`~/.ros/robot_bringup/last_pose.json`). Nếu sai,
+> dùng I / R / L.
+
+Robot **không** nằm trên dock mà đứng ở một trạm: bấm **2**, chọn trạm đó, bấm **I**.
+
+---
+
+## 7. Map có rồi nhưng chưa có trạm sạc S
+
+Gặp khi map được vẽ mà không xuất phát từ dock, hoặc lúc vẽ quên mở cửa sổ trước khi rời dock.
+Chọn một trong hai cách.
+
+**Cách 1: bấm K (nhanh).**
+
+1. Mở cửa sổ trạm, bấm **2** (Chạy Nav2), báo vị trí robot bằng **I**, **R** hoặc **L**. Chờ ô
+   "Khớp tường" xanh.
+2. Lái robot tới **ngay trước dock, quay lưng về dock**, như chỗ robot dừng sau khi rời dock.
+3. Bấm **K**. Cửa sổ báo "Đã thêm trạm sạc S".
+
+**Cách 2: để robot tự lưu.**
+
+1. Mở cửa sổ trạm, bấm **2**, báo vị trí robot (I / R / L) cho tới khi "Khớp tường" xanh.
+2. Lái robot lại gần dock rồi cho nó tự vào:
+   `ros2 action send_goal /dock irobot_create_msgs/action/Dock "{}"`
+3. Rời dock: `ros2 action send_goal /undock irobot_create_msgs/action/Undock "{}"`
+4. Robot dừng trước dock thì cửa sổ tự lưu S.
+
+Cách 2 cho S đúng chỗ Create 3 tự lùi ra. Đây cũng là chỗ dễ vào lại dock nhất.
+
+---
+
+## 8. Robot không biết mình ở đâu
+
+Dấu hiệu:
+
+- Robot trên map nằm sai chỗ.
+- Chấm đỏ lệch hẳn khỏi tường.
+- "Khớp tường" cam.
+- Nav2 đi lung tung.
+
+Cách sửa, từ nhanh tới chậm:
+
+| Cách | Khi nào |
+|---|---|
+| **I** | Robot đang đứng đúng ở một trạm: chọn trạm đó rồi bấm I |
+| **R** | Biết robot đứng đâu: bấm R, bấm vào chỗ robot trên map, kéo theo hướng mặt robot |
+| **L** | Không biết: robot xoay chậm tại chỗ (tối đa 2 vòng, có tránh vật cản) tới khi chắc chắn |
+
+Khi dùng **L**:
+
+- Báo "**Đã tự định vị**" là xong.
+- Báo "**Chưa chắc vị trí**" hoặc "**có thể nhầm sang chỗ giống nhau**": robot đang ở đoạn hành
+  lang giống nhiều chỗ khác. Lái tới gần góc rẽ hoặc cửa rồi bấm L lại, hoặc dùng R.
+- Báo không xoay được: vật cản quá gần. Lái robot ra chỗ trống.
+- Bấm **L** lần nữa để dừng.
+
+**L** không chạy khi robot còn trên dock. Rời dock trước.
+
+---
+
+## 9. Chạy cả hệ thống: giọng nói, camera, web, giao hàng
+
+Đóng cửa sổ trạm trước, vì lệnh dưới đây tự bật Nav2.
+
+**Bước 1. Lấy tên topic camera** (một lần cho mỗi robot):
+
+```bash
+ros2 run voice_person_perception camera_check
+```
+
+**Bước 2. Chạy**, robot đang nằm trên dock:
+
+```bash
+ros2 launch mission_manager demo.launch.py map:=$HOME/maps/lab.yaml stations_file:=$DEST \
+    dock_station:=S initial_station:=S auto_confirm_s:=5 \
+    image_topic:=<topic màu> depth_topic:=<topic depth> camera_info_topic:=<topic info>
+```
+
+Rồi rời dock: `ros2 action send_goal /undock irobot_create_msgs/action/Undock "{}"`
+
+- `dock_station:=S`: nút "Về sạc", lệnh "về sạc" và pin yếu đều dùng trạm S. **Thiếu tham số này
+  thì không về sạc được.**
+- `initial_station:=S`: báo AMCL robot bắt đầu ở S. Robot đứng ở trạm A thì đặt
+  `initial_station:=A`.
+- Phòng ồn: thêm `vad:=silero denoise:=true`.
+- Nav2 đang chạy bằng script của Đức: thêm `nav:=false`.
+
+**Bước 3. Kiểm một lượt** trước khi mời người thử (terminal khác):
+
+```bash
+ros2 run robot_bringup robot_check --stage demo --stations $DEST --camera <topic màu>
+```
+
+**Bước 4. Mở web.** Trang web tự mở trên laptop. Điện thoại cùng wifi gõ địa chỉ in trong log
+(dạng `http://192.168.x.x:8080`). Không vào được thì mở cổng: `sudo ufw allow 8080`.
+
+**Bước 5. Ra lệnh**: nói "mang từ trạm A đến trạm B", hoặc tạo đơn trên web.
+
+Nút **DỪNG KHẨN** trên web ai cũng bấm được. Robot dừng và khóa tới khi bấm "Bỏ dừng khẩn" rồi
+"Tiếp tục".
+
+Lần mở lại mà web hiện dải đỏ **"ĐƠN BỊ GIÁN ĐOẠN"**: lần trước chương trình tắt giữa lúc đang
+giao. Kiểm tra khay xem còn hàng không rồi bấm **"Đã kiểm tra khay"**.
+
+---
+
+## 10. Cho robot về sạc
+
+| Đang chạy gì | Cách |
+|---|---|
+| Hệ thống (`demo.launch.py` có `dock_station:=S`) | Bấm **Về sạc** trên web, hoặc nói "**về sạc**" / "về trạm sạc". Robot đi tới S rồi Create 3 tự vào dock. Pin dưới ngưỡng thì robot tự về |
+| Chỉ cửa sổ trạm | Chọn **S**, bấm **G**. Tới nơi thì chạy `ros2 action send_goal /dock irobot_create_msgs/action/Dock "{}"` |
+| Không chạy gì, robot ở gần dock | `ros2 action send_goal /dock irobot_create_msgs/action/Dock "{}"` |
+
+Hỏi pin: nói "**pin còn bao nhiêu**". Loa laptop đọc số %, robot bíp 1–4 tiếng.
+
+Kiểm tra robot có đang sạc không:
+
+- Cửa sổ trạm ghi "Sạc X%".
+- Web có chip pin.
+- Thẻ **Sạc pin** trong tab Thống kê, có nút **Tải CSV**.
+
+Robot nằm trên dock **1 phút** mà không sạc (dock chưa cắm điện, robot nằm lệch): cửa sổ và web
+báo đỏ.
+
+---
+
+## 11. Đèn và tiếng bíp của robot
+
+TurtleBot 4 Lite không có loa đọc chữ. Câu nói phát ra **loa laptop**. Robot chỉ có tiếng bíp và
+vòng đèn 6 bóng.
+
+| Đèn | Nghĩa |
+|---|---|
+| Đỏ nhấp nháy | Dừng khẩn |
+| Đỏ | Dừng vì có người phía trước, bị chặn, hoặc nằm trên dock mà không sạc |
+| Vàng nhấp nháy | Đang chờ bỏ hàng hoặc nhận hàng: **lại gần robot** |
+| Vàng | Tạm dừng |
+| Xanh dương | Đang đi (cả lúc về dock) |
+| Xanh lá (5 s) | Vừa giao xong |
+| Đèn mặc định của Create 3 | Rảnh hoặc đang sạc (Create 3 tự hiện mức sạc và lỗi) |
+
+Robot dừng khi có người phía trước gần hơn **0,8 m**, hoặc **1,2 m** nếu người đó đang đi về phía
+robot. Người tránh ra khoảng 2 giây thì robot đi tiếp.
+
+---
+
+## 12. File nằm ở đâu, dùng map của người khác
+
+| File | Chỗ |
+|---|---|
+| Map | `~/maps/<tên>.yaml` + `.pgm` |
+| File trạm (S, A–D) | `$DEST` (khuyên `~/maps/<tên>_tram.yaml`) |
+| Vị trí robot lần trước | `~/.ros/robot_bringup/last_pose.json` |
+| Log SLAM/Nav2 bật từ cửa sổ trạm | `~/.ros/robot_bringup/` |
+| Cấu hình Nav2/AMCL đã chỉnh | `~/.ros/robot_bringup/nav2_limited.yaml`, `localization_tuned.yaml` |
+| Đơn hàng, tài khoản, lịch sử sạc | `~/.tb4_mission/mission.db` |
+
+**Dùng map người khác đã vẽ** (vd. của Hiệp), không vẽ lại:
+
+1. Xin **3 file**: `lab.yaml`, `lab.pgm` (hoặc bản `lab_clean`) và file trạm đi cùng map đó.
+2. Chép vào `~/maps/` của mình, đặt `DEST` trỏ tới file trạm.
+3. Kiểm tra dòng `image:` trong `lab.yaml` trỏ đúng tên file `.pgm`.
+4. Chạy như [mục 6](#6-các-lần-sau-chạy-trên-map-đã-có-robot-đang-ở-dock). Dock phải đặt **đúng
+   chỗ cũ**, vì S được lưu theo vị trí dock lúc vẽ map. Dời dock thì lưu lại S ([mục 7](#7-map-có-rồi-nhưng-chưa-có-trạm-sạc-s)).
+
+---
+
+## 13. Lỗi hay gặp
+
+| Hiện tượng | Nguyên nhân / cách sửa |
+|---|---|
+| `robot_check` ✗ ở `/scan`, `/odom` | Khác wifi, `ROS_DOMAIN_ID` hoặc RMW. Robot chưa bật xong |
+| Bấm **2** báo không có map | Sai `map_name`. Phải có `~/maps/<map_name>.yaml` |
+| Rời dock mà không lưu S | Mở cửa sổ **sau** khi rời dock, hoặc robot không dừng lại. Xem [mục 7](#7-map-có-rồi-nhưng-chưa-có-trạm-sạc-s) |
+| "Robot đã rời dock nhưng chưa có vị trí trên map" | Đang ở chế độ Dừng [0], hoặc chưa có S. Bấm **1** (vẽ map) hoặc **2** rồi I/R/L, sau đó **K** |
+| **K** báo đỏ không lưu | Cửa sổ chưa biết vị trí robot. Bấm 1 hoặc 2 trước, báo vị trí bằng I/R/L |
+| "Khớp tường" cam, chấm đỏ lệch tường | Robot sai chỗ trên map. Dùng I / R / L ([mục 8](#8-robot-không-biết-mình-ở-đâu)) |
+| Lệnh "về sạc" bị từ chối | Thiếu `dock_station:=S` hoặc file trạm chưa có S |
+| Trên dock mà báo **không sạc** | Dock chưa cắm điện, robot nằm lệch. Đẩy robot vào lại |
+| Nav2 không tới được trạm | Trạm quá sát tường (cửa sổ báo đỏ). Dời trạm ra ≥ 0,4 m |
+| Map nhiều chấm nhiễu | `map_clean` (cuối [mục 5](#5-lần-đầu-vẽ-map-lưu-trạm-sạc-s-và-các-trạm-ad)) |
+| `git pull` xung đột `destinations.yaml` | Để file trạm ngoài repo ([mục 2](#2-mỗi-terminal-mới)), rồi `git checkout -- <file>` |
+| Điện thoại không mở được web | Khác wifi, hoặc tường lửa: `sudo ufw allow 8080` |
+| Robot không nghe lệnh | Xem log `asr_node`. Chỗ ồn thì thêm `vad:=silero denoise:=true` |
+
+Tài liệu chi tiết hơn cho từng phần nằm trong README của từng package: `voice_person_perception`,
+`mission_manager`, `navigation_client`, `robot_bringup`.
+
+> **Chưa kiểm chứng trên robot thật:** tự lưu và tự đặt trạm S khi rời dock, phím L và "Khớp
+> tường", vòng đèn. Gặp chỗ không đúng như tài liệu thì báo Hiệp kèm ảnh màn hình cửa sổ trạm và
+> log terminal.
