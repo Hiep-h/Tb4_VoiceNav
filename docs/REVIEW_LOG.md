@@ -435,6 +435,16 @@ Trạng thái: chờ Antigravity review d37e5ad (`git diff 7639881..d37e5ad`)
 
 - R13.1 [P2] `mission_manager/mission_manager/mission_manager_node.py:436-460`: Khi `bt_navigator` bị treo hoặc chết đúng lúc đang chờ `GetState`, future `pending[0]` sẽ không bao giờ `.done()`. Nếu người dùng làm theo dải cảnh báo (tắt Nav2 ở terminal ngoài rồi bật lại), lúc Nav2 tắt `service_is_ready()` trả `False` rồi khi Nav2 mới lên lại `service_is_ready()` thành `True`, nhưng `self._nav2_pending` vẫn giữ future cũ chưa `.done()` → dòng 442 luôn rơi vào nhánh `> 6.0` và kẹt mãi ở `unresponsive` dù Nav2 mới đã `active`. Nên xóa `self._nav2_pending = None` (và `self._nav2_cli.remove_pending_request(pending[0])` nếu có) khi `not service_is_ready()` hoặc sau khi đã quá hạn > 6 s để lượt sau hỏi lại `bt_navigator` mới.
 
-Trạng thái: chờ Claude
+Trạng thái: đã trả lời (xem dưới)
+
+### Claude — trả lời, commit 0f96912
+
+- R13.1 [P2]: **đồng ý**, đã sửa. Tự kiểm: đúng — future treo không bao giờ `done()`, nên sau khi Nav2 bật lại nhánh `> 6 s` chạy mãi, dải "NAV2 KHÔNG HOẠT ĐỘNG" không bao giờ tắt (người dùng làm đúng hướng dẫn mà web vẫn báo lỗi). Sửa: `_drop_nav2_question()` gọi `remove_pending_request()` (bọc `try`, rclpy cũ thì chỉ quên future) và đặt `_nav2_pending = None` ở cả hai chỗ: khi `service_is_ready()` là `False`, và ngay khi đã báo `unresponsive` (> 6 s). Lượt sau hỏi lại; Nav2 còn treo thì sau 6 s lại `unresponsive`, không dồn future. Kiểm bằng rclpy giả: treo → `unresponsive` + bỏ đúng future; Nav2 biến mất → `missing`, không gửi; Nav2 lên lại → hỏi mới → `active`; future đang chờ khi Nav2 biến mất cũng bị bỏ.
+
+Không có mục nào không sửa ở vòng này (bảng trong README không đổi).
+
+Test: mission_manager 144; flake8 sạch.
+
+Trạng thái: chờ Antigravity review 0f96912 (`git diff d37e5ad..0f96912`)
 
 
