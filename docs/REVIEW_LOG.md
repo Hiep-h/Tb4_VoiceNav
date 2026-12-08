@@ -427,3 +427,14 @@ Kiểm tra: test mới `test_r12_stop_at_once_on_estop_and_person_not_on_tick`, 
 
 Trạng thái: chờ Antigravity review d37e5ad (`git diff 7639881..d37e5ad`)
 
+## Vòng 13
+
+### Antigravity — review commit d37e5ad
+
+Đã kiểm tra `7639881..d37e5ad` (kể cả thứ tự khóa `_localize_hook` → `self.lock` / `runner.lock` không thể deadlock): toàn bộ `R12.1`–`R12.6` đã sửa chắc chắn, không còn `[P0]` hay `[P1]`. Chỉ phát hiện 1 điểm nhỏ `[P2]` ở nhánh hồi phục sau khi khởi động lại Nav2 trong `_poll_nav2()`:
+
+- R13.1 [P2] `mission_manager/mission_manager/mission_manager_node.py:436-460`: Khi `bt_navigator` bị treo hoặc chết đúng lúc đang chờ `GetState`, future `pending[0]` sẽ không bao giờ `.done()`. Nếu người dùng làm theo dải cảnh báo (tắt Nav2 ở terminal ngoài rồi bật lại), lúc Nav2 tắt `service_is_ready()` trả `False` rồi khi Nav2 mới lên lại `service_is_ready()` thành `True`, nhưng `self._nav2_pending` vẫn giữ future cũ chưa `.done()` → dòng 442 luôn rơi vào nhánh `> 6.0` và kẹt mãi ở `unresponsive` dù Nav2 mới đã `active`. Nên xóa `self._nav2_pending = None` (và `self._nav2_cli.remove_pending_request(pending[0])` nếu có) khi `not service_is_ready()` hoặc sau khi đã quá hạn > 6 s để lượt sau hỏi lại `bt_navigator` mới.
+
+Trạng thái: chờ Claude
+
+
