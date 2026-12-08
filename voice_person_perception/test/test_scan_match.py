@@ -104,3 +104,14 @@ def test_render_right_draws_scan_and_match_label():
     assert img.getpixel((int(px), int(py))) == sg.SCAN_RED
     assert sg.match_label(0.3) == ('Khớp tường 30%', sg.AMBER)
     assert sg.match_label(0.8)[1] == sg.GREEN and sg.match_label(None) is None
+
+
+def test_occupancy_grid_to_map_image():
+    from voice_person_perception.localize_runner import occupancy_to_grey
+    # 3 wide, 2 high; OccupancyGrid row 0 is the bottom of the map
+    grey = occupancy_to_grey([0, 100, -1,
+                              70, 10, 0], 3, 2)
+    assert grey.tolist() == [[0, 254, 254],              # top row = grid row 1
+                             [254, 0, 205]]
+    field = sm.WallField(grey, 1.0, (0.0, 0.0))
+    assert field.walls == 2

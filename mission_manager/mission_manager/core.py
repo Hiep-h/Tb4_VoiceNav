@@ -263,6 +263,7 @@ class MissionCore:
         self.speech = []             # sentences for the robot to say (node -> /tts/say)
         self.spoken = []             # (t, text) last sentences, for the web
         self.estop = False
+        self.localizing = False      # the robot turns on the spot to find itself (web)
         self.power = {'percent': None, 'charging': False, 'docked': None, 'task': None,
                       'task_since': None, 'waiting_charge': False, 'undock_failed': False,
                       'paused': False,
@@ -994,7 +995,8 @@ class MissionCore:
         self.nav.update(request_id=None, state=NAV_IDLE, distance_remaining_m=None, eta_s=None)
 
     def _start_next(self):
-        if self.active or not self.queue or self.estop or self.power['waiting_charge']:
+        if self.active or not self.queue or self.estop or self.power['waiting_charge'] \
+                or self.localizing:     # turning on the spot: the order waits for it
             return
         task = self.power['task']
         if task == 'TO_DOCK':
@@ -1084,6 +1086,18 @@ class MissionCore:
         out, self.responses = self.responses, []
         return out
 
+    def can_localize(self):
+        """(ok, reason): may the robot turn on the spot to find itself now?"""
+        if self.estop:
+            return False, 'Đang dừng khẩn: bỏ dừng khẩn trước'
+        if self.active:
+            return False, 'Robot đang giao đơn: tự dò khi xong hoặc sau khi hủy đơn'
+        if self.power['task']:
+            return False, f"Robot {TASK_TEXT[self.power['task']]}"
+        if self.power['docked']:
+            return False, 'Robot đang trên dock: bấm "Rời dock" trước'
+        return True, ''
+
     def light_state(self, now=None):
         """(colour, blink) for the Create 3 light ring, or None to give it back to the
         robot. Most urgent first: stop > blocked > waiting for people > moving > done."""
@@ -1100,6 +1114,8 @@ class MissionCore:
             return 'yellow', True                  # waiting for a person: come here
         if state == PAUSED or self.power.get('paused'):
             return 'yellow', False
+        if self.localizing:
+            return 'blue', True                    # turning on the spot by itself
         if state in MOVING or self.power['task']:
             return 'blue', False
         done = [o.updated_at for o in self.orders.values() if o.state == COMPLETED]

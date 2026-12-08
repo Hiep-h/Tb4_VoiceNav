@@ -17,7 +17,7 @@ from collections import deque
 import numpy as np
 from PIL import Image
 
-from mission_manager.core import VOICE, Actor
+from mission_manager.core import SYSTEM, VOICE, Actor
 
 
 def occupancy_png(data, width, height):
@@ -66,6 +66,14 @@ class Bridge:
         self.asr = None               # last /asr_status message
         self.voice_log = deque(maxlen=15)   # what the robot heard and what it did
         self.on_listen = None         # callback(bool): push-to-talk on the robot's microphone
+        # find the robot on the map (AMCL spread + slow turn), started from the web;
+        # callback(bool): start / stop (start may answer (False, why)). The node reports
+        # back with set_localize().
+        self.on_localize = None
+        self.localize = None          # {'state', 'message', 'match', 't'} for the web
+        self.scan = None              # [[x, y], ...] laser points on the map, a few hundred
+        self.match = None             # share of them on a map wall (0..1)
+        self.nav2 = None              # bt_navigator lifecycle state: 'active', 'inactive', ...
         self.web_urls = {}            # {'local', 'lan'}: shown on the page for phones
         # orders left running when the program stopped: closed as FAILED, shown on the web
         # until an operator clears them (goods may still be on the tray)
@@ -207,9 +215,88 @@ class Bridge:
             self._flush()
 
     def tick(self):
+        stop = None
         with self.lock:
             self.core.tick()
+            if self.core.localizing:
+                stop = self._localize_must_stop()
             self._flush()
+        if stop:
+            self.stop_localize(Actor('hệ thống', SYSTEM, 'SYSTEM'), stop)
+
+    # ----- find the robot on the map (web button) -----
+
+    LOCALIZE_FINAL = ('ok', 'unsure', 'mismatch', 'blocked', 'failed', 'stopped')
+
+    def start_localize(self, actor):
+        from mission_manager.core import ADMIN, OPERATOR
+        with self.lock:
+            if actor.role not in (ADMIN, OPERATOR):
+                return {'ok': False, 'reason': 'Chỉ nhân viên hoặc quản trị được cho robot tự dò'}
+            if self.on_localize is None:
+                return {'ok': False, 'reason': 'Không có AMCL/Nav2 Spin để tự dò'}
+            if self.core.localizing:
+                return {'ok': False, 'reason': 'Đang tự dò rồi'}
+            ok, why = self.core.can_localize()
+            if ok and self.nav2 not in (None, 'active'):
+                ok, why = False, f'Nav2 chưa hoạt động (bt_navigator: {self.nav2})'
+            if not ok:
+                return {'ok': False, 'reason': why}
+            self.core.localizing = True
+            self.localize = {'state': 'running', 'message': 'Đang tự dò: robot xoay chậm tại chỗ',
+                             'match': None, 't': self.clock()}
+            self.core._log(f'{actor.label}: cho robot tự dò vị trí')
+            self.store.audit(actor, {'intent': 'LOCALIZE'},
+                             {'decision': 'ACCEPTED', 'reason': ''})
+        res = self.on_localize(True)               # may answer (False, why)
+        if isinstance(res, tuple) and not res[0]:
+            self.set_localize('failed', f'Không tự dò được: {res[1]}')
+            return {'ok': False, 'reason': res[1]}
+        return {'ok': True, 'reason': 'Robot đang xoay chậm tại chỗ để tự dò vị trí'}
+
+    def stop_localize(self, actor, reason=''):
+        with self.lock:
+            if not self.core.localizing:
+                return {'ok': False, 'reason': 'Không có tự dò nào đang chạy'}
+        if self.on_localize is not None:
+            self.on_localize(False)
+        why = reason or f'{actor.label} dừng'
+        self.set_localize('stopped', f'Đã dừng tự dò ({why})')
+        return {'ok': True, 'reason': 'Đã dừng tự dò'}
+
+    def set_localize(self, state, message, match=None):
+        """From the node: progress ('running') or how it ended."""
+        with self.lock:
+            if self.localize is None or not self.core.localizing and state == 'running':
+                return
+            final = state in self.LOCALIZE_FINAL
+            if final and not self.core.localizing:
+                return                           # already ended (stop + late result)
+            self.localize = {'state': state, 'message': message, 'match': match,
+                             't': self.clock()}
+            if final:
+                self.core.localizing = False
+                self.core._log(message)
+                self._flush()
+
+    def set_scan(self, points, match):
+        with self.lock:
+            self.seen['scan'] = self.clock()
+            self.scan, self.match = points, match
+
+    def set_nav2(self, state):
+        with self.lock:
+            self.nav2 = state
+
+    def _localize_must_stop(self):
+        core = self.core
+        if core.estop:
+            return 'dừng khẩn'
+        if core.power['task']:
+            return f"robot {core.power['task'].lower()}"
+        if core.person.get('nearest') is not None:
+            return 'có người ở gần phía trước'
+        return None
 
     def set_robot(self, x, y, yaw):
         with self.lock:
@@ -276,6 +363,11 @@ class Bridge:
                 'listen_available': self.on_listen is not None,
                 'web_urls': self.web_urls,
                 'interrupted': self.interrupted,
+                'localize': self.localize,
+                'localize_available': self.on_localize is not None,
+                'scan': self.scan if now - self.seen.get('scan', -1e9) <= 2.0 else None,
+                'match': self.match if now - self.seen.get('scan', -1e9) <= 2.0 else None,
+                'nav2': self.nav2,
                 'time': now,
             })
             return snap

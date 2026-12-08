@@ -232,3 +232,7 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
   .who #me-name, .lan-url { display: none !important; }
   .steps li { font-size: 11.5px; }
 }
+
+.dot.laser { background: #e0453a; width: 6px; height: 6px; border-radius: 1px; }
+.localize { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.localize.running #localize-text { color: var(--ink); font-weight: 600; }

@@ -394,3 +394,76 @@ def test_charges_csv(setup):
     assert lines[0].startswith('started_at,ended_at,duration_min')
     assert lines[1].endswith('30.0,40.0,70.0,30.0,60.0')
     assert lines[2].endswith('10.0,,90.0,,')
+
+
+# ----- find the robot on the map (web button) -----
+
+def test_localize_button(setup):
+    app, bridge, store, _ = setup
+    calls = []
+    assert client(app, 'an').post('/api/robot/localize', json={'on': True},
+                                  headers=H).status_code == 400        # no AMCL/Spin hook
+    bridge.on_localize = lambda on: calls.append(on)
+    assert client(app, 'xem').post('/api/robot/localize', json={'on': True},
+                                   headers=H).status_code == 403       # viewer
+    bridge.set_nav2('inactive')
+    r = client(app, 'an').post('/api/robot/localize', json={'on': True}, headers=H)
+    assert r.status_code == 400 and 'Nav2' in r.json()['detail']
+    bridge.set_nav2('active')
+    r = client(app, 'an').post('/api/robot/localize', json={'on': True}, headers=H)
+    assert r.status_code == 200 and calls == [True]
+    snap = client(app, 'xem').get('/api/state').json()
+    assert snap['localize']['state'] == 'running' and snap['localize_available']
+    assert client(app, 'an').post('/api/robot/localize', json={'on': True},
+                                  headers=H).status_code == 400        # already running
+    bridge.set_localize('ok', 'Đã tự định vị', 0.8)
+    snap = client(app, 'xem').get('/api/state').json()
+    assert snap['localize']['state'] == 'ok' and not bridge.core.localizing
+    client(app, 'an').post('/api/robot/localize', json={'on': True}, headers=H)
+    r = client(app, 'an').post('/api/robot/localize', json={'on': False}, headers=H)
+    assert r.status_code == 200 and calls == [True, True, False]
+    assert bridge.localize['state'] == 'stopped'
+    bridge.set_localize('ok', 'muộn', 0.9)                   # late result after a stop
+    assert bridge.localize['state'] == 'stopped'
+    assert any(row['intent'] == 'LOCALIZE' for row in store.audit_log())
+
+
+def test_localize_refused_on_the_dock_and_when_start_fails(setup):
+    app, bridge, _, _ = setup
+    bridge.on_localize = lambda on: (False, 'AMCL chưa sẵn sàng') if on else None
+    r = client(app, 'an').post('/api/robot/localize', json={'on': True}, headers=H)
+    assert r.status_code == 400 and 'AMCL' in r.json()['detail']
+    assert not bridge.core.localizing and bridge.localize['state'] == 'failed'
+    bridge.feed_dock_status(True)
+    r = client(app, 'an').post('/api/robot/localize', json={'on': True}, headers=H)
+    assert r.status_code == 400 and 'dock' in r.json()['detail']
+
+
+def test_localize_stops_for_estop_and_people(setup):
+    app, bridge, _, _ = setup
+    calls = []
+    bridge.on_localize = lambda on: calls.append(on)
+    bridge.start_localize(c_actor())
+    bridge.feed_persons({'healthy': True, 'persons': [
+        {'distance_m': 0.5, 'bearing_deg': 0.0, 'approaching': False}]})
+    bridge.tick()
+    assert calls == [True, False] and 'người' in bridge.localize['message']
+    bridge.feed_persons({'healthy': True, 'persons': []})
+    bridge.start_localize(c_actor())
+    bridge.request({'intent': 'EMERGENCY_STOP'}, c_actor())
+    bridge.tick()
+    assert calls[-1] is False and 'dừng khẩn' in bridge.localize['message']
+
+
+def test_scan_and_nav2_state_in_snapshot(setup):
+    app, bridge, _, _ = setup
+    bridge.set_scan([[1.0, 2.0], [1.1, 2.0]], 0.77)
+    bridge.set_nav2('inactive')
+    snap = client(app, 'xem').get('/api/state').json()
+    assert snap['scan'] == [[1.0, 2.0], [1.1, 2.0]] and snap['match'] == 0.77
+    assert snap['nav2'] == 'inactive'
+
+
+def c_actor():
+    from mission_manager.core import OPERATOR, Actor
+    return Actor('an', OPERATOR)

@@ -291,6 +291,9 @@ class MissionManagerNode(Node):
         except ImportError:
             self.get_logger().warn('Không có tf2_ros: web không hiện vị trí robot')
 
+        self._setup_localize(get('map_frame'))
+        self.create_timer(3.0, self._poll_nav2)
+
         self.create_timer(0.5, self.bridge.tick)
         self.create_timer(0.2, self._update_robot)
         self.create_timer(1.0, self._publish_active)
@@ -372,6 +375,71 @@ class MissionManagerNode(Node):
         info = msg.info
         self.bridge.set_map(msg.data, info.width, info.height, info.resolution,
                             info.origin.position.x, info.origin.position.y)
+        if self._localizer is not None:
+            self._localizer.set_map(msg.data, info.width, info.height, info.resolution,
+                                    info.origin.position.x, info.origin.position.y)
+
+    # ----- find the robot on the map (web button), Nav2 health -----
+
+    def _setup_localize(self, map_frame):
+        self._localizer = None
+        if self._tf is None:
+            return
+        try:
+            from voice_person_perception.localize_runner import LocalizeRunner
+        except ImportError as exc:
+            self.get_logger().warn(f'Không có tự dò vị trí trên web: {exc}')
+            return
+        self._localizer = LocalizeRunner(self, self._tf, self.bridge.set_localize,
+                                         map_frame=map_frame)
+        self.bridge.on_localize = self._localize_switch
+        self.create_timer(0.25, self._localize_tick)
+
+    def _localize_switch(self, on):
+        if not on:
+            self._localizer.stop()
+            return None
+        return self._localizer.start()
+
+    def _localize_tick(self):
+        self._localizer.tick()
+        self.bridge.set_scan(*self._localizer.overlay)
+
+    def _clear_costmaps_soon(self, delay_s=1.0):
+        """After /initialpose: AMCL moves the TF first, then the marks of the old (wrong)
+        place are forgotten."""
+        if self._localizer is None:
+            return
+        timer = None
+
+        def once():
+            timer.cancel()
+            self._localizer.clear_costmaps()
+        timer = self.create_timer(delay_s, once)
+
+    def _poll_nav2(self):
+        """bt_navigator not 'active' = Nav2 takes no goal (every delivery is refused)."""
+        try:
+            from lifecycle_msgs.srv import GetState
+        except ImportError:
+            return
+        if getattr(self, '_nav2_cli', None) is None:
+            self._nav2_cli = self.create_client(GetState, '/bt_navigator/get_state')
+        if not self._nav2_cli.service_is_ready():
+            if self.bridge.nav2 is not None:
+                self.bridge.set_nav2('missing')      # it was there: Nav2 went away
+            return
+
+        def done(fut):
+            try:
+                label = fut.result().current_state.label
+            except Exception:  # noqa: BLE001
+                return
+            if label != self.bridge.nav2:
+                log = self.get_logger().info if label == 'active' else self.get_logger().warn
+                log(f'Nav2 bt_navigator: {label}')
+            self.bridge.set_nav2(label)
+        self._nav2_cli.call_async(GetState.Request()).add_done_callback(done)
 
     def _on_camera(self, msg):
         now = self.get_clock().now().nanoseconds * 1e-9
@@ -427,6 +495,7 @@ class MissionManagerNode(Node):
         msg.pose.covariance = cov
         self._initial_pub.publish(msg)
         self.get_logger().info(f'/initialpose: x={x:.2f} y={y:.2f} hướng {math.degrees(yaw):.0f}°')
+        self._clear_costmaps_soon()
 
     def _initial_pose_at_start(self):
         """Until localization answers (TF map->base_link exists), every 2 s for up to 60 s."""

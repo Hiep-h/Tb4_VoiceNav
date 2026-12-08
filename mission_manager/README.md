@@ -76,6 +76,17 @@ Mã băm map không khớp thì `import_stations` dừng (thêm `--force` nếu 
 
 ## Trên trang web có gì
 
+- **Bản đồ**: chấm đỏ là tia laser `/scan` đặt theo vị trí robot hiện tại, chip **"Khớp tường
+  X%"** (xanh ≥ 50 %: vị trí đúng; cam: có thể sai chỗ). **Tự dò vị trí** (nhân viên/quản trị, có
+  hỏi xác nhận): AMCL rải phỏng đoán khắp map, robot xoay chậm tại chỗ (Nav2 Spin) tới khi AMCL
+  chắc **và** tia khớp tường; giống phím L của cửa sổ trạm (`voice_person_perception/
+  localize_runner.py`). Bị chặn khi robot trên dock, đang giao, dừng khẩn hoặc Nav2 không hoạt
+  động; dừng ngay khi bấm DỪNG KHẨN, khi có người lại gần phía trước, hoặc khi robot bắt đầu về
+  dock. Đơn mới chờ dò xong. Vòng đèn xanh dương nhấp nháy trong lúc dò. Sau mỗi lần đặt vị trí
+  (nút, `initial_station`, tự dò xong) bản đồ vật cản Nav2 được xóa sau 1 s (không còn "vật cản
+  ma" khi robot bị nhấc đi chỗ khác).
+- Dải **NAV2 KHÔNG HOẠT ĐỘNG**: `bt_navigator` không ở trạng thái `active` (hỏi lifecycle mỗi 3 s)
+  thì Nav2 từ chối mọi lệnh đi. Tắt rồi bật lại Nav2; kiểm tra không có 2 Nav2 cùng chạy.
 - **DỪNG KHẨN** (góc phải, ai cũng bấm được): hủy goal, gửi vận tốc 0 trong 1,5 s, robot bíp và
   nói "Dừng khẩn cấp". Robot **khóa** tới khi bấm "Bỏ dừng khẩn" rồi "Tiếp tục".
 - **Pin**: % pin, đang sạc / trên dock (từ `/battery_state`, `/dock_status`). Pin dưới
@@ -95,7 +106,7 @@ Mã băm map không khớp thì `import_stations` dừng (thêm `--force` nếu 
   hỏi pin 1–4 tiếng bíp ngắn (< 25 %, < 50 %, < 75 %, ≥ 75 %).
 - **Vòng đèn 6 bóng của robot** (Create 3, `lightring:=true`), nhìn từ xa biết robot đang làm gì:
   **đỏ nhấp nháy** dừng khẩn; **đỏ** dừng vì có người / bị chặn / trên dock mà không sạc;
-  **vàng nhấp nháy** chờ bỏ hàng hoặc nhận hàng (lại gần robot); **vàng** tạm dừng; **xanh dương**
+  **vàng nhấp nháy** chờ bỏ hàng hoặc nhận hàng (lại gần robot); **vàng** tạm dừng; **xanh dương nhấp nháy** đang tự dò vị trí; **xanh dương**
   đang đi (cả về dock); **xanh lá** 5 s sau khi giao xong. Rảnh hoặc đang sạc: trả đèn cho Create 3
   (nó tự hiện mức sạc, lỗi). Tắt mission_manager cũng trả đèn lại.
 - **Hỏi pin bằng giọng nói**: "pin còn bao nhiêu", "kiểm tra pin"… → "Pin còn 65 phần trăm,

@@ -223,6 +223,7 @@ function render() {
   renderUrl();
   renderPower();
   renderInterrupted();
+  renderLocalize();
   renderVoiceRobot();
   renderActive();
   renderCreate();
@@ -426,6 +427,52 @@ function renderUrl() {
     box.replaceChildren('Điện thoại: ', el('b', {}, lan.replace(/^https?:\/\//, '')));
   }
 }
+
+function renderLocalize() {
+  // Nav2 that takes no goal: say so, not "the station is blocked"
+  const bad = snap.nav2 && snap.nav2 !== 'active';
+  $('#nav2-banner').hidden = !bad;
+  if (bad) {
+    $('#nav2-text').textContent = `bt_navigator: ${snap.nav2}. Robot không nhận lệnh đi (đơn sẽ thất bại). ` +
+      'Tắt lệnh demo / Nav2 rồi chạy lại, kiểm tra không có 2 Nav2 cùng chạy.';
+  }
+  const m = snap.match;
+  const chip = $('#match-chip');
+  chip.hidden = m === null || m === undefined;
+  if (!chip.hidden) {
+    chip.textContent = `Khớp tường ${Math.round(m * 100)}%`;
+    chip.className = 'chip ' + (m >= 0.5 ? 'ok' : 'wait');
+    chip.title = m >= 0.5 ? 'Tia laser trùng tường trên map: vị trí robot đúng'
+      : 'Tia laser lệch tường: vị trí robot trên map có thể sai (tự dò hoặc chọn "Robot đang đứng ở")';
+  }
+  $('#localize-row').hidden = !snap.localize_available || !isOperator();
+  const L = snap.localize;
+  const running = !!(L && L.state === 'running');
+  $('#localize-row').classList.toggle('running', running);
+  $('#btn-localize').textContent = running ? 'Dừng dò' : 'Tự dò vị trí';
+  $('#btn-localize').classList.toggle('danger', running);
+  const p = snap.power || {};
+  const why = running ? '' : bad ? 'Nav2 chưa hoạt động'
+    : snap.estop ? 'Đang dừng khẩn' : snap.active ? 'Robot đang giao đơn'
+    : p.task ? 'Robot đang về / rời dock' : p.docked ? 'Robot đang trên dock: bấm "Rời dock" trước' : '';
+  $('#btn-localize').disabled = !!why;
+  $('#btn-localize').title = why;
+  if (L) {
+    const fresh = running || snap.time - L.t < 60;
+    $('#localize-text').textContent = fresh ? L.message
+      : 'Robot lạc trên map: xoay chậm tại chỗ để tự tìm lại vị trí';
+  }
+}
+
+$('#btn-localize').addEventListener('click', async () => {
+  const running = snap && snap.localize && snap.localize.state === 'running';
+  if (!running && !window.confirm('Robot sẽ tự XOAY tại chỗ (tối đa 2 vòng) để tìm lại vị trí trên map.\n' +
+                                  'Cho người đứng cách robot ít nhất 0,5 m. Tiếp tục?')) return;
+  try {
+    const r = await api('POST', '/api/robot/localize', { on: !running });
+    toast(r.reason, 'ok'); poll();
+  } catch (e) { toast(e.message, 'err'); }
+});
 
 function renderInterrupted() {
   // orders left running when mission_manager stopped (closed as FAILED on restart)
@@ -631,6 +678,11 @@ function drawMap() {
     ctx.font = '700 14px system-ui, sans-serif';
     ctx.lineWidth = 3; ctx.strokeStyle = theme.halo;
     ctx.strokeText(s.id, x + 11, y - 8); ctx.fillStyle = theme.ink; ctx.fillText(s.id, x + 11, y - 8);
+  }
+
+  if (snap.scan) {                       // laser points where the robot thinks it is
+    ctx.fillStyle = '#e0453a';
+    for (const [sx, sy] of snap.scan) { const [x, y] = P(sx, sy); ctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
   }
 
   for (const p of snap.persons || []) {

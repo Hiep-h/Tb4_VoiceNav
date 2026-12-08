@@ -295,7 +295,8 @@ Dấu hiệu:
 - "Khớp tường" cam.
 - Nav2 đi lung tung.
 
-Cách sửa, từ nhanh tới chậm:
+Cách sửa, từ nhanh tới chậm (trong cửa sổ trạm; khi chạy cả hệ thống thì dùng web, xem cuối
+mục):
 
 | Cách | Khi nào |
 |---|---|
@@ -312,6 +313,20 @@ Khi dùng **L**:
 - Bấm **L** lần nữa để dừng.
 
 **L** không chạy khi robot còn trên dock. Rời dock trước.
+
+**Khi chạy cả hệ thống (không có cửa sổ trạm), dùng web:**
+
+- Bản đồ web vẽ **chấm đỏ** là tia laser. Chip **"Khớp tường X%"** cam là robot đang sai chỗ.
+- Biết robot đứng ở trạm nào: chọn trạm ở **"Robot đang đứng ở"**, bấm **Đặt vị trí robot**.
+- Không biết: bấm **Tự dò vị trí**, xác nhận. Robot xoay chậm tại chỗ giống phím L, kết quả hiện
+  ngay cạnh nút. Bấm **Dừng dò** để dừng.
+- Nút chỉ dành cho nhân viên/quản trị. Nút bị khóa khi robot trên dock, đang giao đơn, đang dừng
+  khẩn, hoặc Nav2 không hoạt động. Đang dò mà có người lại gần phía trước, hoặc bấm DỪNG KHẨN,
+  thì robot dừng dò ngay. Đơn mới tạo trong lúc dò thì chờ dò xong rồi mới chạy.
+
+Sau mỗi lần báo lại vị trí (I, R, L, nút web), bản đồ vật cản của Nav2 được tự xóa sau 1 giây.
+Vì vậy nhấc robot sang chỗ khác rồi báo lại vị trí thì không còn bị kẹt vì "vật cản ma" vẽ theo
+vị trí sai trước đó.
 
 ---
 
@@ -356,6 +371,12 @@ ros2 run robot_bringup robot_check --stage demo --stations $DEST --camera <topic
 Nút **DỪNG KHẨN** trên web ai cũng bấm được. Robot dừng và khóa tới khi bấm "Bỏ dừng khẩn" rồi
 "Tiếp tục".
 
+Web hiện dải **"NAV2 KHÔNG HOẠT ĐỘNG"**: phần nhận lệnh đi của Nav2 (`bt_navigator`) đã tắt,
+mọi đơn sẽ thất bại. Tắt lệnh demo rồi chạy lại. Xem dòng Nav2 trong [mục 13](#13-lỗi-hay-gặp).
+
+Robot lạc vị trí giữa buổi: xem cuối [mục 8](#8-robot-không-biết-mình-ở-đâu) (nút **Tự dò vị
+trí** trên web).
+
 Lần mở lại mà web hiện dải đỏ **"ĐƠN BỊ GIÁN ĐOẠN"**: lần trước chương trình tắt giữa lúc đang
 giao. Kiểm tra khay xem còn hàng không rồi bấm **"Đã kiểm tra khay"**.
 
@@ -394,6 +415,7 @@ vòng đèn 6 bóng.
 | Vàng nhấp nháy | Đang chờ bỏ hàng hoặc nhận hàng: **lại gần robot** |
 | Vàng | Tạm dừng |
 | Xanh dương | Đang đi (cả lúc về dock) |
+| Xanh dương nhấp nháy | Đang tự dò vị trí (xoay tại chỗ, nút trên web) |
 | Xanh lá (5 s) | Vừa giao xong |
 | Đèn mặc định của Create 3 | Rảnh hoặc đang sạc (Create 3 tự hiện mức sạc và lỗi) |
 
@@ -435,7 +457,8 @@ robot. Người tránh ra khoảng 2 giây thì robot đi tiếp.
 | "Khớp tường" cam, chấm đỏ lệch tường | Robot sai chỗ trên map. Dùng I / R / L ([mục 8](#8-robot-không-biết-mình-ở-đâu)) |
 | Lệnh "về sạc" bị từ chối | Thiếu `dock_station:=S` hoặc file trạm chưa có S |
 | Trên dock mà báo **không sạc** | Dock chưa cắm điện, robot nằm lệch. Đẩy robot vào lại |
-| Nav2 không tới được trạm | Trạm quá sát tường (cửa sổ báo đỏ). Dời trạm ra ≥ 0,4 m |
+| "Nav2 KHÔNG NHẬN lệnh đi" (cửa sổ trạm) / dải "NAV2 KHÔNG HOẠT ĐỘNG" (web) | `bt_navigator` đã tắt, **không phải trạm có vật cản**. Tắt hết Nav2 (cửa sổ: **0**; demo: Ctrl+C), kiểm tra `ros2 node list \| grep bt_navigator` không còn gì, rồi bật lại **một** Nav2. Hay gặp nhất: 2 Nav2 cùng chạy (cửa sổ trạm + script của Đức, hoặc 2 laptop). Không kích hoạt riêng `bt_navigator` bằng tay |
+| "Không tới được trạm (Nav2 báo lỗi 6)" | Đường bị chặn thật, hoặc trạm quá sát tường (cửa sổ báo đỏ): dời trạm ra ≥ 0,4 m. Robot vừa bị nhấc đi chỗ khác thì báo lại vị trí (I / R / L hoặc nút web) |
 | Map nhiều chấm nhiễu | `map_clean` (cuối [mục 5](#5-lần-đầu-vẽ-map-lưu-trạm-sạc-s-và-các-trạm-ad)) |
 | `git pull` xung đột `destinations.yaml` | Để file trạm ngoài repo ([mục 2](#2-mỗi-terminal-mới)), rồi `git checkout -- <file>` |
 | Điện thoại không mở được web | Khác wifi, hoặc tường lửa: `sudo ufw allow 8080` |

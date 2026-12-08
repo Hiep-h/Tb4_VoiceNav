@@ -172,6 +172,17 @@ class StationMarkerGui(Node):
         from std_srvs.srv import Empty
         self._global_cli = self.create_client(Empty, '/reinitialize_global_localization')
         self._nomotion_cli = self.create_client(Empty, '/request_nomotion_update')
+        # after the robot was placed again (I, R, L, S, last pose): forget the obstacles
+        # marked while AMCL had it in the wrong place ("phantom obstacles")
+        self._clear_clients, self._clear_due = [], None
+        try:
+            from nav2_msgs.srv import ClearEntireCostmap
+            self._clear_clients = [
+                (self.create_client(ClearEntireCostmap, name), ClearEntireCostmap)
+                for name in ('/global_costmap/clear_entirely_global_costmap',
+                             '/local_costmap/clear_entirely_local_costmap')]
+        except ImportError:
+            pass
         self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self._on_amcl_pose,
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                                             reliability=ReliabilityPolicy.RELIABLE))
@@ -470,6 +481,7 @@ class StationMarkerGui(Node):
                 if handle is not None:
                     handle.cancel_goal_async()
             elif action == 'done_ok':
+                self.clear_costmaps()
                 self.say('Đã tự định vị: kiểm tra chấm robot trên map đúng chỗ, rồi chọn trạm '
                          'bấm G.', gr.GREEN)
             elif action == 'done_unsure':
@@ -489,6 +501,12 @@ class StationMarkerGui(Node):
             elif action == 'done_failed':
                 self.say('AMCL không trả lời lệnh tự dò: kiểm tra Nav2/AMCL rồi bấm L lại, '
                          'hoặc chỉ bằng R.', gr.RED)
+
+    def clear_costmaps(self):
+        self._clear_due = None
+        for client, kind in self._clear_clients:
+            if client.service_is_ready():
+                client.call_async(kind.Request())
 
     def _send_spin(self):
         if self._spin_client is None or not self._spin_client.server_is_ready():
@@ -805,6 +823,7 @@ class StationMarkerGui(Node):
         cov[35] = math.radians(30 if loose else 15) ** 2
         msg.pose.covariance = cov
         self.initial_pub.publish(msg)
+        self._clear_due = time.monotonic() + 1.0     # once AMCL moved the TF there
         if check:
             self.pose_check.arm(time.monotonic())   # does the scan fit there? (a moment)
         else:
@@ -863,7 +882,9 @@ class StationMarkerGui(Node):
     def _on_goal_response(self, future):
         handle = future.result()
         if handle is None or not handle.accepted:
-            self.say('Nav2 từ chối đích (trạm nằm trong vật cản?).', gr.RED)
+            self.say('Nav2 KHÔNG NHẬN lệnh đi (bt_navigator không chạy?): bấm Dừng [0] rồi '
+                     'Chạy Nav2 [2]; kiểm tra không có 2 Nav2 cùng chạy. '
+                     '(Không phải do trạm có vật cản.)', gr.RED)
             self.goal_station = None
             return
         self.goal_handle = handle
@@ -878,7 +899,9 @@ class StationMarkerGui(Node):
         elif status == 5:    # CANCELED
             pass
         else:
-            self.say(f'Không tới được trạm {station} (Nav2 báo lỗi {status}).', gr.RED)
+            self.say(f'Không tới được trạm {station} (Nav2 báo lỗi {status}): đường bị chặn '
+                     'hoặc trạm quá sát tường. Robot vừa bị dời chỗ thì báo lại vị trí '
+                     '(I / R / L) rồi đi lại.', gr.RED)
 
     def cancel_goal(self):
         handle = self.goal_handle
@@ -980,6 +1003,8 @@ class StationMarkerGui(Node):
         with self._glocal_lock:
             actions = self.glocal.tick(time.monotonic())
         self._do_glocal(actions)
+        if self._clear_due is not None and time.monotonic() >= self._clear_due:
+            self.clear_costmaps()
         if not self.glocal.active:
             self.go_home(robot)
             self.auto_localize(robot)

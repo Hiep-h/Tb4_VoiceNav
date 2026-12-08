@@ -895,3 +895,25 @@ def test_person_walking_towards_the_robot_stops_it_earlier(mm):
     m2 = c.MissionCore({'A': True}, session='x', stop_distance_m=0.8,
                        approach_stop_distance_m=0.5)
     assert m2.approach_stop_distance_m == 0.8              # never closer than the normal stop
+
+
+# ----- find the robot on the map from the web -----
+
+def test_can_localize_only_when_idle_off_the_dock(mm):
+    assert mm.can_localize() == (True, '')
+    mm.on_dock_status(True)
+    ok, why = mm.can_localize()
+    assert not ok and 'dock' in why
+    mm.on_dock_status(False)
+    create(mm)
+    assert not mm.can_localize()[0]                        # delivering
+
+
+def test_order_waits_while_the_robot_turns_to_find_itself(mm):
+    mm.localizing = True
+    assert mm.light_state() == ('blue', True)
+    create(mm)
+    assert mm.active is None and len(mm.queue) == 1       # queued, not started
+    mm.localizing = False
+    mm.tick()
+    assert mm.active is not None
