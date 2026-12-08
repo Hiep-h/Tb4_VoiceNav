@@ -454,7 +454,8 @@ function renderLocalize() {
   const p = snap.power || {};
   const why = running ? '' : bad ? 'Nav2 chưa hoạt động'
     : snap.estop ? 'Đang dừng khẩn' : snap.active ? 'Robot đang giao đơn'
-    : p.task ? 'Robot đang về / rời dock' : p.docked ? 'Robot đang trên dock: bấm "Rời dock" trước' : '';
+    : p.task ? 'Robot đang về / rời dock' : p.docked ? 'Robot đang trên dock: bấm "Rời dock" trước'
+    : (snap.person && snap.person.nearest) ? 'Có người ở gần phía trước robot' : '';
   $('#btn-localize').disabled = !!why;
   $('#btn-localize').title = why;
   if (L) {
@@ -507,8 +508,9 @@ function renderPower() {
   bat.className = `battery ${low ? 'low' : p.charging ? 'charging' : ''}`;
   bat.title = p.no_charge ? 'Robot trên dock nhưng không sạc: kiểm tra dock đã cắm điện, robot nằm đúng chỗ'
     : p.waiting_charge ? 'Pin yếu: robot không nhận đơn mới tới khi sạc đủ' : '';
-  $('#btn-dock').disabled = !!snap.active || !!p.task || p.docked === true;
-  $('#btn-undock').disabled = !!p.task || p.docked === false;
+  const turning = !!(snap.localize && snap.localize.state === 'running');
+  $('#btn-dock').disabled = !!snap.active || !!p.task || p.docked === true || turning;
+  $('#btn-undock').disabled = !!p.task || p.docked === false || turning;
 }
 
 $('#btn-estop').addEventListener('click', () => send({ intent: 'EMERGENCY_STOP' }));

@@ -467,3 +467,80 @@ def test_scan_and_nav2_state_in_snapshot(setup):
 def c_actor():
     from mission_manager.core import OPERATOR, Actor
     return Actor('an', OPERATOR)
+
+
+# ----- review round 12 -----
+
+def test_r12_stop_at_once_on_estop_and_person_not_on_tick(setup):
+    app, bridge, _, _ = setup
+    calls = []
+    bridge.on_localize = lambda on: calls.append(on)
+    bridge.start_localize(c_actor())
+    bridge.request({'intent': 'EMERGENCY_STOP'}, c_actor())          # no tick()
+    assert calls == [True, False] and not bridge.core.localizing
+    bridge.request({'intent': 'RELEASE_STOP'}, c_actor())
+    bridge.start_localize(c_actor())
+    bridge.feed_persons({'healthy': True, 'persons': [
+        {'distance_m': 0.5, 'bearing_deg': 0.0, 'approaching': False}]})  # no tick()
+    assert calls[-1] is False and not bridge.core.localizing
+    r = bridge.start_localize(c_actor())                                 # person still there
+    assert not r['ok'] and 'người' in r['reason']
+
+
+def test_r12_no_dock_trips_or_manual_pose_while_turning(setup):
+    app, bridge, _, _ = setup
+    calls, poses = [], []
+    bridge.on_localize = lambda on: calls.append(on)
+    bridge.on_initial_pose = lambda x, y, yaw: poses.append((x, y))
+    bridge.start_localize(c_actor())
+    for intent in ('GO_DOCK', 'UNDOCK'):
+        out = bridge.request({'intent': intent}, c_actor())
+        assert out['decision'] == 'REJECTED' and 'tự dò' in out['reason']
+    bridge.core.power['waiting_charge'] = True                         # low battery
+    bridge.tick()
+    assert bridge.core.power['task'] is None and bridge.core.localizing
+    out = bridge.initial_pose('A', c_actor())
+    assert out['ok'] and calls == [True, False] and poses              # stopped first
+    assert bridge.localize['state'] == 'stopped'
+
+
+def test_r12_stop_that_comes_before_the_start_hook_leaves_nothing_running(setup):
+    app, bridge, store, _ = setup
+    calls = []
+
+    def hook(on):
+        calls.append(on)
+    bridge.on_localize = hook
+    # a stop sneaks in after start_localize marked 'localizing' but before its hook
+    real = bridge._localize_hook
+
+    class Sneaky:
+        def __enter__(self):
+            if not calls:                                   # first entry = the start
+                bridge._localize_hook = real
+                bridge.stop_localize(c_actor(), 'giữa chừng')
+            return real.__enter__()
+
+        def __exit__(self, *a):
+            return real.__exit__(*a)
+    bridge._localize_hook = Sneaky()
+    r = bridge.start_localize(c_actor())
+    assert not r['ok'] and True not in calls and not bridge.core.localizing
+    assert all(row['decision'] != 'ACCEPTED' for row in store.audit_log()
+               if row['intent'] == 'LOCALIZE')
+
+
+def test_r12_failed_start_is_audited_as_failed(setup):
+    app, bridge, store, _ = setup
+    bridge.on_localize = lambda on: (False, 'thiếu /spin') if on else None
+    bridge.start_localize(c_actor())
+    rows = [r for r in store.audit_log() if r['intent'] == 'LOCALIZE']
+    assert rows and rows[0]['decision'] == 'FAILED'
+
+
+def test_r12_no_scan_is_not_seen(setup):
+    app, bridge, _, _ = setup
+    bridge.set_scan(None, None)
+    assert 'scan' not in bridge.seen
+    bridge.set_scan([[0.0, 0.0]], 0.5)
+    assert 'scan' in bridge.seen

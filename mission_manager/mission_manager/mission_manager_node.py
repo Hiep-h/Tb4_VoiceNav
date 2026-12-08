@@ -383,6 +383,8 @@ class MissionManagerNode(Node):
 
     def _setup_localize(self, map_frame):
         self._localizer = None
+        self._clear_due = None          # when to clear the Nav2 costmaps (ROS thread does it)
+        self._nav2_pending = None       # (future, sent_at) of the bt_navigator state question
         if self._tf is None:
             return
         try:
@@ -404,18 +406,25 @@ class MissionManagerNode(Node):
     def _localize_tick(self):
         self._localizer.tick()
         self.bridge.set_scan(*self._localizer.overlay)
+        if self._clear_due is not None and time.monotonic() >= self._clear_due:
+            self._clear_due = None
+            self._localizer.clear_costmaps()
 
     def _clear_costmaps_soon(self, delay_s=1.0):
         """After /initialpose: AMCL moves the TF first, then the marks of the old (wrong)
-        place are forgotten."""
-        if self._localizer is None:
-            return
-        timer = None
+        place are forgotten. Only notes the time: may be called from the web thread, the
+        clearing itself runs in _localize_tick on the ROS thread."""
+        self._clear_due = time.monotonic() + delay_s
 
-        def once():
-            timer.cancel()
-            self._localizer.clear_costmaps()
-        timer = self.create_timer(delay_s, once)
+    def stop_localize_for_exit(self):
+        """Shutting down while turning: cancel /spin and give the cancel time to reach
+        Nav2, or an external Nav2 keeps turning the robot."""
+        if self._localizer is not None and self._localizer.active:
+            try:
+                self._localizer.stop()
+                time.sleep(0.3)
+            except Exception as exc:  # noqa: BLE001 - best effort while shutting down
+                print(f'Không hủy được /spin khi tắt: {exc}')
 
     def _poll_nav2(self):
         """bt_navigator not 'active' = Nav2 takes no goal (every delivery is refused)."""
@@ -429,6 +438,13 @@ class MissionManagerNode(Node):
             if self.bridge.nav2 is not None:
                 self.bridge.set_nav2('missing')      # it was there: Nav2 went away
             return
+        pending = getattr(self, '_nav2_pending', None)
+        if pending is not None and not pending[0].done():
+            if time.monotonic() - pending[1] > 6.0:  # advertised but not answering: hung
+                if self.bridge.nav2 != 'unresponsive':
+                    self.get_logger().warn('Nav2 bt_navigator không trả lời get_state')
+                self.bridge.set_nav2('unresponsive')
+            return                                   # one question at a time
 
         def done(fut):
             try:
@@ -439,7 +455,9 @@ class MissionManagerNode(Node):
                 log = self.get_logger().info if label == 'active' else self.get_logger().warn
                 log(f'Nav2 bt_navigator: {label}')
             self.bridge.set_nav2(label)
-        self._nav2_cli.call_async(GetState.Request()).add_done_callback(done)
+        future = self._nav2_cli.call_async(GetState.Request())
+        self._nav2_pending = (future, time.monotonic())
+        future.add_done_callback(done)
 
     def _on_camera(self, msg):
         now = self.get_clock().now().nanoseconds * 1e-9
@@ -754,6 +772,7 @@ def main(args=None):
     finally:
         node.stop_web()
         if rclpy.ok():
+            node.stop_localize_for_exit()
             node.release_light()
         node.destroy_node()
         if rclpy.ok():

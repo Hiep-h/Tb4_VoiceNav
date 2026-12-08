@@ -70,6 +70,8 @@ class Bridge:
         # callback(bool): start / stop (start may answer (False, why)). The node reports
         # back with set_localize().
         self.on_localize = None
+        self._localize_hook = threading.Lock()   # start/stop hooks never run interleaved
+        self._localize_session = 0
         self.localize = None          # {'state', 'message', 'match', 't'} for the web
         self.scan = None              # [[x, y], ...] laser points on the map, a few hundred
         self.match = None             # share of them on a map wall (0..1)
@@ -87,7 +89,8 @@ class Bridge:
             if not out.get('duplicate'):
                 self.store.audit(actor, req, out)
             self._flush()
-            return out
+        self._stop_localize_if_needed()          # an emergency stop ends /spin at once
+        return out
 
     def decide_voice(self, voice_id, approve, actor, overrides=None):
         with self.lock:
@@ -116,6 +119,7 @@ class Bridge:
             return {'ok': False, 'reason': f'Trạm {sid} chưa có tọa độ'}
         if self.on_initial_pose is None:
             return {'ok': False, 'reason': 'Không gửi được /initialpose'}
+        self.stop_localize(actor, 'đặt vị trí bằng tay')   # no-op when not running
         pose = station['pose']
         self.on_initial_pose(pose['x'], pose['y'], pose['yaw'])
         with self.lock:
@@ -213,16 +217,19 @@ class Bridge:
             self.persons = msg
             self.core.on_persons(msg)
             self._flush()
+        self._stop_localize_if_needed()          # someone close: stop turning now
 
     def tick(self):
-        stop = None
         with self.lock:
             self.core.tick()
-            if self.core.localizing:
-                stop = self._localize_must_stop()
             self._flush()
-        if stop:
-            self.stop_localize(Actor('hệ thống', SYSTEM, 'SYSTEM'), stop)
+        self._stop_localize_if_needed()
+
+    def _stop_localize_if_needed(self):
+        with self.lock:
+            why = self._localize_must_stop() if self.core.localizing else None
+        if why:
+            self.stop_localize(Actor('hệ thống', SYSTEM, 'SYSTEM'), why)
 
     # ----- find the robot on the map (web button) -----
 
@@ -243,25 +250,38 @@ class Bridge:
             if not ok:
                 return {'ok': False, 'reason': why}
             self.core.localizing = True
+            self._localize_session += 1
+            session = self._localize_session
             self.localize = {'state': 'running', 'message': 'Đang tự dò: robot xoay chậm tại chỗ',
                              'match': None, 't': self.clock()}
+        # start and stop hooks one at a time: a stop that came first leaves nothing to
+        # start; one that comes later finds the spin running and cancels it
+        with self._localize_hook:
+            with self.lock:
+                stopped = not self.core.localizing or self._localize_session != session
+            res = None if stopped else self.on_localize(True)     # may answer (False, why)
+        if stopped:
+            return {'ok': False, 'reason': 'Đã dừng trước khi robot kịp xoay'}
+        if isinstance(res, tuple) and not res[0]:
+            self.set_localize('failed', f'Không tự dò được: {res[1]}')
+            self.store.audit(actor, {'intent': 'LOCALIZE'},
+                             {'decision': 'FAILED', 'reason': res[1]})
+            return {'ok': False, 'reason': res[1]}
+        with self.lock:
             self.core._log(f'{actor.label}: cho robot tự dò vị trí')
             self.store.audit(actor, {'intent': 'LOCALIZE'},
                              {'decision': 'ACCEPTED', 'reason': ''})
-        res = self.on_localize(True)               # may answer (False, why)
-        if isinstance(res, tuple) and not res[0]:
-            self.set_localize('failed', f'Không tự dò được: {res[1]}')
-            return {'ok': False, 'reason': res[1]}
         return {'ok': True, 'reason': 'Robot đang xoay chậm tại chỗ để tự dò vị trí'}
 
     def stop_localize(self, actor, reason=''):
-        with self.lock:
-            if not self.core.localizing:
-                return {'ok': False, 'reason': 'Không có tự dò nào đang chạy'}
-        if self.on_localize is not None:
-            self.on_localize(False)
-        why = reason or f'{actor.label} dừng'
-        self.set_localize('stopped', f'Đã dừng tự dò ({why})')
+        with self._localize_hook:
+            with self.lock:
+                if not self.core.localizing:
+                    return {'ok': False, 'reason': 'Không có tự dò nào đang chạy'}
+            if self.on_localize is not None:
+                self.on_localize(False)
+            why = reason or f'{actor.label} dừng'
+            self.set_localize('stopped', f'Đã dừng tự dò ({why})')
         return {'ok': True, 'reason': 'Đã dừng tự dò'}
 
     def set_localize(self, state, message, match=None):
@@ -281,7 +301,8 @@ class Bridge:
 
     def set_scan(self, points, match):
         with self.lock:
-            self.seen['scan'] = self.clock()
+            if points is not None:               # 'seen' only for a real laser picture
+                self.seen['scan'] = self.clock()
             self.scan, self.match = points, match
 
     def set_nav2(self, state):

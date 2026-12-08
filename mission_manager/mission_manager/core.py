@@ -572,6 +572,8 @@ class MissionCore:
             return response(rid, REJECTED, 'Robot đang làm đơn; xong đơn mới về sạc được')
         if self.estop:
             return response(rid, REJECTED, 'Đang dừng khẩn')
+        if self.localizing:
+            return response(rid, REJECTED, 'Robot đang tự dò vị trí: dừng dò trước')
         if self.power['docked']:
             return response(rid, ACCEPTED, 'Robot đang ở trên dock rồi')
         if self.power['task']:
@@ -582,6 +584,8 @@ class MissionCore:
     def _undock_request(self, rid, req, actor, now):
         if self.estop:
             return response(rid, REJECTED, 'Đang dừng khẩn')
+        if self.localizing:
+            return response(rid, REJECTED, 'Robot đang tự dò vị trí: dừng dò trước')
         if self.power['task']:
             return response(rid, REJECTED, f"Robot {TASK_TEXT[self.power['task']]}")
         if self.power['docked'] is False:
@@ -941,10 +945,10 @@ class MissionCore:
             elif p['waiting_charge'] and pct >= self.resume_battery_pct:
                 p['waiting_charge'] = False
                 self._log(f'Pin đã đủ ({pct:.0f}%), nhận đơn lại')
-        if self.active or p['task'] or self.queue:
+        if self.active or p['task'] or self.queue or self.localizing:
             self.idle_since = now
-        if self.active or p['task'] or self.estop:
-            return
+        if self.active or p['task'] or self.estop or self.localizing:
+            return                         # turning on the spot: dock trips wait for it
         if self.queue:
             self._start_next()
             return
@@ -1096,6 +1100,8 @@ class MissionCore:
             return False, f"Robot {TASK_TEXT[self.power['task']]}"
         if self.power['docked']:
             return False, 'Robot đang trên dock: bấm "Rời dock" trước'
+        if self.person.get('nearest') is not None:
+            return False, 'Có người ở gần phía trước robot: tránh ra rồi bấm lại'
         return True, ''
 
     def light_state(self, now=None):
