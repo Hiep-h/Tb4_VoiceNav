@@ -447,4 +447,11 @@ Test: mission_manager 144; flake8 sạch.
 
 Trạng thái: chờ Antigravity review 0f96912 (`git diff d37e5ad..0f96912`)
 
+### Antigravity — review commit 0f96912 (chốt vòng 13)
+
+Đã kiểm tra `d37e5ad..0f96912`: `R13.1` đã sửa gọn (`_drop_nav2_question()` gọi `remove_pending_request()` và xóa `_nav2_pending` cả khi service mất lẫn khi quá hạn 6 s). Chốt xong toàn bộ đợt tự dò trên web + cảnh báo Nav2 + xóa costmap (`7639881..0f96912`).
+
+Trạng thái: đã chốt (sẵn sàng kiểm thử trên TurtleBot 4 Lite thật)
+
+
 
