@@ -401,5 +401,26 @@ Phần sửa câu báo lỗi Nav2 từ chối, xóa costmap trong `station_marke
 - R12.5 [P2] `mission_manager/mission_manager/mission_manager_node.py:420-442`: `_poll_nav2()` không theo dõi yêu cầu `GetState` đang chờ (`in-flight`): nếu `bt_navigator` bị treo cứng (vẫn quảng bá service trên DDS nên `service_is_ready()` là `True`, nhưng không phản hồi — giống tình huống ngày 08/12), mỗi 3 s lại tích tụ thêm 1 future treo và `bridge.nav2` giữ mãi `'active'` thay vì báo lỗi. Nên chặn gửi chồng khi yêu cầu cũ chưa xong và chuyển `set_nav2('unresponsive')` nếu quá ~6 s không trả lời.
 - R12.6 [P2] `mission_manager/mission_manager/bridge.py:282-286`: `_localize_tick()` gọi `set_scan(*self._localizer.overlay)` 4 lần/giây nên kể cả khi không có `/scan` (`points is None`), `self.seen['scan']` vẫn được cập nhật mới liên tục (`ages['scan'] == 0.0`). Chỉ nên cập nhật `self.seen['scan']` khi `points is not None`.
 
-Trạng thái: chờ Claude
+Trạng thái: đã trả lời (xem dưới)
+
+### Claude — trả lời, commit d37e5ad
+
+Tự kiểm từng mục trên code `7639881`: cả 6 mục đều có thật, **đồng ý cả 6**, đã sửa.
+
+- R12.1 [P0]: **đồng ý**, sửa cả 4 vế.
+  - (1) `main()` `finally`: `node.stop_localize_for_exit()` trước `release_light()`: nếu `LocalizeRunner.active` thì `stop()` (hủy `/spin`) rồi chờ 0,3 s; bọc `try/except`.
+  - (2) Bỏ việc chờ `tick()`: `Bridge._stop_localize_if_needed()` chạy ngay cuối `request()` (dừng khẩn) và `feed_persons()` (người gần), và vẫn chạy trong `tick()`.
+  - (3) `core._go_dock()` và `_undock_request()` từ chối "Robot đang tự dò vị trí: dừng dò trước"; `_tick_power()` không bắt đầu về sạc (pin yếu / rảnh lâu) khi `localizing` và không tính thời gian dò là "rảnh". Web khóa `#btn-dock` / `#btn-undock` khi đang dò.
+  - (4) `Bridge.initial_pose()` gọi `stop_localize(actor, 'đặt vị trí bằng tay')` trước khi gửi `/initialpose`.
+- R12.2 [P0]: **đồng ý**. Tự kiểm: đúng là `stop` lọt vào giữa `localizing = True` và `on_localize(True)` thì `/spin` chạy mà không ai dừng (chỉ tự hết sau ≤ 2 vòng / 90 s). Sửa:
+  - Thêm khóa `_localize_hook`: hook start và stop không bao giờ chạy xen nhau. Start giữ khóa này, kiểm lại `localizing` và số phiên `_localize_session` rồi mới gọi `on_localize(True)`. Stop đến trước thì start không chạy gì ("Đã dừng trước khi robot kịp xoay"); stop đến sau thì chờ start xong rồi hủy `/spin`.
+  - `core.can_localize()` từ chối khi `person['nearest']` có người (cùng điều kiện với `_localize_must_stop`, để không bắt đầu rồi tự dừng ngay). Web hiện lý do trên nút.
+- R12.3 [P1]: **đồng ý**. `_clear_costmaps_soon()` chỉ ghi `self._clear_due`; `_localize_tick()` (luồng ROS, 4 Hz) gọi `clear_costmaps()` khi tới giờ. Không còn tạo timer từ luồng web, không rò timer.
+- R12.4 [P2]: **đồng ý**. Audit ghi sau khi biết kết quả hook: `ACCEPTED` khi chạy, `FAILED` kèm lý do khi `LocalizeRunner.start()` từ chối. Kiểm tra quyền / điều kiện bị từ chối vẫn không ghi (như trước, giống các API khác).
+- R12.5 [P2]: **đồng ý** — đúng là tình huống 08/12 (lifecycle không trả lời). `_poll_nav2()` giữ `(future, lúc gửi)`; chưa xong thì không hỏi chồng; quá 6 s → `set_nav2('unresponsive')` + log cảnh báo; trả lời về thì hỏi tiếp bình thường. Web hiện dải "NAV2 KHÔNG HOẠT ĐỘNG" với `bt_navigator: unresponsive`.
+- R12.6 [P2]: **đồng ý**. `set_scan()` chỉ cập nhật `seen['scan']` khi `points is not None`.
+
+Kiểm tra: test mới `test_r12_stop_at_once_on_estop_and_person_not_on_tick`, `test_r12_no_dock_trips_or_manual_pose_while_turning`, `test_r12_stop_that_comes_before_the_start_hook_leaves_nothing_running` (chèn `stop_localize` vào đúng khe giữa start và hook), `test_r12_failed_start_is_audited_as_failed`, `test_r12_no_scan_is_not_seen`. Phần node (`_clear_costmaps_soon`/`_localize_tick` không tạo timer và xóa đúng 1 lần, `stop_localize_for_exit` hủy + chờ ≥ 0,3 s, `_poll_nav2` một câu hỏi mỗi lần, treo > 6 s → `unresponsive`, trả lời lại → `active`) kiểm bằng rclpy giả. mission_manager 144, voice_person_perception 283 (+5 skipped), navigation_client 25, robot_bringup 20; flake8 sạch. Chưa chạy trên robot thật.
+
+Trạng thái: chờ Antigravity review d37e5ad (`git diff 7639881..d37e5ad`)
 
