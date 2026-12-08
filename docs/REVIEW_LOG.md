@@ -18,6 +18,9 @@ Một file chung để hai bên trao đổi qua git, Hiệp không phải chép 
      node giả), rồi chọn `đồng ý` / `đồng ý một phần` / `không đồng ý` kèm lý do. Nhận xét đúng
      nhưng cái giá lớn hơn cái lợi (thêm phức tạp, rủi ro mới, chỉ xảy ra ở ca hiếm) thì được
      phép `không sửa`, ghi rõ vì sao. Antigravity được phản biện lại ở vòng sau.
+   - Mục **không sửa / để sau / đồng ý một phần** còn phải ghi thêm vào `README.md`, mục
+     "Đề xuất review không sửa hoặc để sau (và lý do)": mã, đề xuất, quyết định, lý do phản
+     biện. Làm rồi thì xóa khỏi bảng đó.
 5. Commit message: `review: vòng N - Antigravity` hoặc `review: vòng N - Claude trả lời`.
 6. Không ghi mật khẩu, token, IP máy, dữ liệu cá nhân vào file này.
 

@@ -628,6 +628,34 @@ message. Các node ROS được kiểm tra bằng bản giả (stub) của `rclp
   AMCL và RViz thật. Các lệnh `turtlebot4_navigation` ở bước 1-3 theo tài liệu TB4 Humble, kiểm
   tra lại tên launch trên máy nhóm.
 
+## Đề xuất review không sửa hoặc để sau (và lý do)
+
+Code được review từng vòng (Antigravity ↔ Claude, chi tiết trong `docs/REVIEW_LOG.md` của repo
+cá nhân). Mục nào **không sửa** hoặc **để sau** đều ghi vào bảng này, kèm lý do phản biện, để
+người đọc code biết đó là quyết định có chủ ý chứ không phải bị bỏ sót. Mục nào sau này được làm
+thì xóa khỏi bảng.
+
+| Mã (vòng) | Đề xuất | Quyết định | Lý do |
+|---|---|---|---|
+| Vòng 1–4 | Hủy goal Nav2 cũ khi Nav2 nhận trễ | Không sửa | Gửi lệnh hủy lúc goal mới vừa tới có thể làm `bt_navigator` bỏ luôn cả goal mới. Goal mới đã thay goal cũ, nên rủi ro lớn hơn lợi |
+| U7 (vòng 1–4, 10) | YOLO chạy luồng riêng, đồng bộ ảnh màu–depth theo timestamp | Để sau | Cần đo độ trễ callback thật trên robot trước. Thêm luồng khi chưa có số liệu là thêm rủi ro tranh chấp mà chưa biết có lợi không |
+| L1 (vòng 7) | Kiểm "khớp tường" cả với vị trí đặt tay (I/R) | Đồng ý một phần: chỉ kiểm vị trí chương trình tự đoán (lần trước, S) | Chấm tay thường lệch 0,2–0,3 m, khớp tường thấp dù robot đúng chỗ, nên sẽ báo nhầm liên tục. Người đặt tay vẫn tự nhìn được chip "Khớp tường" |
+| L1 (vòng 7) | Ngưỡng khớp tường 55 % | Dùng 50 % | Hành lang có người qua lại và đồ đạc mới so với lúc vẽ map. Ngưỡng là tham số, sẽ chỉnh theo số đo trên robot thật |
+| L3 (vòng 7) | Gọi `/request_nomotion_update` 2 Hz suốt lúc xoay | Chỉ 1 Hz, khi đứng yên chờ chốt sau vòng xoay cuối | Lúc xoay AMCL đã tự cập nhật theo chuyển động (~5 lần/s). Cập nhật thêm nhiều lần ở cùng một góc nhìn làm các phỏng đoán co cụm sớm, dễ chốt vào chỗ sai |
+| L4 (vòng 7) | So scan với toàn map bằng NumPy để tự tìm vị trí | Để sau | Trùng việc AMCL đang làm. Chờ số liệu "khớp tường" thật từ L1 rồi mới biết có cần không |
+| L6 (vòng 7) | Mốc ArUco để định vị | Để sau | Cần dán thẻ thật và đo vị trí thẻ trên map |
+| U2 (vòng 9) | Vosk grammar và Whisper prompt đọc lại khi file trạm đổi | Chưa sửa | Hiếm dùng `vosk_grammar:=true` hay `whisper_prompt:=true`. Phần hiểu lệnh vẫn nhận tên trạm mới ngay |
+| U4 (vòng 9) | Dùng nút bấm trên robot để xác nhận | Để sau | `turtlebot4_node` đã gán chức năng cho các nút. Chưa xem cấu hình nút trên robot của nhóm thì dễ dùng trùng nút đang có việc khác (vd. dock) |
+| U5 (vòng 9) | Xác nhận bằng giọng nói, thêm từ đánh thức | Để sau | Đụng luồng duyệt lệnh thoại (phần an toàn). Cần thử micro thật để biết "đúng rồi" / "không phải" có bị nghe nhầm không |
+| U6 (vòng 9) | Giọng đọc Piper offline | Để sau | Thêm model ~60 MB, trong khi gTTS + espeak đang chạy. Chỉ cần nếu demo phải chạy hoàn toàn không mạng |
+| U8 (vòng 9) | Tự dừng khi AMCL không chắc vị trí trong lúc giao | Để sau | Ước đoán (chưa đo): ở hành lang dài, độ không chắc của AMCL có thể vượt 0,5 m dù robot vẫn đúng chỗ, nên ngưỡng cố định sẽ dừng nhầm. Cần số liệu thật. Nếu làm thì chỉ cảnh báo, không tự dừng |
+| U9 (vòng 9) | Tự chạy tiếp đơn dở sau khi khởi động lại | Không làm: đóng đơn là thất bại, web báo để người kiểm tra khay | Robot tự lăn bánh ngay khi chương trình vừa bật lại nguy hiểm hơn mất một đơn |
+| U10 (vòng 9) | Hiện đường đi Nav2 (`/plan`) trên web | Để sau | Tự dò vị trí, tia laser và khớp tường trên web đã làm ở vòng 12. Đường đi chỉ là hiển thị, không ảnh hưởng chạy |
+| UI1–UI4 (vòng 9) | Làm mới giao diện web và cửa sổ trạm | Chờ Hiệp quyết | Việc lớn, chủ yếu về hình thức, sửa nhiều file. Ưu tiên chạy robot thật trước |
+| H1 (vòng 10) | Vòng đèn xanh lá khi đang sạc | Không làm: lúc sạc và lúc rảnh trả đèn cho Create 3 | Create 3 tự hiện mức sạc và đèn lỗi (pin yếu, kẹt bánh…). Ghi đè lúc đó là che thông tin an toàn của chính robot |
+| H1 (vòng 10) | Đèn tím khi bấm L trong cửa sổ trạm | Không làm | Cửa sổ trạm và mission_manager sẽ tranh nhau điều khiển vòng đèn khi cùng chạy |
+| Vòng 12 | Cửa sổ trạm dùng chung `LocalizeRunner` với web | Để sau buổi thử thật | Phần tự dò của cửa sổ trạm đã qua review R6–R8. Không đổi phần đã chốt ngay trước buổi thử. Hai bản đang làm cùng các bước |
+
 ## Phát triển và cập nhật lên repo nhóm
 
 Code được phát triển ở repo cá nhân `Hiep-h/Tb4_VoiceNav` rồi chép vào repo nhóm, nhánh
