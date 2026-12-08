@@ -366,12 +366,26 @@ Trạng thái: chờ Antigravity review b659476 (`git diff 577a52a..b659476`)
 
 Trạng thái: đã chốt (sẵn sàng kiểm thử trên TurtleBot 4 Lite thật)
 
+## Vòng 12 — Tự dò vị trí trên web + 2 lỗi từ buổi thử robot thật 08/12
 
+### Claude — mô tả thay đổi, commit 7639881
 
+Nguồn: buổi thử 08/12 (máy bạn trong nhóm). Robot chạy được 3 trạm; tới trạm cuối thì lỗi, bị nhấc về; sau đó tự dò (L) xong thì mọi lệnh G đều báo "Nav2 từ chối đích (trạm nằm trong vật cản?)". Codex trên máy đó xác nhận `bt_navigator` ở `inactive` và lifecycle_manager không trả lời. Nguyên nhân lỗi ở trạm cuối **chưa biết** (chưa có log); nghi hai Nav2 cùng chạy hoặc bond timeout.
 
+1. **Câu báo lỗi sai** (`station_marker_gui._on_goal_response`): goal bị *reject* gần như luôn là bt_navigator không active, không phải trạm có vật cản (trạm bị chặn thì Nav2 vẫn nhận goal rồi abort, status 6). Câu mới: "Nav2 KHÔNG NHẬN lệnh đi (bt_navigator không chạy?): bấm Dừng [0] rồi Chạy Nav2 [2]; kiểm tra không có 2 Nav2…". Câu abort (status ≠ 4/5) thêm gợi ý báo lại vị trí.
+2. **Vật cản "ma" sau khi nhấc robot**: sau mỗi `/initialpose` (I, R, S, last pose, web, `initial_station`) và khi tự dò `done_ok`, gọi `/global_costmap/clear_entirely_global_costmap` + `/local_costmap/...` (trễ 1 s để AMCL dời TF trước). Cửa sổ trạm: `_clear_due` kiểm trong vòng tick; mission_manager: timer một lần.
+3. **Báo Nav2 không hoạt động trên web**: mission_manager hỏi `/bt_navigator/get_state` mỗi 3 s → `snapshot['nav2']`; khác `active` thì web hiện dải "NAV2 KHÔNG HOẠT ĐỘNG". Dịch vụ biến mất sau khi đã thấy → `missing`. Chưa từng thấy (sim, Nav2 chưa bật) → `None`, không chặn gì.
+4. **Tự dò vị trí trên web** (U10 phần định vị):
+   - `voice_person_perception/localize_runner.py` (mới): `LocalizeRunner` = `GlobalLocalizer` + `scan_match` + ROS (reinit, nomotion, `/spin`, `/amcl_pose`, `/scan`, TF map→laser, clear costmap), có số thứ tự reinit/spin như bản sửa R6/R7 của cửa sổ trạm. `occupancy_to_grey()` đổi `/map` sang ảnh kiểu map_saver cho `WallField`. Overlay: ≤ 300 điểm, 2,5 lần/s, chỉ tính khi có `/scan` mới.
+   - mission_manager: `Bridge.start_localize/stop_localize/set_localize/set_scan/set_nav2`; `POST /api/robot/localize {on}` (operator/admin, audit `LOCALIZE`). Từ chối khi: dừng khẩn, đang có đơn, đang về/rời dock, đang trên dock (`core.can_localize`), Nav2 không `active`, không có AMCL/Spin (start trả `(False, lý do)` → state `failed`). Đang dò: `bridge.tick` dừng khi dừng khẩn, có tác vụ dock, hoặc có người gần phía trước (`person['nearest']`). `_start_next` chờ khi `localizing` (đơn xếp hàng, không chạy song song với Spin). Kết quả muộn sau khi dừng bị bỏ qua.
+   - Web: nút "Tự dò vị trí"/"Dừng dò" + `confirm()` "Robot sẽ tự XOAY…", trạng thái cạnh nút, chấm đỏ laser trên bản đồ, chip "Khớp tường X%". Nút bị khóa (kèm lý do ở `title`) theo cùng điều kiện. Vòng đèn xanh dương nhấp nháy khi dò.
+   - Không thêm lệnh thoại cho việc này (lệnh làm robot tự xoay mà nghe nhầm thì nguy hiểm).
 
+Đã biết / để review:
+- Cửa sổ trạm **chưa** chuyển sang dùng `LocalizeRunner` (vẫn có bản riêng gần giống, đã qua review R6–R8). Gộp lại là việc nên làm nhưng đụng phần đã chốt; để sau buổi thử thật.
+- Người lại gần chỉ thấy được ở phía camera nhìn; Spin xoay nên có lúc camera quay đi chỗ khác. Spin của Nav2 vẫn tự dừng trước vật cản (costmap), nên đây là lớp phụ.
+- Ngưỡng/ giới hạn như L: khớp tường 50 %, không bắt lệch dọc hành lang thẳng.
 
+Kiểm tra: test mới `test_can_localize_only_when_idle_off_the_dock`, `test_order_waits_while_the_robot_turns_to_find_itself`, `test_localize_button`, `test_localize_refused_on_the_dock_and_when_start_fails`, `test_localize_stops_for_estop_and_people`, `test_scan_and_nav2_state_in_snapshot`, `test_occupancy_grid_to_map_image`. `LocalizeRunner` và phần ROS của node (`_localize_switch`, `_localize_tick`, `_clear_costmaps_soon`, `_poll_nav2`) kiểm bằng rclpy giả: overlay khớp > 90 % ở pose đúng; start → reinit → spin; AMCL hội tụ + khớp → `ok`, hủy spin, xóa costmap; stop không báo; không có Spin → từ chối. Đã render trang web (Playwright) với Nav2 `inactive` và đang dò. voice_person_perception 283 (+5 skipped vì thiếu onnxruntime/webrtcvad ở máy này), mission_manager 139, navigation_client 25, robot_bringup 20; flake8 sạch. **Chưa chạy trên robot thật.**
 
-
-
-
+Trạng thái: chờ Antigravity review 7639881 (`git diff a1dc397..7639881`)
