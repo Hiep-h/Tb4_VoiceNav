@@ -416,6 +416,15 @@ class MissionManagerNode(Node):
         clearing itself runs in _localize_tick on the ROS thread."""
         self._clear_due = time.monotonic() + delay_s
 
+    def _drop_nav2_question(self, pending):
+        """Forget a get_state question that will never be answered (no build-up)."""
+        if pending is not None and not pending[0].done():
+            try:
+                self._nav2_cli.remove_pending_request(pending[0])
+            except Exception:  # noqa: BLE001 - older rclpy: just forget it
+                pass
+        self._nav2_pending = None
+
     def stop_localize_for_exit(self):
         """Shutting down while turning: cancel /spin and give the cancel time to reach
         Nav2, or an external Nav2 keeps turning the robot."""
@@ -434,17 +443,20 @@ class MissionManagerNode(Node):
             return
         if getattr(self, '_nav2_cli', None) is None:
             self._nav2_cli = self.create_client(GetState, '/bt_navigator/get_state')
+        pending = getattr(self, '_nav2_pending', None)
         if not self._nav2_cli.service_is_ready():
+            self._drop_nav2_question(pending)        # a restarted Nav2 gets a new question
             if self.bridge.nav2 is not None:
                 self.bridge.set_nav2('missing')      # it was there: Nav2 went away
             return
-        pending = getattr(self, '_nav2_pending', None)
         if pending is not None and not pending[0].done():
-            if time.monotonic() - pending[1] > 6.0:  # advertised but not answering: hung
-                if self.bridge.nav2 != 'unresponsive':
-                    self.get_logger().warn('Nav2 bt_navigator không trả lời get_state')
-                self.bridge.set_nav2('unresponsive')
-            return                                   # one question at a time
+            if time.monotonic() - pending[1] <= 6.0:
+                return                               # one question at a time
+            if self.bridge.nav2 != 'unresponsive':   # advertised but not answering: hung
+                self.get_logger().warn('Nav2 bt_navigator không trả lời get_state')
+            self.bridge.set_nav2('unresponsive')
+            self._drop_nav2_question(pending)        # ask again (once) next time
+            return
 
         def done(fut):
             try:
