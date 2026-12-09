@@ -453,5 +453,42 @@ Trạng thái: chờ Antigravity review 0f96912 (`git diff d37e5ad..0f96912`)
 
 Trạng thái: đã chốt (sẵn sàng kiểm thử trên TurtleBot 4 Lite thật)
 
+## Vòng 14 — Sửa giao diện theo danh sách soi (web mission + cửa sổ trạm)
 
+### Claude — đánh giá và sửa, commit 914d144
+
+Nguồn: `sua-giao-dien-mission-va-tram.md` (soi theo danh sách dấu hiệu của skill unslop trên bộ ảnh `soi-giao-dien.zip`, commit `e65385e`). Tự kiểm từng mục trên ảnh và code. Ràng buộc giữ đúng: không đổi `id`, không đổi class mà JS gán, không đổi trường dữ liệu.
+
+**Web (`static/`)**
+- A1 đồng ý: `#offline-banner` xám than `#344054`, `#nav2-banner` giữ nâu cam, `#interrupted-banner` vàng nhạt viền trái; đỏ đặc chỉ còn cho dừng khẩn.
+- A2 đồng ý: dừng khẩn thì khóa "Về sạc", "Rời dock", nút submit "Tạo đơn", nút "Duyệt" (kèm `title`); `#active-empty` đổi câu khi dừng khẩn.
+- A3 đồng ý: mất kết nối → `#app-view.stale` làm mờ bản đồ, thẻ đơn, pin, chấm sức khỏe; `#map-note` ghi "dữ liệu lúc HH:MM:SS".
+- A4 đồng ý: laser `#c11574` 2 px (cửa sổ trạm cũng đổi theo), người có viền trắng, chữ khoảng cách có viền `theme.halo`; sửa `.dot.laser`, `.dot.person`.
+- A5 đồng ý: ≤ 900 px tab xuống hàng riêng có vệt mờ cuối; `.grid` thành cột flex, `.col` `display: contents`, đơn đang chạy → bản đồ (`card-map`, chỉ thêm class) → các thẻ khác. Sửa thêm lỗi specificity của đề xuất: `.card-map` thua `.grid > .col > *` nên dùng `.grid > .col > .card-map`.
+- A6 đồng ý: `.table-wrap table:not(.compact) { min-width: 680px }`, cột đầu và tiêu đề không xuống dòng; hai bảng nhỏ ở Thống kê có class `compact`.
+- A7 đồng ý: `.tab-page` grid gap 16 px.
+- A8 đồng ý: dark mode chữ nút chính `#0b1220`; ảnh map vẽ với `invert(1) brightness(.85)`, nhãn trạm theo màu chủ đề; vẽ lại khi đổi chế độ.
+- A9 đồng ý: chấm micro xám, chỉ đỏ khi đang nghe.
+- A10 đồng ý: Quyết định / Kênh / Lý do hiện tiếng Việt, mã gốc trong `title`; cột Kênh ở Lịch sử cũng vậy.
+- A11 đồng ý: một hàm `when()` (hôm nay `HH:mm:ss`, ngày khác `dd/MM HH:mm`, năm khác thêm năm), `fmtTime = when`; thời lượng dùng khoảng trắng không ngắt; `.kpi .value` `nowrap`.
+- A12 đồng ý: chấm sức khỏe đỏ thì hiện chữ "Mất: TF, Camera…".
+- A13, A14, A15 đồng ý: chữ đậm 600; cỡ chữ gom về 12/13/15/22/28; dải cảnh báo viết thường (giữ in hoa cho dừng khẩn).
+- A16 **chờ nhóm quyết** (ghi trong README): thêm chức năng; mission_manager đã tự về sạc khi pin dưới ngưỡng.
+
+**Cửa sổ trạm (`station_gui.py`, `gui_render.py`, `station_marker_gui.py`)**
+- B1 **đồng ý một phần**: 3 dòng chữ 14 px + "…" (chỉ đủ chỗ 3 dòng); câu báo Nav2 từ chối viết ngắn lại cho vừa.
+- B2 đồng ý: điểm laser ngoài khung ảnh map bị bỏ. Test `test_laser_dots_stay_inside_the_map` (trượt với code cũ).
+- B3 đồng ý: nút lưu ghi "Chọn trạm trước" khi chưa chọn; "Xóa vị trí" chỉ bật khi trạm có vị trí; "Chọn trên map" cần map + trạm; "Lưu map" chỉ bật khi đang vẽ map (đúng như README: M chỉ dùng khi SLAM). `has_map` lấy từ `mapview()` (map sống hoặc file, không tính lưới trống).
+- B4 đồng ý: `_button(kind)` với `normal / primary / active / busy / stop / delete / disabled`; chỉ "Lưu vị trí robot" là nút đặc xanh; pill SLAM đổi xanh dương.
+- B5 đồng ý: màu bản đồ giống web (`MAP_ROBOT`, `MAP_STATION`, `MAP_TARGET`, `MAP_PLACING` trong `gui_render.py`); chú thích thêm "tia laser". `BLUE` của giao diện giọng nói không đổi.
+- B6 đồng ý: chữ ghi chú nâu đậm trên nền vàng nhạt; "Chưa có vị trí robot" cách mép 12 px.
+- B7 **đồng ý một phần**: hàng 46 px cố định, trừ khi có trạm có aliases (cần chỗ hiện "gọi là: …").
+- B8 **đồng ý một phần**: phím tắt chữ nhỏ màu nhạt, không vẽ ô phím (nút 3 cột quá hẹp).
+- B9 **không sửa**: viền đen dày là ô tường của chính map mẫu (dữ liệu), không phải viền vẽ thêm.
+
+Các mục không sửa / một phần đã ghi vào bảng trong `README.md`.
+
+Kiểm tra: chụp lại toàn bộ bằng `script/chup_web.py` và `script/chup_tram.py` (server giả chạy code thật), so ảnh trước/sau. Test mới cửa sổ trạm: hàng cố định, nút xám khi không dùng được, câu dài, laser trong khung (3 test trượt với code cũ). voice_person_perception 287 (+5 skipped), mission_manager 144, navigation_client 25, robot_bringup 20; flake8 sạch. Chưa xem trên robot / màn hình thật.
+
+Trạng thái: chờ Antigravity review 914d144 (`git diff e65385e..914d144`)
 
