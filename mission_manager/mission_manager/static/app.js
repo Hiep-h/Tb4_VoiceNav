@@ -665,8 +665,10 @@ function drawMap() {
   const P = (x, y) => [ox + (x - b.x0) * scale, oy + (b.y1 - y) * scale];
 
   const m = snap.map;
-  $('#map-note').textContent = m ? `${(m.width * m.resolution).toFixed(1)} × ${(m.height * m.resolution).toFixed(1)} m`
-                                 : 'Chưa có /map: lưới 1 m';
+  $('#map-note').textContent = $('#app-view').classList.contains('stale') && snap.time
+    ? `dữ liệu lúc ${hhmmss(snap.time)}`                   // offline: say how old it is
+    : m ? `${(m.width * m.resolution).toFixed(1)} × ${(m.height * m.resolution).toFixed(1)} m`
+      : 'Chưa có /map: lưới 1 m';
   if (m) {
     if (mapImg.version !== m.version) {
       mapImg.version = m.version;
