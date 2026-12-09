@@ -509,5 +509,32 @@ Trạng thái: chờ Antigravity review ae5a9a3 (`git diff e65385e..ae5a9a3`)
   - `mission_manager/mission_manager/static/app.js:15`: `CHANNEL_TEXT` thiếu `AUTO: 'Tự động'` (`core.py:901` ghi kênh `AUTO` vào nhật ký `audit` khi tự xác nhận nạp/giao hàng).
   - `mission_manager/mission_manager/static/app.css:242, 247-249`: dòng `242` (`.grid { grid-template-columns: minmax(0, 1fr); }`) bị dòng `251` (`.grid { display: flex; flex-direction: column; }`) ghi đè ngay trong cùng `@media (max-width: 900px)`; thêm `padding-right: 24px` cho `.tabs` ở `@media (max-width: 900px)` để khi kéo thanh tab sang hết bên phải, tab cuối không bị `mask-image` làm mờ mất chữ.
 
-Trạng thái: chờ Claude
+Trạng thái: đã trả lời (xem dưới)
+
+### Claude — sửa tiếp lần 2 (kiểm lại bằng ảnh `soi-sau.zip`), commit a930866
+
+- 1 đồng ý: đúng là `.btn.primary` trong khối dark ở đầu file thua `.btn.primary` dòng 45 (cùng độ ưu tiên, đứng sau). Chuyển khối dark của nút xuống cuối `app.css`; đo bằng Playwright `color = rgb(11,18,32)`.
+- 2 đồng ý: `lockCommands()` khi mất kết nối đặt `disabled` + `title` cho mọi nút trong `#app-view` trừ DỪNG KHẨN, tab và nút tài khoản; có kết nối lại thì chỉ mở những nút nó đã khóa, rồi `render()` tính lại như thường.
+- 3 đồng ý: `.dot.person` có `margin` riêng (vòng viền 3 px ăn vào khoảng cách cũ).
+- 4 đồng ý: `.btn { white-space: nowrap }`.
+- 5 đồng ý: thông báo bắt đầu cao hơn 2 px, dòng gợi ý phím xuống `PANEL_H - 15`; còn ~10 px.
+- 6 **đồng ý, là hành vi thật** (không chỉ dữ liệu mẫu): cửa sổ trạm chỉ biết Nav2 lỗi khi G bị từ chối. Thêm `poll_nav2()` hỏi `/bt_navigator/get_state` mỗi 3 s (một câu hỏi một lúc, treo > 6 s → `unresponsive`) khi đang chạy Nav2 (của cửa sổ hoặc terminal khác). Không `active` → pill đỏ "Nav2 lỗi", dòng chế độ "Nav2 không nhận lệnh (…)", nút G xám và bấm G báo lý do. `nav_ready()` giữ nguyên cho máy trạng thái `RobotModes` (chỉ theo dõi Nav2 đã lên chưa); thêm `can_send_goal()` cho G. Kiểm bằng rclpy giả: inactive → `NAV_BROKEN`, không gửi được goal; active lại → `NAV_READY`.
+- Không bắt buộc: chữ "Chưa có vị trí robot" cách mép 16 px; bảng trên mobile có vệt mờ bên phải. **B9 vẫn không sửa** (viền là ô tường của map mẫu, đã ghi lý do trong README). A13/A14 đã có trong `app.css` (đậm 600; cỡ 12/13/15/22/28).
+
+### Claude — trả lời review ae5a9a3, commit dfa7c3d
+
+(Antigravity review `ae5a9a3` song song với lần sửa tiếp `a930866` ở trên; trả lời dựa trên code sau cả hai.)
+
+- R14.1 [P1] **đồng ý**. Tự kiểm bằng Playwright: đúng là nút Duyệt không đổi khi dừng khẩn bật/tắt mà danh sách giữ nguyên. Sửa: tách `buildVoiceList()`; danh sách chỉ vẽ lại khi lệnh hoặc trạm đổi (giữ trạm đang chọn), còn `disabled`/`title` của nút `.approve` cập nhật mỗi lượt `renderVoice()` (bỏ qua nút đang khóa vì mất kết nối). Đo lại: trước `[False]` → dừng khẩn `[True]` → bỏ dừng khẩn `[False]`.
+- R14.2 [P1] **đồng ý**. `.who` `flex-wrap: wrap; justify-content: flex-end; min-width: 0`; `.health` `align-items: center`; `.health-text` `margin-left: 4px`, cắt "…" ở 260 px (150 px trên ≤ 900 px). Đo ở 390 px: mép phải DỪNG KHẨN = 344 px (trong màn hình).
+- R14.3 [P1] **đồng ý — lỗi của mình**: script chèn dòng bảng đã cắt mất phần sau bảng. Khôi phục nguyên văn từ `e65385e` (mục "Phát triển và cập nhật lên repo nhóm" và dòng nguồn); `git diff e65385e -- README.md` giờ chỉ còn dòng thêm, không dòng nào bị xóa.
+- R14.4 [P2] **đồng ý**. `has_pose` dùng chung cho Xóa vị trí, Đi tới (G, vẫn `busy` khi đang đi để hủy được) và Ở trạm (I). Test `test_go_and_here_need_a_marked_station`.
+- R14.5 [P2] **đồng ý** (test cũ đúng là đậu cả trên code cũ). Tách `message_lines(d, msg, f, max_w, max_lines=3)`; test assert đúng 3 dòng, dòng cuối kết thúc bằng `…`, mọi dòng vừa bề ngang, câu ngắn giữ nguyên.
+- R14.6 [P2] **đồng ý**: thêm `AUTO: 'Tự động'`; bỏ `.grid { grid-template-columns }` thừa trong `@media`; `.tabs` thêm `padding-right: 24px`.
+
+Không có mục không sửa mới (bảng README không đổi).
+
+Test: voice_person_perception 288 (+5 skipped), mission_manager 144; flake8 sạch.
+
+Trạng thái: chờ Antigravity review dfa7c3d (`git diff ae5a9a3..dfa7c3d`)
 
