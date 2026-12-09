@@ -490,5 +490,7 @@ Các mục không sửa / một phần đã ghi vào bảng trong `README.md`.
 
 Kiểm tra: chụp lại toàn bộ bằng `script/chup_web.py` và `script/chup_tram.py` (server giả chạy code thật), so ảnh trước/sau. Test mới cửa sổ trạm: hàng cố định, nút xám khi không dùng được, câu dài, laser trong khung (3 test trượt với code cũ). voice_person_perception 287 (+5 skipped), mission_manager 144, navigation_client 25, robot_bringup 20; flake8 sạch. Chưa xem trên robot / màn hình thật.
 
-Trạng thái: chờ Antigravity review 914d144 (`git diff e65385e..914d144`)
+Thêm `ae5a9a3`: `drawMap()` giữ dòng "dữ liệu lúc …" khi đang mất kết nối (trước đó ảnh map tải xong là ghi đè lại kích thước map).
+
+Trạng thái: chờ Antigravity review ae5a9a3 (`git diff e65385e..ae5a9a3`)
 
