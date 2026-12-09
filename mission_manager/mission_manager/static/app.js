@@ -208,10 +208,22 @@ function setOffline(on, seconds) {
   if (!b) return;
   b.hidden = !on;
   $('#app-view').classList.toggle('stale', !!on);     // grey out what is now old
+  lockCommands(!!on);
   if (on && snap && snap.time) $('#map-note').textContent = `dữ liệu lúc ${hhmmss(snap.time)}`;
   if (on) $('#offline-text').textContent =
     `Không nhận được dữ liệu ${seconds} s. Kiểm tra wifi và máy đang chạy demo.launch.py; ` +
     'số liệu trên trang có thể đã cũ.';
+}
+
+// lost the robot: no command buttons (they would fail or act on old numbers), except
+// the emergency stop, the tabs and the account buttons
+function lockCommands(on) {
+  const keep = b => b.id === 'btn-estop' || b.classList.contains('tab') || b.closest('.who');
+  for (const b of $$('#app-view button')) {
+    if (keep(b)) continue;
+    if (on && !b.disabled) { b.disabled = true; b.dataset.stale = '1'; b.dataset.oldTitle = b.title; b.title = 'Mất kết nối với robot'; }
+    else if (!on && b.dataset.stale) { b.disabled = false; b.title = b.dataset.oldTitle || ''; delete b.dataset.stale; }
+  }
 }
 
 let polling = false;

@@ -175,6 +175,7 @@ class StationMarkerGui(Node):
         # after the robot was placed again (I, R, L, S, last pose): forget the obstacles
         # marked while AMCL had it in the wrong place ("phantom obstacles")
         self._clear_clients, self._clear_due = [], None
+        self.nav2_state = None          # bt_navigator lifecycle label, None = unknown
         try:
             from nav2_msgs.srv import ClearEntireCostmap
             self._clear_clients = [
@@ -847,6 +848,42 @@ class StationMarkerGui(Node):
     def nav_ready(self):
         return self.nav_client is not None and self.nav_client.server_is_ready()
 
+    def can_send_goal(self):
+        """nav_ready() and bt_navigator not known to be down (the mode machine keeps
+        using nav_ready(): it only tracks whether Nav2 came up)."""
+        return self.nav_ready() and self.nav2_state in (None, 'active')
+
+    def poll_nav2(self):
+        """Every 3 s while Nav2 should run: is bt_navigator 'active'? An inactive one
+        still advertises /navigate_to_pose but refuses every goal (08/12 test)."""
+        now = time.monotonic()
+        if now - getattr(self, '_nav2_poll_t', 0.0) < 3.0:
+            return
+        self._nav2_poll_t = now
+        try:
+            from lifecycle_msgs.srv import GetState
+        except ImportError:
+            return
+        if getattr(self, '_nav2_cli', None) is None:
+            self._nav2_cli = self.create_client(GetState, '/bt_navigator/get_state')
+        pending = getattr(self, '_nav2_pending', None)
+        if not self._nav2_cli.service_is_ready():
+            self._nav2_pending, self.nav2_state = None, None   # not there: Nav2 not up
+            return
+        if pending is not None and not pending[0].done():
+            if now - pending[1] > 6.0:
+                self.nav2_state, self._nav2_pending = 'unresponsive', None
+            return
+        future = self._nav2_cli.call_async(GetState.Request())
+        self._nav2_pending = (future, now)
+
+        def done(fut):
+            try:
+                self.nav2_state = fut.result().current_state.label
+            except Exception:  # noqa: BLE001
+                pass
+        future.add_done_callback(done)
+
     def go_toggle(self):
         self.stop_glocal()                       # no /spin fighting /navigate_to_pose
         if self.goal_handle is not None or self.goal_station is not None:
@@ -859,6 +896,10 @@ class StationMarkerGui(Node):
             return
         if not self.nav_ready():
             self.say('Nav2 chưa sẵn sàng (bấm "Chạy Nav2" và chờ).', gr.RED)
+            return
+        if not self.can_send_goal():
+            self.say(f'Nav2 không nhận lệnh (bt_navigator: {self.nav2_state}): bấm 0 rồi 2, '
+                     'kiểm tra không có 2 Nav2 cùng chạy.', gr.RED)
             return
         low = self.battery is not None and self.battery[0] < sg.BATTERY_LOW \
             and not self.battery[1] \
@@ -1026,6 +1067,10 @@ class StationMarkerGui(Node):
     def display_mode(self):
         """(state, text) for the panel, also when SLAM/Nav2 runs from another terminal."""
         ext = self.external() if self.modes.state == rm.IDLE else None
+        if ext == 'nav' or self.modes.state in (rm.NAV_STARTING, rm.NAV_READY):
+            self.poll_nav2()
+            if self.nav2_state not in (None, 'active'):
+                return 'NAV_BROKEN', f'Nav2 không nhận lệnh ({self.nav2_state})'
         if ext == 'slam':
             return rm.MAPPING, 'SLAM (chạy ở terminal khác)'
         if ext == 'nav':
@@ -1042,7 +1087,7 @@ class StationMarkerGui(Node):
         self.view = self.mapview()
         left, self.rects = sg.render_left({
             'has_map': self._has_map,
-            'mode': mode, 'mode_text': mode_text, 'nav_ready': self.nav_ready(),
+            'mode': mode, 'mode_text': mode_text, 'nav_ready': self.can_send_goal(),
             'goal_active': self.goal_station is not None,
             'stations': self.data['destinations'], 'selected': self.selected,
             'pick_mode': self.pick_mode == 'station',

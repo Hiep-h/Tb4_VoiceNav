@@ -69,9 +69,11 @@ def layout(station_ids, tall_rows=False):
 
 MODE_PILL = {'IDLE': ((210, 214, 222), DARK), 'MAPPING': ((31, 95, 191), (255, 255, 255)),
              'SWITCHING': (AMBER, (255, 255, 255)), 'NAV_STARTING': (AMBER, (255, 255, 255)),
-             'NAV_READY': (GREEN, (255, 255, 255))}
+             'NAV_READY': (GREEN, (255, 255, 255)),
+             'NAV_BROKEN': ((192, 38, 27), (255, 255, 255))}
 MODE_SHORT = {'IDLE': 'chưa chạy', 'MAPPING': 'SLAM', 'SWITCHING': 'đang chuyển',
-              'NAV_STARTING': 'Nav2 khởi động', 'NAV_READY': 'Nav2 sẵn sàng'}
+              'NAV_STARTING': 'Nav2 khởi động', 'NAV_READY': 'Nav2 sẵn sàng',
+              'NAV_BROKEN': 'Nav2 lỗi'}
 
 
 def hit(rects, x, y):
@@ -290,7 +292,7 @@ def render_left(view):
     d.line([14, y0 - 20, PANEL_W - 14, y0 - 20], fill=(215, 218, 225), width=1)
     d.text((16, y0 - 17), 'Chạy robot: ' + (view.get('mode_text') or ''), font=gr.font(13),
            fill=GREY)
-    nav = mode in ('NAV_STARTING', 'NAV_READY', 'SWITCHING')
+    nav = mode in ('NAV_STARTING', 'NAV_READY', 'SWITCHING', 'NAV_BROKEN')
     busy = mode == 'SWITCHING'
     _button(d, rects['mode_map'], 'Vẽ map  [1]', 'active' if mode == 'MAPPING' else 'normal',
             size=15)
@@ -315,7 +317,7 @@ def render_left(view):
             'busy' if placing else ('normal' if nav else 'disabled'), size=15)
 
     # message: up to 3 lines (all the room above the key hints), '…' if longer
-    y = rects['localize'].y1 + 6
+    y = rects['localize'].y1 + 4
     msg = view.get('message') or ''
     fm = gr.font(14, True)
     lines = gr.wrap(d, msg, fm, PANEL_W - 30)
@@ -327,7 +329,7 @@ def render_left(view):
     for line in lines:
         d.text((16, y), line, font=fm, fill=view.get('message_colour', DARK))
         y += 17
-    d.text((16, PANEL_H - 20), 'Chọn trạm: bấm dòng / phím chữ  |  K: lưu trạm sạc  |  Q: thoát',
+    d.text((16, PANEL_H - 15), 'Chọn trạm: bấm dòng / phím chữ  |  K: lưu trạm sạc  |  Q: thoát',
            font=gr.font(12), fill=GREY)
     return img, rects
 

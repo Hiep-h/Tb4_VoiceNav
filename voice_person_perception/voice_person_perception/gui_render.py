@@ -382,7 +382,7 @@ def render_map_panel(mapview, destinations, robot=None, persons=None, target=Non
         d.ellipse([px - 10, py - 10, px + 10, py + 10], fill=MAP_ROBOT, outline=(255, 255, 255))
         _arrow(d, px, py, robot[2], 22, MAP_ROBOT)
     else:
-        d.text((12, 12), 'Chưa có vị trí robot (cần SLAM/AMCL)', font=font(14, True), fill=RED)
+        d.text((16, 16), 'Chưa có vị trí robot (cần SLAM/AMCL)', font=font(14, True), fill=RED)
     return _with_legend(img, legend)
 
 
