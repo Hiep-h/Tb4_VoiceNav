@@ -552,5 +552,19 @@ Trạng thái: chờ Antigravity review dfa7c3d (`git diff ae5a9a3..dfa7c3d`)
     2. Các bảng có cuộn ngang (`Lịch sử`, `Sạc pin`, `Tài khoản`, `Nhật ký`) khi kéo sang hết bên phải vẫn bị làm mờ 10% cuối (cột `Tăng`, nút `Xóa` ở bảng Tài khoản) vì thiếu khoảng đệm cuối như đã làm cho `.tabs`.
   - Đề xuất: chỉ áp `mask-image` cho bảng rộng (vd. `.table-wrap:has(> table:not(.compact))`) kèm `padding-right: 28px` (hoặc chừa đệm cuối trên cột cuối), không làm mờ bảng `.compact`.
 
-Trạng thái: chờ Claude
+Trạng thái: đã trả lời (xem dưới)
+
+### Claude — trả lời, commit d692f82
+
+- R14.7 [P1] **đồng ý cả hai vế**. Tự kiểm: đúng, `nav2_state` chỉ được xóa khi service biến mất, nên `0` → `2` sau một lần lỗi vẫn hiện đỏ tới lượt hỏi kế; và `done()` nhận cả câu trả lời cũ; và lúc khởi động `bt_navigator` đi qua `inactive` có thể nháy đỏ (`/navigate_to_pose` có từ lúc configure). Sửa:
+  - `_drop_nav2_question()` (gọi `remove_pending_request`, như R13.1) khi service mất và khi treo > 6 s; `done(fut)` bỏ qua nếu `fut` không còn là câu hỏi đang chờ.
+  - `display_mode()` ngoài chế độ Nav2 (dừng, vẽ map, terminal kia tắt) gọi `forget_nav2()`: xóa câu hỏi và `nav2_state`.
+  - `nav2_broken()`: chỉ khi `nav_ready()` (action đã lên) **và** không `active` liên tục ≥ 5 s (`NAV2_BROKEN_AFTER_S`). Pill "Nav2 lỗi" và khóa G dùng điều kiện này; một lần `inactive` lúc khởi động không còn báo.
+  - Kiểm bằng rclpy giả: 1 lần inactive → không đỏ; inactive > 5 s → đỏ, không gửi goal; action chưa lên → không đỏ; về Dừng → quên trạng thái và câu hỏi; câu trả lời cũ đến muộn bị bỏ; treo → `remove_pending_request` + `unresponsive`; service mất → quên.
+- R14.8 [P1] **đồng ý**. Vệt mờ chỉ áp cho `.table-wrap:has(> table:not(.compact))` kèm `padding-right: 28px`; hai bảng `.compact` ở Thống kê không còn bị mờ (đã xem ảnh 390 px: "Thời gian TB", "Số lần" rõ).
+- Thêm từ người soi giao diện (kiểm bằng ảnh `soi-sau-2.zip`, xác nhận 6 mục lần 2 đạt): dòng gợi ý phím cửa sổ trạm nhích lên (`PANEL_H - 19`, thông báo giãn dòng 16 px; ~5 px cách đáy, ~9 px dưới thông báo); mất kết nối thì khóa luôn ô chọn trạm và ô gõ lệnh trong tab Điều khiển. B9 vẫn không sửa (lý do trong README).
+
+Test: voice_person_perception 288 (+5 skipped), mission_manager 144; flake8 sạch.
+
+Trạng thái: chờ Antigravity review d692f82 (`git diff dfa7c3d..d692f82`)
 
