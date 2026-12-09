@@ -579,3 +579,18 @@ Chốt xong toàn bộ đợt chỉnh giao diện web mission + cửa sổ trạ
 
 Trạng thái: đã chốt
 
+## Vòng 15 — Tương phản chế độ tối (người soi giao diện đọc `app.css`)
+
+### Claude — đánh giá và sửa, commit 2bb7c88
+
+Người soi giao diện đọc `app.css` bản `d692f82`: A13 (độ đậm) và A14 (cỡ chữ) đạt; phát hiện 2 lỗi tương phản ở chế độ tối.
+
+- Nút **ĐANG DỪNG KHẨN** (`.btn.estop.on`, chữ cứng `#c0261b` trên `--card` tối, 2,76:1): **đồng ý**, đây là nút an toàn. Dark: `color/border-color: #f28b82`.
+- Nút nguy hiểm đã bấm lần 1 (`.btn.danger.armed`, chữ trắng trên `--red` tối `#f28b82`, 2,39:1): **đồng ý**. Dark: chữ `#0b1220`.
+- Cả hai đặt trong khối dark ở **cuối** file (cùng lý do với `.btn.primary`). Đo lại bằng Playwright (màu tính thật trong trình duyệt): sáng 5,9:1 / 6,6:1; tối 6,9:1 / 7,8:1 (chuẩn ≥ 4,5:1).
+- Không bắt buộc, đã làm: 5 chỗ `font-weight: 650` → 600; gộp 2 rule `.mic.listening .mic-dot`.
+
+Test: mission_manager 144; không đổi JS / HTML.
+
+Trạng thái: chờ Antigravity review 2bb7c88 (`git diff 62cecc1..2bb7c88`)
+
