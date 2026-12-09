@@ -9,6 +9,13 @@ const STATE_CLASS = {
   WAIT_UNLOADING: 's-wait', PAUSED: 's-stop', BLOCKED: 's-stop', FAILED: 's-stop',
   CANCELLED: 's-idle', COMPLETED: 's-done',
 };
+// shown words only: the data keeps its codes (kept in the tooltip)
+const DECISION_TEXT = { ACCEPTED: 'Chấp nhận', REJECTED: 'Từ chối', INVALID: 'Không hợp lệ',
+  FAILED: 'Thất bại', NEEDS_CONFIRMATION: 'Chờ duyệt' };
+const CHANNEL_TEXT = { VOICE: 'Giọng nói', WEB: 'Web', ROS: 'ROS', SYSTEM: 'Hệ thống' };
+const REASON_TEXT = { TIMEOUT: 'Quá giờ', BLOCKED: 'Bị chặn đường', NAV_FAILED: 'Không tới được trạm',
+  CANCELLED_BY_USER: 'Người dùng hủy', INTERRUPTED: 'Chương trình dừng giữa chừng',
+  ESTOP: 'Dừng khẩn' };
 const STATE_TEXT = {
   PENDING: 'Chờ tới lượt', TO_PICKUP: 'Đang tới trạm lấy', WAIT_LOADING: 'Chờ bỏ hàng lên',
   TO_DROPOFF: 'Đang chở hàng', WAIT_UNLOADING: 'Chờ nhận hàng', PAUSED: 'Tạm dừng',
@@ -90,7 +97,16 @@ async function send(req) {
 }
 
 const hhmmss = t => new Date(t * 1000).toLocaleTimeString('vi-VN', { hour12: false });
-const when = t => new Date(t * 1000).toLocaleString('vi-VN', { hour12: false });
+const pad2 = n => String(n).padStart(2, '0');
+// one style everywhere: today "18:35:49", another day "09/12 13:42", another year "09/12/2025 13:42"
+const when = t => {
+  const d = new Date(t * 1000); const now = new Date();
+  if (d.toDateString() === now.toDateString()) return hhmmss(t);
+  const day = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}` +
+    (d.getFullYear() !== now.getFullYear() ? `/${d.getFullYear()}` : '');
+  return `${day} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+const NBSP = '\u00a0';                    // number and unit stay on one line
 const isOperator = () => me && (me.role === 'admin' || me.role === 'operator');
 
 function stationList() {
@@ -191,6 +207,8 @@ function setOffline(on, seconds) {
   const b = $('#offline-banner');
   if (!b) return;
   b.hidden = !on;
+  $('#app-view').classList.toggle('stale', !!on);     // grey out what is now old
+  if (on && snap && snap.time) $('#map-note').textContent = `dữ liệu lúc ${hhmmss(snap.time)}`;
   if (on) $('#offline-text').textContent =
     `Không nhận được dữ liệu ${seconds} s. Kiểm tra wifi và máy đang chạy demo.launch.py; ` +
     'số liệu trên trang có thể đã cũ.';
@@ -243,13 +261,19 @@ function renderHealth() {
     ['map', 'Bản đồ', !!snap.map],
   ];
   const h = $('#health');
-  h.replaceChildren(...items.map(([, , ok]) => el('i', { class: ok ? 'ok' : 'bad' })));
+  const SHORT = { nav: 'Nav client', tf: 'TF', person: 'Camera', map: 'Map' };
+  const lost = items.filter(([, , ok]) => !ok).map(([k]) => SHORT[k]);
+  h.replaceChildren(...items.map(([, , ok]) => el('i', { class: ok ? 'ok' : 'bad' })),
+    ...(lost.length ? [el('span', { class: 'health-text' }, `Mất: ${lost.join(', ')}`)] : []));
   h.title = items.map(([, name, ok]) => `${ok ? '●' : '○'} ${name}${ok ? '' : ': chưa có'}`).join('\n');
 }
 
 function renderActive() {
   const o = snap.active;
   $('#active-empty').hidden = !!o;
+  $('#active-empty').textContent = snap.estop
+    ? 'Robot đang dừng khẩn. Bỏ dừng khẩn trước khi tạo đơn.'
+    : 'Robot đang rảnh. Tạo đơn mới ở bên dưới.';
   $('#active-body').hidden = !o;
   $('#active-id').textContent = o ? o.delivery_id : '';
   if (!o) return;
@@ -328,6 +352,9 @@ function armButton(btn, armedText, action) {
 
 function renderCreate() {
   if (!isOperator()) return;
+  const submit = $('#create-form button[type=submit]');
+  submit.disabled = !!snap.estop;                  // the server would refuse it anyway
+  submit.title = snap.estop ? 'Đang dừng khẩn' : '';
   const key = stationList().map(s => s.id + !!s.pose).join();
   if (keys.create === key) return;
   keys.create = key;
@@ -376,7 +403,8 @@ function renderVoice() {
     if (isOperator()) {
       const pick = () => Object.fromEntries($$('select', li).map(s => [s.dataset.field, s.value]));
       li.append(
-        el('button', { class: 'btn primary small', onclick: () => decideVoice(v.request_id, 'approve', pick()) }, 'Duyệt'),
+        el('button', { class: 'btn primary small', disabled: !!snap.estop, title: snap.estop ? 'Đang dừng khẩn' : '',
+          onclick: () => decideVoice(v.request_id, 'approve', pick()) }, 'Duyệt'),
         el('button', { class: 'btn small', onclick: () => decideVoice(v.request_id, 'reject', {}) }, 'Bỏ'));
     }
     return li;
@@ -509,8 +537,10 @@ function renderPower() {
   bat.title = p.no_charge ? 'Robot trên dock nhưng không sạc: kiểm tra dock đã cắm điện, robot nằm đúng chỗ'
     : p.waiting_charge ? 'Pin yếu: robot không nhận đơn mới tới khi sạc đủ' : '';
   const turning = !!(snap.localize && snap.localize.state === 'running');
-  $('#btn-dock').disabled = !!snap.active || !!p.task || p.docked === true || turning;
-  $('#btn-undock').disabled = !!p.task || p.docked === false || turning;
+  const stop = !!snap.estop;
+  $('#btn-dock').disabled = !!snap.active || !!p.task || p.docked === true || turning || stop;
+  $('#btn-undock').disabled = !!p.task || p.docked === false || turning || stop;
+  for (const b of [$('#btn-dock'), $('#btn-undock')]) b.title = stop ? 'Đang dừng khẩn' : '';
 }
 
 $('#btn-estop').addEventListener('click', () => send({ intent: 'EMERGENCY_STOP' }));
@@ -614,6 +644,7 @@ function mapBounds() {
   return { x0: cx - w / 2, x1: cx + w / 2, y0: cy - h / 2, y1: cy + h / 2 };
 }
 
+const DARK = window.matchMedia('(prefers-color-scheme: dark)');
 function drawMap() {
   const canvas = $('#map');
   if (!snap || !canvas.offsetParent) return;
@@ -626,7 +657,7 @@ function drawMap() {
 
   // labels follow the page theme (dark mode); on a real map the image is light, keep dark ink
   const css = getComputedStyle(document.documentElement);
-  const theme = snap.map ? { ink: '#18202b', halo: 'rgba(255,255,255,.9)' }
+  const theme = snap.map && !DARK.matches ? { ink: '#18202b', halo: 'rgba(255,255,255,.9)' }
     : { ink: css.getPropertyValue('--ink').trim() || '#18202b', halo: css.getPropertyValue('--card').trim() || '#fff' };
   const b = mapBounds();
   const scale = Math.min(W / (b.x1 - b.x0), H / (b.y1 - b.y0)) * 0.96;
@@ -646,7 +677,9 @@ function drawMap() {
     if (mapImg.img) {
       ctx.imageSmoothingEnabled = false;
       const [x, y] = P(b.x0, b.y1);
+      if (DARK.matches) ctx.filter = 'invert(1) brightness(.85)';   // dark mode: no white glare
       ctx.drawImage(mapImg.img, x, y, (b.x1 - b.x0) * scale, (b.y1 - b.y0) * scale);
+      ctx.filter = 'none';
     }
   } else {
     ctx.strokeStyle = 'rgba(120,130,150,.25)';
@@ -683,8 +716,8 @@ function drawMap() {
   }
 
   if (snap.scan) {                       // laser points where the robot thinks it is
-    ctx.fillStyle = '#e0453a';
-    for (const [sx, sy] of snap.scan) { const [x, y] = P(sx, sy); ctx.fillRect(x - 1.5, y - 1.5, 3, 3); }
+    ctx.fillStyle = '#c11574';            // not the people's red
+    for (const [sx, sy] of snap.scan) { const [x, y] = P(sx, sy); ctx.fillRect(x - 1, y - 1, 2, 2); }
   }
 
   for (const p of snap.persons || []) {
@@ -692,8 +725,11 @@ function drawMap() {
     const [x, y] = P(p.world.x, p.world.y);
     ctx.fillStyle = '#d92d20';
     ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
-    ctx.font = '600 12px system-ui, sans-serif'; ctx.fillStyle = '#d92d20';
-    ctx.fillText(`${p.distance_m.toFixed(1)} m`, x + 9, y + 4);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.font = '600 12px system-ui, sans-serif';
+    const label = `${p.distance_m.toFixed(1)}${NBSP}m`;
+    ctx.lineWidth = 3; ctx.strokeStyle = theme.halo; ctx.strokeText(label, x + 10, y + 4);
+    ctx.fillStyle = '#d92d20'; ctx.fillText(label, x + 10, y + 4);
   }
 
   if (snap.robot) {
@@ -706,6 +742,7 @@ function drawMap() {
   }
 }
 window.addEventListener('resize', drawMap);
+DARK.addEventListener?.('change', drawMap);
 
 /* ---------- speech & typed commands ---------- */
 
@@ -786,7 +823,8 @@ function showParsed(r) {
 
 /* ---------- statistics ---------- */
 
-const fmtDur = s => s == null ? '–' : s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} ph ${Math.round(s % 60)} s`;
+const fmtDur = s => s == null ? '–' : s < 60 ? `${Math.round(s)}${NBSP}s`
+  : `${Math.floor(s / 60)}${NBSP}ph ${Math.round(s % 60)}${NBSP}s`;
 
 async function loadStats() {
   try {
@@ -807,7 +845,7 @@ async function loadStats() {
       el('td', { class: 'num' }, fmtDur(r.avg_s)))));
     if (!st.routes.length) $('#stats-routes').append(el('tr', {}, el('td', { colspan: 4, class: 'muted' }, 'Chưa có đơn kết thúc.')));
     $('#stats-reasons').replaceChildren(...st.fail_reasons.map(r => el('tr', {},
-      el('td', {}, r.reason), el('td', { class: 'num' }, r.count))));
+      el('td', { title: r.reason }, REASON_TEXT[r.reason] || r.reason), el('td', { class: 'num' }, r.count))));
     if (!st.fail_reasons.length) $('#stats-reasons').append(el('tr', {}, el('td', { colspan: 2, class: 'muted' }, 'Không có.')));
     renderCharging(st.charging || {});
   } catch (e) { toast(e.message, 'err'); }
@@ -815,7 +853,7 @@ async function loadStats() {
 $('#stats-period').addEventListener('change', loadStats);
 
 const fmtPct = v => v == null ? '–' : `${Math.round(v)}%`;
-const fmtTime = t => new Date(t * 1000).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+const fmtTime = when;
 
 function renderCharging(c) {
   const tiles = [
@@ -846,7 +884,8 @@ async function loadHistory() {
       el('td', { class: 'mono' }, o.delivery_id),
       el('td', {}, `${o.source_station} → ${o.destination_station}`),
       el('td', {}, el('span', { class: `state ${STATE_CLASS[o.state] || ''}` }, STATE_TEXT[o.state] || o.state)),
-      el('td', {}, o.created_by || ''), el('td', {}, o.input_channel || ''),
+      el('td', {}, o.created_by || ''),
+      el('td', { title: o.input_channel || '' }, CHANNEL_TEXT[o.input_channel] || o.input_channel || ''),
       el('td', {}, o.last_event || ''), el('td', {}, o.updated_at ? when(o.updated_at) : ''))));
     if (!rows.length) $('#history-body').append(el('tr', {}, el('td', { colspan: 7, class: 'muted' }, 'Chưa có đơn nào.')));
   } catch (e) { toast(e.message, 'err'); }
@@ -897,9 +936,11 @@ async function loadAudit() {
   try {
     const rows = await api('GET', '/api/audit?limit=200');
     $('#audit-body').replaceChildren(...rows.map(a => el('tr', {},
-      el('td', {}, when(a.t)), el('td', {}, a.username || ''), el('td', {}, a.channel || ''),
+      el('td', {}, when(a.t)), el('td', {}, a.username || ''),
+      el('td', { title: a.channel || '' }, CHANNEL_TEXT[a.channel] || a.channel || ''),
       el('td', {}, intentText(a.intent)),
-      el('td', {}, el('span', { class: `state ${{ ACCEPTED: 's-done', REJECTED: 's-wait' }[a.decision] || 's-stop'}` }, a.decision)),
+      el('td', {}, el('span', { class: `state ${{ ACCEPTED: 's-done', REJECTED: 's-wait' }[a.decision] || 's-stop'}`,
+                             title: a.decision }, DECISION_TEXT[a.decision] || a.decision)),
       el('td', {}, a.reason || ''), el('td', { class: 'mono' }, a.delivery_id || ''))));
   } catch (e) { toast(e.message, 'err'); }
 }

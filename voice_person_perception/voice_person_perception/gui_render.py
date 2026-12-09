@@ -342,7 +342,11 @@ def _arrow(d, px, py, yaw, length, colour, width=3):
                fill=colour, width=width)
 
 
-MAP_LEGEND = ((BLUE, 'robot'), ((30, 110, 220), 'trạm'), (GREEN, 'đang tới'),
+# map symbols: same colours as the mission web page (robot blue, stations grey, the
+# station being headed for / selected green, a pose being placed amber)
+MAP_ROBOT, MAP_STATION, MAP_TARGET = (31, 95, 191), (107, 123, 147), (24, 160, 88)
+MAP_STATION_TEXT, MAP_PLACING = (64, 74, 90), (200, 120, 0)
+MAP_LEGEND = ((MAP_ROBOT, 'robot'), (MAP_STATION, 'trạm'), (MAP_TARGET, 'đang tới'),
               ((240, 130, 30), 'người'), (RED, 'người đang tiến lại'))
 
 
@@ -356,12 +360,12 @@ def render_map_panel(mapview, destinations, robot=None, persons=None, target=Non
             continue
         px, py = mapview.to_px(pose['x'], pose['y'])
         hot = item['id'] == target
-        colour = GREEN if hot else (30, 110, 220)
+        colour = MAP_TARGET if hot else MAP_STATION
         r = 9 if hot else 6
         d.ellipse([px - r, py - r, px + r, py + r], fill=colour)
         _arrow(d, px, py, pose.get('yaw', 0.0), 20 if hot else 14, colour)
         d.text((px + 10, py - 22), item.get('name', item['id']),
-               font=font(15 if hot else 13, hot), fill=colour)
+               font=font(15 if hot else 13, hot), fill=MAP_TARGET if hot else MAP_STATION_TEXT)
     if robot is not None:
         if persons:
             for p in persons:
@@ -375,10 +379,10 @@ def render_map_panel(mapview, destinations, robot=None, persons=None, target=Non
                 label = f"{p['distance_m']:.1f} m" + (' ←' if p.get('approaching') else '')
                 d.text((qx + 10, qy - 9), label, font=font(14, True), fill=c)
         px, py = mapview.to_px(robot[0], robot[1])
-        d.ellipse([px - 10, py - 10, px + 10, py + 10], fill=BLUE, outline=(255, 255, 255))
-        _arrow(d, px, py, robot[2], 22, BLUE)
+        d.ellipse([px - 10, py - 10, px + 10, py + 10], fill=MAP_ROBOT, outline=(255, 255, 255))
+        _arrow(d, px, py, robot[2], 22, MAP_ROBOT)
     else:
-        d.text((10, 8), 'Chưa có vị trí robot (cần SLAM/AMCL)', font=font(14, True), fill=RED)
+        d.text((12, 12), 'Chưa có vị trí robot (cần SLAM/AMCL)', font=font(14, True), fill=RED)
     return _with_legend(img, legend)
 
 

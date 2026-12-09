@@ -266,10 +266,12 @@ class StationMarkerGui(Node):
     def mapview(self):
         with self.lock:
             grid, version = self.grid, self.grid_version
+        self._has_map = True              # a real map (live /map or the saved file)
         if grid is None:
             view = self.file_mapview()
             if view is not None:
                 return view
+            self._has_map = False             # only an empty grid around the stations
             robot, _ = self.robot_pose()
             return gr.plan_view(self.data['destinations'], robot, max_w=sg.MAP_W,
                                 max_h=sg.PANEL_H - 34)
@@ -882,9 +884,8 @@ class StationMarkerGui(Node):
     def _on_goal_response(self, future):
         handle = future.result()
         if handle is None or not handle.accepted:
-            self.say('Nav2 KHÔNG NHẬN lệnh đi (bt_navigator không chạy?): bấm Dừng [0] rồi '
-                     'Chạy Nav2 [2]; kiểm tra không có 2 Nav2 cùng chạy. '
-                     '(Không phải do trạm có vật cản.)', gr.RED)
+            self.say('Nav2 KHÔNG NHẬN lệnh đi (không phải do trạm có vật cản): bấm 0 rồi 2, '
+                     'kiểm tra không có 2 Nav2 cùng chạy.', gr.RED)
             self.goal_station = None
             return
         self.goal_handle = handle
@@ -1038,7 +1039,9 @@ class StationMarkerGui(Node):
         self.tick_modes()
         robot, _ = self.robot_pose()
         mode, mode_text = self.display_mode()
+        self.view = self.mapview()
         left, self.rects = sg.render_left({
+            'has_map': self._has_map,
             'mode': mode, 'mode_text': mode_text, 'nav_ready': self.nav_ready(),
             'goal_active': self.goal_station is not None,
             'stations': self.data['destinations'], 'selected': self.selected,
@@ -1048,7 +1051,6 @@ class StationMarkerGui(Node):
             'message': self.message, 'message_colour': self.message_colour,
             'map_target': f"{self._short(self.maps_dir)}/{self.map_name or 'map'}",
             'saving_map': self.saving_map, **self.battery_view()})
-        self.view = self.mapview()
         scan_pts, match = self.check_match(self.view)
         self.check_all_stations()
         preview = None

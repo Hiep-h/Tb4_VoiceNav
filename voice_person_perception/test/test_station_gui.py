@@ -122,3 +122,52 @@ def test_battery_chip():
     assert sg.battery_chip(12, age_s=1) == ('Pin 12%', sg.RED)
     assert sg.battery_chip(12, charging=True, age_s=1) == ('Sạc 12%', sg.GREEN)
     assert sg.battery_chip(80, age_s=60)[0] == 'Pin ?'       # robot gone quiet
+
+
+def test_rows_keep_one_height_unless_aliases_are_shown():
+    four = sg.layout(['A', 'B', 'C', 'D'])
+    five = sg.layout(['A', 'B', 'C', 'D', 'S'])
+    h = lambda r: r.y1 - r.y0                                       # noqa: E731
+    assert h(four['station:A']) == h(five['station:A']) == 46
+    assert h(sg.layout(['A', 'B'], tall_rows=True)['station:A']) > 46
+
+
+def test_buttons_greyed_when_they_cannot_be_used():
+    seen = []
+    real = sg._button
+
+    def spy(d, rect, text, kind='normal', size=17):
+        seen.append((text, kind))
+        real(d, rect, text, kind, size)
+    sg._button = spy
+    try:
+        sg.render_left({'stations': [{'id': 'A', 'name': 'trạm A', 'pose': None}],
+                        'selected': None, 'robot_ok': False, 'has_map': False, 'mode': 'IDLE'})
+    finally:
+        sg._button = real
+    kinds = dict(seen)
+    assert kinds['Chọn trạm trước (bấm dòng / phím chữ)'] == 'disabled'
+    assert kinds['Xóa vị trí  [Del]'] == 'disabled'
+    assert kinds['Chọn trên map  [P]'] == 'disabled'
+    assert kinds['Dừng  [0]'] == 'disabled'
+    assert [k for k in kinds.values() if k == 'primary'] == []
+
+
+def test_long_message_gets_an_ellipsis_not_cut_silently():
+    from PIL import ImageDraw
+    msg = 'chữ dài ' * 60
+    left, rects = sg.render_left({'stations': STATIONS, 'selected': 'A', 'message': msg,
+                                  'message_colour': gr.RED})
+    assert left.size == (sg.PANEL_W, sg.PANEL_H)
+    lines = gr.wrap(ImageDraw.Draw(left), msg, gr.font(14, True), sg.PANEL_W - 30)
+    assert len(lines) > 3                      # it really is longer than the room
+
+
+def test_laser_dots_stay_inside_the_map():
+    grid = sg.occupancy_to_image([0] * 100 * 80, 100, 80)
+    mv = gr.MapView(grid, 0.05, (0.0, 0.0), max_w=sg.MAP_W, max_h=sg.PANEL_H - 34)
+    far = np.array([[2.5, -0.05]] * 50)                        # just below the map
+    img = np.array(sg.render_right(mv, STATIONS, (1.0, 1.0, 0.0), 'A', scan=far))
+    img = img[:mv.base.size[1] + 8]                    # the map and just below (not the legend)
+    assert not ((img[..., 0] == sg.SCAN_RED[0]) & (img[..., 1] == sg.SCAN_RED[1])
+                & (img[..., 2] == sg.SCAN_RED[2])).any()

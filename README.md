@@ -655,26 +655,8 @@ thì xóa khỏi bảng.
 | H1 (vòng 10) | Vòng đèn xanh lá khi đang sạc | Không làm: lúc sạc và lúc rảnh trả đèn cho Create 3 | Create 3 tự hiện mức sạc và đèn lỗi (pin yếu, kẹt bánh…). Ghi đè lúc đó là che thông tin an toàn của chính robot |
 | H1 (vòng 10) | Đèn tím khi bấm L trong cửa sổ trạm | Không làm | Cửa sổ trạm và mission_manager sẽ tranh nhau điều khiển vòng đèn khi cùng chạy |
 | Vòng 12 | Cửa sổ trạm dùng chung `LocalizeRunner` với web | Để sau buổi thử thật | Phần tự dò của cửa sổ trạm đã qua review R6–R8. Không đổi phần đã chốt ngay trước buổi thử. Hai bản đang làm cùng các bước |
-
-## Phát triển và cập nhật lên repo nhóm
-
-Code được phát triển ở repo cá nhân `Hiep-h/Tb4_VoiceNav` rồi chép vào repo nhóm, nhánh
-`feature/voice-intent` (PR #1, issue `HRI-01`), theo `docs/workflow.md` của nhóm:
-
-```bash
-SRC=~/ros2_ws/src/tb4_voicenav                         # repo cá nhân
-cd ~/tb4-hri-delivery && git switch feature/voice-intent && git pull
-DST=src/voice_interaction/voice_person_perception
-rm -rf $DST && cp -r $SRC/voice_person_perception $DST
-find $DST -name __pycache__ -prune -exec rm -rf {} +
-mkdir -p $DST/docs && cp $SRC/docs/* $DST/docs/
-cp $SRC/README.md $SRC/INTERFACE.md $SRC/requirements.txt $DST/ && cp -r $SRC/scripts $DST/
-# Navigation Client -> src/navigation_client (nhánh riêng feature/navigation-client, issue NAV-01)
-rm -rf src/navigation_client && cp -r $SRC/navigation_client src/navigation_client
-find src/navigation_client -name __pycache__ -prune -exec rm -rf {} +
-git add src/voice_interaction && git commit -m "feat: ..." && git push
-```
-
-Không clone cả hai repo vào cùng `ros2_ws/src`: colcon sẽ thấy hai package trùng tên.
-
-Nguồn ý tưởng và giấy phép: [docs/references.md](docs/references.md).
+| Soi giao diện B1 (vòng 14) | Thông báo cửa sổ trạm hiện tối đa 4 dòng | Đồng ý một phần: 3 dòng chữ 14 px, dài hơn thì thêm "…" | Bên dưới chỉ đủ chỗ 3 dòng trước dòng gợi ý phím (đo trên ảnh 700 px). Câu báo Nav2 từ chối được viết ngắn lại để vừa 3 dòng |
+| Soi giao diện B7 (vòng 14) | Hàng trạm cố định 46 px | Đồng ý một phần: 46 px, trừ khi có trạm có tên gọi khác (aliases) | Khi có aliases, hàng cao hơn để hiện dòng "gọi là: …", người đánh dấu trạm cần thấy tên gọi cho lệnh thoại |
+| Soi giao diện B8 (vòng 14) | Vẽ phím tắt thành ô phím riêng | Đồng ý một phần: vẽ phím tắt chữ nhỏ, màu nhạt hơn | Ô phím riêng chiếm thêm chỗ trên nút vốn hẹp (3 nút một hàng); chữ nhạt đã tách được nhãn và phím |
+| Soi giao diện B9 (vòng 14) | Viền đen quanh bản đồ cửa sổ trạm quá dày, giảm còn 1–2 px | Không sửa | Đó không phải viền vẽ thêm mà là chính ô tường của map (dữ liệu `/map`), map mẫu có tường dày 1 ô = 0,1 m. Làm mỏng là sửa sai dữ liệu |
+| Soi giao diện A16 (vòng 14) | Dải vàng "Pin yếu, nên cho robot về sạc" trên web | Chờ nhóm quyết | Thêm chức năng, không phải sửa giao diện. Hiện pin dưới ngưỡng `low_battery_pct` thì mission_manager đã tự cho robot về sạc và không nhận đơn mới; chip pin đỏ và câu trong chip đã báo |

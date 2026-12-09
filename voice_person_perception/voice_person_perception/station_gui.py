@@ -34,11 +34,13 @@ class Rect:
         return self.x0 <= x <= self.x1 and self.y0 <= y <= self.y1
 
 
-def layout(station_ids):
-    """Clickable areas of the left panel: {'station:A': Rect, 'save_pose': Rect, ...}."""
+def layout(station_ids, tall_rows=False):
+    """Clickable areas of the left panel: {'station:A': Rect, 'save_pose': Rect, ...}.
+    Rows are one fixed height (52) so the list does not jump when a station is added;
+    tall_rows (some station has spoken aliases to show) allows up to 68."""
     rects = {}
     top, bottom = 66, 330
-    row_h = min(68, max(36, (bottom - top) // max(1, len(station_ids))))
+    row_h = min(68 if tall_rows else 52, max(36, (bottom - top) // max(1, len(station_ids))))
     for i, sid in enumerate(station_ids):
         y = top + i * row_h
         rects[f'station:{sid}'] = Rect(14, y, PANEL_W - 14, y + row_h - 6)
@@ -65,7 +67,7 @@ def layout(station_ids):
     return rects
 
 
-MODE_PILL = {'IDLE': ((210, 214, 222), DARK), 'MAPPING': (AMBER, (255, 255, 255)),
+MODE_PILL = {'IDLE': ((210, 214, 222), DARK), 'MAPPING': ((31, 95, 191), (255, 255, 255)),
              'SWITCHING': (AMBER, (255, 255, 255)), 'NAV_STARTING': (AMBER, (255, 255, 255)),
              'NAV_READY': (GREEN, (255, 255, 255))}
 MODE_SHORT = {'IDLE': 'chưa chạy', 'MAPPING': 'SLAM', 'SWITCHING': 'đang chuyển',
@@ -182,12 +184,41 @@ def station_line(item):
             GREEN)
 
 
-def _button(d, rect, text, fill, fg=(255, 255, 255), size=17):
-    d.rounded_rectangle([rect.x0, rect.y0, rect.x1, rect.y1], radius=8, fill=fill)
+# button looks, the same rules as the mission web page: one solid blue main action,
+# white buttons otherwise, light blue = mode that is on, light amber = busy (press to
+# cancel), solid red only for "stop" while something runs, red outline = delete
+BUTTON_STYLE = {          # kind: (fill, outline, text)
+    'normal': ((255, 255, 255), (220, 224, 232), (24, 32, 43)),
+    'primary': ((31, 95, 191), (31, 95, 191), (255, 255, 255)),
+    'active': ((230, 238, 251), (31, 95, 191), (31, 95, 191)),
+    'busy': ((255, 241, 214), (161, 92, 0), (120, 70, 0)),
+    'stop': ((192, 38, 27), (192, 38, 27), (255, 255, 255)),
+    'delete': ((255, 255, 255), (192, 38, 27), (192, 38, 27)),
+    'disabled': ((238, 240, 244), (226, 229, 235), (160, 166, 176)),
+}
+
+
+def _mix(a, b, t):
+    return tuple(int(x + (y - x) * t) for x, y in zip(a, b))
+
+
+def _button(d, rect, text, kind='normal', size=17):
+    """A trailing '  [X]' key hint is drawn lighter than the label."""
+    fill, line, fg = BUTTON_STYLE[kind]
+    d.rounded_rectangle([rect.x0, rect.y0, rect.x1, rect.y1], radius=8, fill=fill, outline=line,
+                        width=1)
+    label, key = text, ''
+    if text.endswith(']') and '  [' in text:
+        label, key = text.rsplit('  [', 1)
+        key = '  [' + key
     f = gr.font(size, True)
-    w = gr.text_w(d, text, f)
-    d.text(((rect.x0 + rect.x1 - w) / 2, (rect.y0 + rect.y1) / 2 - size * 0.62), text,
-           font=f, fill=fg)
+    fk = gr.font(max(11, size - 3))
+    w = gr.text_w(d, label, f) + (gr.text_w(d, key, fk) if key else 0)
+    x = (rect.x0 + rect.x1 - w) / 2
+    y = (rect.y0 + rect.y1) / 2 - size * 0.62
+    d.text((x, y), label, font=f, fill=fg)
+    if key:
+        d.text((x + gr.text_w(d, label, f), y + 2), key, font=fk, fill=_mix(fg, fill, 0.4))
 
 
 def _fit(d, path, max_w=300):
@@ -221,7 +252,7 @@ def render_left(view):
     d.rounded_rectangle([bx1 - bw, 16, bx1, 40], radius=12, fill=bbg)
     d.text((bx1 - bw + 8, 20), blabel, font=fb, fill=(255, 255, 255))
     stations = view.get('stations', [])
-    rects = layout([s['id'] for s in stations])
+    rects = layout([s['id'] for s in stations], any(s.get('aliases') for s in stations))
     for item in stations:
         r = rects[f"station:{item['id']}"]
         sel = item['id'] == view.get('selected')
@@ -239,15 +270,21 @@ def render_left(view):
             d.text((r.x0 + 56, r.y0 + 46), line, font=gr.font(12), fill=GREY)
 
     sel = view.get('selected')
+    sel_item = next((s for s in stations if s['id'] == sel), None)
+    has_map = view.get('has_map', True)
     save_ok = bool(sel) and view.get('robot_ok')
-    _button(d, rects['save_pose'], f'Lưu vị trí robot cho trạm {sel or "?"}   [Space]',
-            GREEN if save_ok else (170, 175, 185), size=18)
+    _button(d, rects['save_pose'], f'Lưu vị trí robot cho trạm {sel}  [Space]' if sel
+            else 'Chọn trạm trước (bấm dòng / phím chữ)', 'primary' if save_ok else 'disabled',
+            size=18 if sel else 16)
     _button(d, rects['pick'], 'Đang chọn trên map...' if view.get('pick_mode')
-            else 'Chọn trên map  [P]', AMBER if view.get('pick_mode') else BLUE, size=15)
-    _button(d, rects['clear'], 'Xóa vị trí  [Del]', (150, 60, 60), size=15)
+            else 'Chọn trên map  [P]', 'busy' if view.get('pick_mode')
+            else ('normal' if has_map and sel else 'disabled'), size=15)
+    _button(d, rects['clear'], 'Xóa vị trí  [Del]',
+            'delete' if sel_item and sel_item.get('pose') else 'disabled', size=15)
     _button(d, rects['save_map'], 'Đang lưu map...' if view.get('saving_map')
             else f"Lưu map → {_fit(d, view.get('map_target', '~/maps/lab'))}  [M]",
-            (90, 90, 90) if view.get('saving_map') else gr.TITLE_BG, size=15)
+            'busy' if view.get('saving_map')
+            else ('normal' if mode == 'MAPPING' else 'disabled'), size=15)
 
     y0 = rects['mode_map'].y0
     d.line([14, y0 - 20, PANEL_W - 14, y0 - 20], fill=(215, 218, 225), width=1)
@@ -255,38 +292,47 @@ def render_left(view):
            fill=GREY)
     nav = mode in ('NAV_STARTING', 'NAV_READY', 'SWITCHING')
     busy = mode == 'SWITCHING'
-    _button(d, rects['mode_map'], 'Vẽ map  [1]', AMBER if mode == 'MAPPING' else BLUE, size=15)
-    _button(d, rects['mode_nav'], 'Chạy Nav2  [2]', GREEN if nav else BLUE, size=15)
-    _button(d, rects['mode_stop'], 'Dừng  [0]', (150, 60, 60) if mode != 'IDLE' or busy
-            else (170, 175, 185), size=15)
+    _button(d, rects['mode_map'], 'Vẽ map  [1]', 'active' if mode == 'MAPPING' else 'normal',
+            size=15)
+    _button(d, rects['mode_nav'], 'Chạy Nav2  [2]', 'active' if nav else 'normal', size=15)
+    _button(d, rects['mode_stop'], 'Dừng  [0]', 'stop' if mode != 'IDLE' or busy
+            else 'disabled', size=15)
     can_go = bool(sel) and view.get('nav_ready')
     _button(d, rects['go'], 'Hủy đi  [G]' if view.get('goal_active')
             else f'Đi tới {sel or "?"}  [G]',
-            AMBER if view.get('goal_active') else (GREEN if can_go else (170, 175, 185)),
+            'busy' if view.get('goal_active') else ('normal' if can_go else 'disabled'),
             size=15)
     _button(d, rects['here'], f'Ở trạm {sel or "?"}  [I]',
-            BLUE if nav and sel else (170, 175, 185), size=15)
+            'normal' if nav and sel else 'disabled', size=15)
     if view.get('localizing'):
-        _button(d, rects['localize'], 'Đang tự dò vị trí, robot xoay...  [L: dừng]', AMBER,
+        _button(d, rects['localize'], 'Đang tự dò vị trí, robot xoay...  [L: dừng]', 'busy',
                 size=14)
     else:
         _button(d, rects['localize'], 'Không biết robot ở đâu: tự dò vị trí  [L]',
-                BLUE if nav else (170, 175, 185), size=14)
+                'normal' if nav else 'disabled', size=14)
     placing = view.get('place_mode')
     _button(d, rects['place'], 'Đang đặt...' if placing else 'Đặt robot  [R]',
-            AMBER if placing else (BLUE if nav else (170, 175, 185)), size=15)
+            'busy' if placing else ('normal' if nav else 'disabled'), size=15)
 
-    y = rects['localize'].y1 + 8
+    # message: up to 3 lines (all the room above the key hints), '…' if longer
+    y = rects['localize'].y1 + 6
     msg = view.get('message') or ''
-    for line in gr.wrap(d, msg, gr.font(15, True), PANEL_W - 30)[:2]:
-        d.text((16, y), line, font=gr.font(15, True), fill=view.get('message_colour', DARK))
-        y += 19
+    fm = gr.font(14, True)
+    lines = gr.wrap(d, msg, fm, PANEL_W - 30)
+    if len(lines) > 3:
+        lines = lines[:3]
+        while lines[2] and gr.text_w(d, lines[2] + ' …', fm) > PANEL_W - 30:
+            lines[2] = lines[2].rsplit(' ', 1)[0] if ' ' in lines[2] else lines[2][:-1]
+        lines[2] += ' …'
+    for line in lines:
+        d.text((16, y), line, font=fm, fill=view.get('message_colour', DARK))
+        y += 17
     d.text((16, PANEL_H - 20), 'Chọn trạm: bấm dòng / phím chữ  |  K: lưu trạm sạc  |  Q: thoát',
            font=gr.font(12), fill=GREY)
     return img, rects
 
 
-SCAN_RED = (225, 45, 45)
+SCAN_RED = (193, 21, 116)      # laser: magenta like the web page, not the people's red
 SCAN_MAX_DOTS = 400
 
 
@@ -309,8 +355,9 @@ def render_right(mapview, stations, robot, selected, preview=None, note=None, sc
         gr.center(d, 'Chạy SLAM (slam.launch.py) hoặc localization để có /map',
                   PANEL_H // 2 + 4, gr.font(15), GREY, MAP_W)
         return img
-    legend = ((BLUE, 'robot'), ((30, 110, 220), 'trạm'), (GREEN, 'trạm đang chọn'),
-              (AMBER, 'vị trí đang đặt'))
+    legend = ((gr.MAP_ROBOT, 'robot'), (gr.MAP_STATION, 'trạm'),
+              (gr.MAP_TARGET, 'trạm đang chọn'), (gr.MAP_PLACING, 'vị trí đang đặt'),
+              (SCAN_RED, 'tia laser'))
     img = gr.render_map_panel(mapview, stations, robot, None, selected, legend=legend)
     if img.size[1] < PANEL_H:      # the left panel is taller than voice_gui's
         tall = Image.new('RGB', (img.size[0], PANEL_H), gr.BG)
@@ -319,9 +366,11 @@ def render_right(mapview, stations, robot, selected, preview=None, note=None, sc
     d = ImageDraw.Draw(img)
     if scan is not None and len(scan) and hasattr(mapview, 'to_px'):
         step = max(1, len(scan) // SCAN_MAX_DOTS)
+        mw, mh = mapview.base.size if hasattr(mapview, 'base') else img.size
         for x, y in scan[::step]:
             px, py = mapview.to_px(x, y)
-            d.rectangle([px - 1, py - 1, px + 1, py + 1], fill=SCAN_RED)
+            if 1 <= px < mw - 1 and 1 <= py < mh - 1:     # not over the legend / margins
+                d.rectangle([px - 1, py - 1, px + 1, py + 1], fill=SCAN_RED)
     label = match_label(match)
     if label:
         f = gr.font(14, True)
@@ -331,11 +380,11 @@ def render_right(mapview, stations, robot, selected, preview=None, note=None, sc
         d.text((x0 + 6, y0 + 3), label[0], font=f, fill=label[1])
     if preview is not None:
         px, py = mapview.to_px(preview[0], preview[1])
-        d.ellipse([px - 11, py - 11, px + 11, py + 11], outline=AMBER, width=3)
-        gr._arrow(d, px, py, preview[2], 26, AMBER, width=3)
+        d.ellipse([px - 11, py - 11, px + 11, py + 11], outline=gr.MAP_PLACING, width=3)
+        gr._arrow(d, px, py, preview[2], 26, gr.MAP_PLACING, width=3)
     if note:
-        d.rectangle([0, 0, img.size[0], 26], fill=(255, 244, 214))
-        d.text((8, 4), note, font=gr.font(14, True), fill=AMBER)
+        d.rectangle([0, 0, img.size[0], 28], fill=(255, 241, 214))
+        d.text((10, 6), note, font=gr.font(14, True), fill=(120, 70, 0))
     return img
 
 

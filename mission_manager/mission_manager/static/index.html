@@ -44,15 +44,15 @@
     </div>
   </header>
   <div id="offline-banner" class="offline-banner" role="alert" hidden>
-    <strong>MẤT KẾT NỐI VỚI ROBOT</strong>
+    <strong>Mất kết nối với robot</strong>
     <span id="offline-text">Trang không nhận được dữ liệu. Kiểm tra wifi và máy đang chạy demo.launch.py.</span>
   </div>
   <div id="nav2-banner" class="offline-banner" role="alert" hidden>
-    <strong>NAV2 KHÔNG HOẠT ĐỘNG</strong>
+    <strong>Nav2 không hoạt động</strong>
     <span id="nav2-text"></span>
   </div>
   <div id="interrupted-banner" class="offline-banner" role="alert" hidden>
-    <strong>ĐƠN BỊ GIÁN ĐOẠN</strong>
+    <strong>Đơn bị gián đoạn</strong>
     <span id="interrupted-text"></span>
     <button id="btn-interrupted" class="btn small operator-only">Đã kiểm tra khay</button>
   </div>
@@ -137,7 +137,7 @@
     </div>
 
     <div class="col">
-      <article class="card">
+      <article class="card card-map">
         <div class="card-head"><h2>Bản đồ</h2><span id="map-note" class="muted small"></span></div>
         <div class="map-wrap"><canvas id="map" aria-label="Bản đồ robot và các trạm"></canvas></div>
         <div class="legend">
@@ -197,10 +197,10 @@
         </span></div>
       <div id="kpis" class="kpis"></div>
       <div class="grid2">
-        <div><h3>Theo tuyến</h3><div class="table-wrap"><table>
+        <div><h3>Theo tuyến</h3><div class="table-wrap"><table class="compact">
           <thead><tr><th>Tuyến</th><th class="num">Số đơn</th><th class="num">Hoàn thành</th><th class="num">Thời gian TB</th></tr></thead>
           <tbody id="stats-routes"></tbody></table></div></div>
-        <div><h3>Lý do thất bại</h3><div class="table-wrap"><table>
+        <div><h3>Lý do thất bại</h3><div class="table-wrap"><table class="compact">
           <thead><tr><th>Lý do</th><th class="num">Số lần</th></tr></thead>
           <tbody id="stats-reasons"></tbody></table></div></div>
       </div>
