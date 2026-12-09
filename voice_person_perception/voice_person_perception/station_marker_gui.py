@@ -851,7 +851,9 @@ class StationMarkerGui(Node):
     def can_send_goal(self):
         """nav_ready() and bt_navigator not known to be down (the mode machine keeps
         using nav_ready(): it only tracks whether Nav2 came up)."""
-        return self.nav_ready() and self.nav2_state in (None, 'active')
+        return self.nav_ready() and not self.nav2_broken()
+
+    NAV2_BROKEN_AFTER_S = 5.0   # not 'active' this long (with the action up) = broken
 
     def poll_nav2(self):
         """Every 3 s while Nav2 should run: is bt_navigator 'active'? An inactive one
@@ -868,21 +870,56 @@ class StationMarkerGui(Node):
             self._nav2_cli = self.create_client(GetState, '/bt_navigator/get_state')
         pending = getattr(self, '_nav2_pending', None)
         if not self._nav2_cli.service_is_ready():
-            self._nav2_pending, self.nav2_state = None, None   # not there: Nav2 not up
+            self.forget_nav2()                       # not there: Nav2 not up (yet)
             return
         if pending is not None and not pending[0].done():
-            if now - pending[1] > 6.0:
-                self.nav2_state, self._nav2_pending = 'unresponsive', None
+            if now - pending[1] > 6.0:               # advertised but not answering: hung
+                self._drop_nav2_question()
+                self._set_nav2_state('unresponsive', now)
             return
         future = self._nav2_cli.call_async(GetState.Request())
         self._nav2_pending = (future, now)
 
         def done(fut):
+            pend = self._nav2_pending
+            if pend is None or pend[0] is not fut:   # an old / dropped question: ignore
+                return
             try:
-                self.nav2_state = fut.result().current_state.label
+                self._set_nav2_state(fut.result().current_state.label, time.monotonic())
             except Exception:  # noqa: BLE001
                 pass
         future.add_done_callback(done)
+
+    def _set_nav2_state(self, label, now):
+        if label == 'active':
+            self._nav2_bad_since = None
+        elif getattr(self, '_nav2_bad_since', None) is None:
+            self._nav2_bad_since = now
+        self.nav2_state = label
+
+    def nav2_broken(self):
+        """bt_navigator not 'active' for a while, with /navigate_to_pose already up: the
+        08/12 case. A Nav2 that is starting passes through 'inactive' for a moment;
+        that is not reported."""
+        since = getattr(self, '_nav2_bad_since', None)
+        return (self.nav2_state not in (None, 'active') and self.nav_ready()
+                and since is not None
+                and time.monotonic() - since >= self.NAV2_BROKEN_AFTER_S)
+
+    def _drop_nav2_question(self):
+        pending = getattr(self, '_nav2_pending', None)
+        if pending is not None and not pending[0].done():
+            try:
+                self._nav2_cli.remove_pending_request(pending[0])
+            except Exception:  # noqa: BLE001 - older rclpy: just forget it
+                pass
+        self._nav2_pending = None
+
+    def forget_nav2(self):
+        """Left Nav2 (stop, mapping, the other terminal closed): start clean next time."""
+        if getattr(self, '_nav2_cli', None) is not None:
+            self._drop_nav2_question()
+        self.nav2_state, self._nav2_bad_since = None, None
 
     def go_toggle(self):
         self.stop_glocal()                       # no /spin fighting /navigate_to_pose
@@ -1069,8 +1106,10 @@ class StationMarkerGui(Node):
         ext = self.external() if self.modes.state == rm.IDLE else None
         if ext == 'nav' or self.modes.state in (rm.NAV_STARTING, rm.NAV_READY):
             self.poll_nav2()
-            if self.nav2_state not in (None, 'active'):
+            if self.nav2_broken():
                 return 'NAV_BROKEN', f'Nav2 không nhận lệnh ({self.nav2_state})'
+        elif self.nav2_state is not None or getattr(self, '_nav2_pending', None):
+            self.forget_nav2()                      # not in Nav2 any more: no old verdict
         if ext == 'slam':
             return rm.MAPPING, 'SLAM (chạy ở terminal khác)'
         if ext == 'nav':

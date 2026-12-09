@@ -215,11 +215,11 @@ function setOffline(on, seconds) {
     'số liệu trên trang có thể đã cũ.';
 }
 
-// lost the robot: no command buttons (they would fail or act on old numbers), except
-// the emergency stop, the tabs and the account buttons
+// lost the robot: no command buttons (they would fail or act on old numbers) and no
+// station pickers next to them, except the emergency stop, the tabs and the account buttons
 function lockCommands(on) {
   const keep = b => b.id === 'btn-estop' || b.classList.contains('tab') || b.closest('.who');
-  for (const b of $$('#app-view button')) {
+  for (const b of $$('#app-view button, #tab-control select, #tab-control input')) {
     if (keep(b)) continue;
     if (on && !b.disabled) { b.disabled = true; b.dataset.stale = '1'; b.dataset.oldTitle = b.title; b.title = 'Mất kết nối với robot'; }
     else if (!on && b.dataset.stale) { b.disabled = false; b.title = b.dataset.oldTitle || ''; delete b.dataset.stale; }

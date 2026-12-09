@@ -253,8 +253,11 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
   .grid > .col > * { order: 3; }
   #card-active { order: 1; }
   .grid > .col > .card-map { order: 2; }
-  .table-wrap { -webkit-mask-image: linear-gradient(to right, #000 90%, transparent);
-    mask-image: linear-gradient(to right, #000 90%, transparent); }   /* more columns → */
+  /* wide tables scroll: fade the right edge as a hint, with room so the last column is
+     clear once scrolled to the end; the small .compact tables do not scroll: no fade */
+  .table-wrap:has(> table:not(.compact)) { padding-right: 28px;
+    -webkit-mask-image: linear-gradient(to right, #000 90%, transparent);
+    mask-image: linear-gradient(to right, #000 90%, transparent); }
 }
 
 .dot.laser { background: #c11574; width: 6px; height: 6px; border-radius: 1px; }
