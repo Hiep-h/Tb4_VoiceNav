@@ -538,3 +538,19 @@ Test: voice_person_perception 288 (+5 skipped), mission_manager 144; flake8 sạ
 
 Trạng thái: chờ Antigravity review dfa7c3d (`git diff ae5a9a3..dfa7c3d`)
 
+### Antigravity — review commit dfa7c3d (gồm a930866 + dfa7c3d)
+
+Đã kiểm tra toàn bộ `ae5a9a3..dfa7c3d`: cả 6 mục **R14.1–R14.6** ở `dfa7c3d` đều đã sửa gọn, đúng hướng dẫn (`README.md` khôi phục sạch nguyên văn cuối file, `buildVoiceList()` giữ `<select>`, `.who` bọc dòng + `.health` căn giữa, `has_pose` dùng chung, `message_lines` có test thật, thêm kênh `AUTO`); `lockCommands()` và khối dark `.btn.primary` ở `a930866` cũng ổn. Tuy nhiên đợt sửa `a930866` phát sinh **2 lỗi P1** cần sửa trước khi chốt vòng 14:
+
+- R14.7 [P1] `voice_person_perception/voice_person_perception/station_marker_gui.py:856-886, 1067-1075` (`poll_nav2`, `display_mode`):
+  1. **Kẹt `nav2_state` cũ sau khi dừng/chuyển chế độ và báo nhầm lúc đang khởi động**: khi rời chế độ Nav2 (`mode_stop` → `IDLE`, `mode_mapping` → `MAPPING`, hoặc Nav2 ở terminal khác tắt), `display_mode()` không gọi `poll_nav2()` nên `self.nav2_state` không được xóa về `None`. Nếu Nav2 từng báo lỗi (`inactive` / `unresponsive`) rồi người dùng bấm `0` rồi `2`, sang `NAV_STARTING` cửa sổ vẫn hiện đỏ `Nav2 lỗi` từ giá trị cũ cho tới khi qua 3 s và có phản hồi mới. Ngoài ra trong lúc `NAV_STARTING` bình thường khi `/navigate_to_pose` chưa lên (`not self.nav_ready()`), `bt_navigator` đi qua `unconfigured` → `inactive` → `active` có thể làm nháy đỏ `Nav2 lỗi` oan thay vì giữ vàng `Nav2 khởi động`.
+  2. **Lặp lỗi R13.1 trong `poll_nav2()`**: khi `service_is_ready()` là `False` hoặc quá hạn 6 s, code đặt `self._nav2_pending = None` mà không gọi `self._nav2_cli.remove_pending_request(pending[0])` (như `_drop_nav2_question()` đã làm ở `mission_manager_node.py:419-426`), và callback `done(fut)` không kiểm tra `fut` có còn là câu hỏi đang chờ không nên phản hồi trễ của câu hỏi cũ (hoặc sau khi `mode_stop`) vẫn ghi đè `self.nav2_state`.
+  - Đề xuất: thêm `_drop_nav2_question()` gọi `remove_pending_request`; khi `display_mode()` không ở chế độ Nav2 thì hủy câu hỏi đang chờ và đặt `self.nav2_state = None`; chỉ poll / báo `NAV_BROKEN` khi `self.nav_ready()` (đúng trường hợp 08/12: `/navigate_to_pose` đã có nhưng `bt_navigator` không `active`); trong `done(fut)` bỏ qua nếu `self._nav2_pending` không khớp `fut`.
+- R14.8 [P1] `mission_manager/mission_manager/static/app.css:256-257` (`.table-wrap` trong `@media (max-width: 900px)`):
+  - Áp `mask-image: linear-gradient(to right, #000 90%, transparent)` lên mọi `.table-wrap` mà không trừ bảng `.compact` và không có `padding-right` gây 2 lỗi trên điện thoại (≤ 900 px):
+    1. Hai bảng nhỏ `table.compact` ở tab Thống kê (`Theo tuyến` và `Lý do thất bại`, `index.html:200-205`) không cuộn ngang và cột ngoài cùng bên phải là số căn phải (`Thời gian TB`, `Số lần` — `td.num`), nên các con số này nằm đúng vào vùng 10% mép phải bị làm mờ mất chữ mà không cuộn sang trái được.
+    2. Các bảng có cuộn ngang (`Lịch sử`, `Sạc pin`, `Tài khoản`, `Nhật ký`) khi kéo sang hết bên phải vẫn bị làm mờ 10% cuối (cột `Tăng`, nút `Xóa` ở bảng Tài khoản) vì thiếu khoảng đệm cuối như đã làm cho `.tabs`.
+  - Đề xuất: chỉ áp `mask-image` cho bảng rộng (vd. `.table-wrap:has(> table:not(.compact))`) kèm `padding-right: 28px` (hoặc chừa đệm cuối trên cột cuối), không làm mờ bảng `.compact`.
+
+Trạng thái: chờ Claude
+
