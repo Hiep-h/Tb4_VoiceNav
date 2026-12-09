@@ -231,6 +231,19 @@ def _fit(d, path, max_w=300):
     return path
 
 
+def message_lines(d, msg, f, max_w, max_lines=3):
+    """msg wrapped to at most max_lines; a longer one ends its last line with '…'."""
+    lines = gr.wrap(d, msg, f, max_w)
+    if len(lines) <= max_lines:
+        return lines
+    lines = lines[:max_lines]
+    last = lines[-1]
+    while last and gr.text_w(d, last + ' …', f) > max_w:
+        last = last.rsplit(' ', 1)[0] if ' ' in last else last[:-1]
+    lines[-1] = last + ' …'
+    return lines
+
+
 def render_left(view):
     """view: stations (list of dicts), selected, pick_mode, robot_ok, message,
     message_colour, map_target (e.g. '~/maps/lab'), saving_map, mode (robot_modes state),
@@ -281,8 +294,9 @@ def render_left(view):
     _button(d, rects['pick'], 'Đang chọn trên map...' if view.get('pick_mode')
             else 'Chọn trên map  [P]', 'busy' if view.get('pick_mode')
             else ('normal' if has_map and sel else 'disabled'), size=15)
-    _button(d, rects['clear'], 'Xóa vị trí  [Del]',
-            'delete' if sel_item and sel_item.get('pose') else 'disabled', size=15)
+    has_pose = bool(sel_item and sel_item.get('pose'))      # Del, G and I all need it
+    _button(d, rects['clear'], 'Xóa vị trí  [Del]', 'delete' if has_pose else 'disabled',
+            size=15)
     _button(d, rects['save_map'], 'Đang lưu map...' if view.get('saving_map')
             else f"Lưu map → {_fit(d, view.get('map_target', '~/maps/lab'))}  [M]",
             'busy' if view.get('saving_map')
@@ -299,13 +313,13 @@ def render_left(view):
     _button(d, rects['mode_nav'], 'Chạy Nav2  [2]', 'active' if nav else 'normal', size=15)
     _button(d, rects['mode_stop'], 'Dừng  [0]', 'stop' if mode != 'IDLE' or busy
             else 'disabled', size=15)
-    can_go = bool(sel) and view.get('nav_ready')
+    can_go = has_pose and view.get('nav_ready')
     _button(d, rects['go'], 'Hủy đi  [G]' if view.get('goal_active')
             else f'Đi tới {sel or "?"}  [G]',
             'busy' if view.get('goal_active') else ('normal' if can_go else 'disabled'),
             size=15)
     _button(d, rects['here'], f'Ở trạm {sel or "?"}  [I]',
-            'normal' if nav and sel else 'disabled', size=15)
+            'normal' if nav and has_pose else 'disabled', size=15)
     if view.get('localizing'):
         _button(d, rects['localize'], 'Đang tự dò vị trí, robot xoay...  [L: dừng]', 'busy',
                 size=14)
@@ -320,13 +334,7 @@ def render_left(view):
     y = rects['localize'].y1 + 4
     msg = view.get('message') or ''
     fm = gr.font(14, True)
-    lines = gr.wrap(d, msg, fm, PANEL_W - 30)
-    if len(lines) > 3:
-        lines = lines[:3]
-        while lines[2] and gr.text_w(d, lines[2] + ' …', fm) > PANEL_W - 30:
-            lines[2] = lines[2].rsplit(' ', 1)[0] if ' ' in lines[2] else lines[2][:-1]
-        lines[2] += ' …'
-    for line in lines:
+    for line in message_lines(d, msg, fm, PANEL_W - 30):
         d.text((16, y), line, font=fm, fill=view.get('message_colour', DARK))
         y += 17
     d.text((16, PANEL_H - 15), 'Chọn trạm: bấm dòng / phím chữ  |  K: lưu trạm sạc  |  Q: thoát',

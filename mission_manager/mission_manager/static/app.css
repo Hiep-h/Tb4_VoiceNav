@@ -73,9 +73,10 @@ label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .tab { border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 600;
   padding: 8px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
 .tab.active { background: var(--blue-soft); color: var(--blue); }
-.who { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.who { display: flex; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap;
+  justify-content: flex-end; min-width: 0; }
 .chip { font-size: 12px; padding: 2px 8px; border-radius: 99px; background: var(--grey-soft); color: var(--muted); }
-.health { display: inline-flex; gap: 3px; }
+.health { display: inline-flex; gap: 3px; align-items: center; min-width: 0; }
 .health i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); display: inline-block; }
 .health i.ok { background: var(--green); }
 .health i.bad { background: var(--red); }
@@ -238,12 +239,12 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) {
   .grid2 { grid-template-columns: 1fr; }
   .btn.estop { padding: 6px 10px; }
-  .grid { grid-template-columns: minmax(0, 1fr); }
   .topbar { padding: 8px 16px; gap: 8px; }
   .tab-page { padding: 16px; }
   .who #me-name, .lan-url { display: none !important; }
+  .health-text { max-width: 150px; }        /* never push DỪNG KHẨN off the screen */
   .steps li { font-size: 12px; }
-  .tabs { order: 3; flex-basis: 100%;
+  .tabs { order: 3; flex-basis: 100%; padding-right: 24px;
     -webkit-mask-image: linear-gradient(to right, #000 88%, transparent);
     mask-image: linear-gradient(to right, #000 88%, transparent); }
   /* phone: where the robot is comes right after the running order */
@@ -263,7 +264,8 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* lost the robot: what is shown is old */
 #app-view.stale .map-wrap, #app-view.stale #card-active, #app-view.stale .battery,
 #app-view.stale #health { opacity: .5; filter: grayscale(.6); }
-.health-text { font-size: 12px; color: var(--red); font-weight: 600; white-space: nowrap; }
+.health-text { font-size: 12px; color: var(--red); font-weight: 600; white-space: nowrap;
+  margin-left: 4px; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
 .btn { white-space: nowrap; }
 
 /* last in the file: must beat .btn.primary above (same specificity, later wins) */

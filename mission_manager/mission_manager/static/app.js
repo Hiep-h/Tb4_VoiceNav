@@ -12,7 +12,7 @@ const STATE_CLASS = {
 // shown words only: the data keeps its codes (kept in the tooltip)
 const DECISION_TEXT = { ACCEPTED: 'Chấp nhận', REJECTED: 'Từ chối', INVALID: 'Không hợp lệ',
   FAILED: 'Thất bại', NEEDS_CONFIRMATION: 'Chờ duyệt' };
-const CHANNEL_TEXT = { VOICE: 'Giọng nói', WEB: 'Web', ROS: 'ROS', SYSTEM: 'Hệ thống' };
+const CHANNEL_TEXT = { VOICE: 'Giọng nói', WEB: 'Web', ROS: 'ROS', SYSTEM: 'Hệ thống', AUTO: 'Tự động' };
 const REASON_TEXT = { TIMEOUT: 'Quá giờ', BLOCKED: 'Bị chặn đường', NAV_FAILED: 'Không tới được trạm',
   CANCELLED_BY_USER: 'Người dùng hủy', INTERRUPTED: 'Chương trình dừng giữa chừng',
   ESTOP: 'Dừng khẩn' };
@@ -396,8 +396,19 @@ function renderVoice() {
   $('#card-voice').hidden = !items.length;
   $('#voice-count').textContent = items.length || '';
   const key = items.map(v => v.request_id).join() + stationList().length;
-  if (keys.voice === key) return;
-  keys.voice = key;
+  if (keys.voice !== key) {               // rebuild only when the list changes (keeps picks)
+    keys.voice = key;
+    buildVoiceList(items);
+  }
+  // emergency stop can start / end while the list stays: update the approve buttons here
+  for (const b of $$('#voice-list .approve')) {
+    if (b.dataset.stale) continue;                        // locked while offline
+    b.disabled = !!snap.estop;
+    b.title = snap.estop ? 'Đang dừng khẩn' : '';
+  }
+}
+
+function buildVoiceList(items) {
   $('#voice-list').replaceChildren(...items.map(v => {
     const li = el('li', {},
       el('div', { class: 'grow' },
@@ -415,7 +426,7 @@ function renderVoice() {
     if (isOperator()) {
       const pick = () => Object.fromEntries($$('select', li).map(s => [s.dataset.field, s.value]));
       li.append(
-        el('button', { class: 'btn primary small', disabled: !!snap.estop, title: snap.estop ? 'Đang dừng khẩn' : '',
+        el('button', { class: 'btn primary small approve',
           onclick: () => decideVoice(v.request_id, 'approve', pick()) }, 'Duyệt'),
         el('button', { class: 'btn small', onclick: () => decideVoice(v.request_id, 'reject', {}) }, 'Bỏ'));
     }

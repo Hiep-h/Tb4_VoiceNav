@@ -660,3 +660,26 @@ thì xóa khỏi bảng.
 | Soi giao diện B8 (vòng 14) | Vẽ phím tắt thành ô phím riêng | Đồng ý một phần: vẽ phím tắt chữ nhỏ, màu nhạt hơn | Ô phím riêng chiếm thêm chỗ trên nút vốn hẹp (3 nút một hàng); chữ nhạt đã tách được nhãn và phím |
 | Soi giao diện B9 (vòng 14) | Viền đen quanh bản đồ cửa sổ trạm quá dày, giảm còn 1–2 px | Không sửa | Đó không phải viền vẽ thêm mà là chính ô tường của map (dữ liệu `/map`), map mẫu có tường dày 1 ô = 0,1 m. Làm mỏng là sửa sai dữ liệu |
 | Soi giao diện A16 (vòng 14) | Dải vàng "Pin yếu, nên cho robot về sạc" trên web | Chờ nhóm quyết | Thêm chức năng, không phải sửa giao diện. Hiện pin dưới ngưỡng `low_battery_pct` thì mission_manager đã tự cho robot về sạc và không nhận đơn mới; chip pin đỏ và câu trong chip đã báo |
+
+## Phát triển và cập nhật lên repo nhóm
+
+Code được phát triển ở repo cá nhân `Hiep-h/Tb4_VoiceNav` rồi chép vào repo nhóm, nhánh
+`feature/voice-intent` (PR #1, issue `HRI-01`), theo `docs/workflow.md` của nhóm:
+
+```bash
+SRC=~/ros2_ws/src/tb4_voicenav                         # repo cá nhân
+cd ~/tb4-hri-delivery && git switch feature/voice-intent && git pull
+DST=src/voice_interaction/voice_person_perception
+rm -rf $DST && cp -r $SRC/voice_person_perception $DST
+find $DST -name __pycache__ -prune -exec rm -rf {} +
+mkdir -p $DST/docs && cp $SRC/docs/* $DST/docs/
+cp $SRC/README.md $SRC/INTERFACE.md $SRC/requirements.txt $DST/ && cp -r $SRC/scripts $DST/
+# Navigation Client -> src/navigation_client (nhánh riêng feature/navigation-client, issue NAV-01)
+rm -rf src/navigation_client && cp -r $SRC/navigation_client src/navigation_client
+find src/navigation_client -name __pycache__ -prune -exec rm -rf {} +
+git add src/voice_interaction && git commit -m "feat: ..." && git push
+```
+
+Không clone cả hai repo vào cùng `ros2_ws/src`: colcon sẽ thấy hai package trùng tên.
+
+Nguồn ý tưởng và giấy phép: [docs/references.md](docs/references.md).

@@ -154,13 +154,36 @@ def test_buttons_greyed_when_they_cannot_be_used():
 
 
 def test_long_message_gets_an_ellipsis_not_cut_silently():
-    from PIL import ImageDraw
+    from PIL import Image, ImageDraw
+    d = ImageDraw.Draw(Image.new('RGB', (10, 10)))
+    f = gr.font(14, True)
     msg = 'chữ dài ' * 60
-    left, rects = sg.render_left({'stations': STATIONS, 'selected': 'A', 'message': msg,
-                                  'message_colour': gr.RED})
+    lines = sg.message_lines(d, msg, f, sg.PANEL_W - 30)
+    assert len(lines) == 3 and lines[2].endswith('…')
+    assert all(gr.text_w(d, line, f) <= sg.PANEL_W - 30 for line in lines)
+    short = 'Đã lưu trạm A'
+    assert sg.message_lines(d, short, f, sg.PANEL_W - 30) == [short]
+    left, _ = sg.render_left({'stations': STATIONS, 'selected': 'A', 'message': msg,
+                              'message_colour': gr.RED})
     assert left.size == (sg.PANEL_W, sg.PANEL_H)
-    lines = gr.wrap(ImageDraw.Draw(left), msg, gr.font(14, True), sg.PANEL_W - 30)
-    assert len(lines) > 3                      # it really is longer than the room
+
+
+def test_go_and_here_need_a_marked_station():
+    seen = []
+    real = sg._button
+
+    def spy(d, rect, text, kind='normal', size=17):
+        seen.append((text, kind))
+        real(d, rect, text, kind, size)
+    sg._button = spy
+    try:
+        sg.render_left({'stations': [{'id': 'A', 'name': 'trạm A', 'pose': None}],
+                        'selected': 'A', 'robot_ok': True, 'mode': 'NAV_READY',
+                        'nav_ready': True})
+    finally:
+        sg._button = real
+    kinds = dict(seen)
+    assert kinds['Đi tới A  [G]'] == 'disabled' and kinds['Ở trạm A  [I]'] == 'disabled'
 
 
 def test_laser_dots_stay_inside_the_map():
