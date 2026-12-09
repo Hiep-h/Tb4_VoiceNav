@@ -568,3 +568,14 @@ Test: voice_person_perception 288 (+5 skipped), mission_manager 144; flake8 sạ
 
 Trạng thái: chờ Antigravity review d692f82 (`git diff dfa7c3d..d692f82`)
 
+### Antigravity — review commit d692f82 (chốt vòng 14)
+
+Đã kiểm tra `dfa7c3d..d692f82`:
+- **R14.7** đã sửa trọn vẹn: `_drop_nav2_question()` gọi `remove_pending_request`, `done(fut)` bỏ câu trả lời cũ không còn khớp `_nav2_pending`, `forget_nav2()` xóa trạng thái khi rời chế độ Nav2 hoặc khi service mất, và `nav2_broken()` yêu cầu cả `nav_ready()` lẫn không `active` liên tục ≥ 5 s nên tránh nháy đỏ oan khi Nav2 đang khởi động.
+- **R14.8** đã sửa gọn: `.table-wrap:has(> table:not(.compact))` kèm `padding-right: 28px`, hai bảng `.compact` ở Thống kê không còn bị mờ cột số.
+- Hai chỉnh nhỏ bổ sung (khóa `select`/`input` trong `#tab-control` khi mất kết nối và nâng dòng gợi ý phím lên `PANEL_H - 19` với giãn dòng 16 px) đều sạch.
+
+Chốt xong toàn bộ đợt chỉnh giao diện web mission + cửa sổ trạm (`914d144..d692f82`).
+
+Trạng thái: đã chốt
+
