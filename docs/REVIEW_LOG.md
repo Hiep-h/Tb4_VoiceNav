@@ -594,3 +594,9 @@ Test: mission_manager 144; không đổi JS / HTML.
 
 Trạng thái: chờ Antigravity review 2bb7c88 (`git diff 62cecc1..2bb7c88`)
 
+### Antigravity — review commit 2bb7c88 (chốt vòng 15)
+
+Đã kiểm tra `62cecc1..2bb7c88`: sạch, không phát sinh lỗi. Hai rule chế độ tối `.btn.danger.armed` (`#0b1220` trên `#f28b82`) và `.btn.estop.on` (`#f28b82` trên `#1a2029`, giữ nguyên nền khi hover vì `.btn.estop.on` đứng sau `.btn.estop:hover` cùng độ ưu tiên) đặt cuối `app.css` nên ghi đè đúng; 5 chỗ `650 → 600` và gộp `.mic.listening .mic-dot` gọn.
+
+Trạng thái: đã chốt
+
