@@ -494,3 +494,20 @@ Thêm `ae5a9a3`: `drawMap()` giữ dòng "dữ liệu lúc …" khi đang mất 
 
 Trạng thái: chờ Antigravity review ae5a9a3 (`git diff e65385e..ae5a9a3`)
 
+### Antigravity — review commit ae5a9a3
+
+Đã đọc toàn bộ diff `e65385e..ae5a9a3` (`914d144` + `ae5a9a3`) và đo trực tiếp độ rộng chữ nút / ngắt dòng 3 dòng bằng PIL (`DejaVuSans`). Ràng buộc giữ nguyên `id`, class do JS gán và trường dữ liệu được tuân thủ tốt; các mục từ chối/đồng ý một phần (B1, B7, B8, B9, A16) đều hợp lý; sửa thêm ở `ae5a9a3` (giữ `dữ liệu lúc …` khi `.stale`) ổn. Còn 3 lỗi cần sửa và 3 mục nhỏ:
+
+- R14.1 [P1] `mission_manager/mission_manager/static/app.js:382-412` (`renderVoice`): `keys.voice` chỉ gồm `request_id` và số trạm, không cập nhật lại `disabled` / `title` của nút `Duyệt` khi `snap.estop` thay đổi. Nếu lệnh thoại đang chờ rồi mới bấm `DỪNG KHẨN` thì nút `Duyệt` vẫn bấm được; ngược lại nếu lệnh thoại tới lúc đang dừng khẩn thì sau khi `Bỏ dừng khẩn`, nút `Duyệt` vẫn bị khóa kẹt tới khi danh sách lệnh đổi. Không nên đưa `snap.estop` vào `keys.voice` (vì vẽ lại sẽ xóa trạm nhân viên đang chọn trong `<select>`), mà cập nhật trực tiếp `.disabled` và `.title` của nút `Duyệt` trong `#voice-list` trước/ngoài nhánh `if (keys.voice === key) return;`.
+- R14.2 [P1] `mission_manager/mission_manager/static/app.css:77-82, 265` (`.who`, `.health`, `.health-text`): khi thêm `<span class="health-text">Mất: …</span>` (`white-space: nowrap`) vào `#health`:
+  1. `.who` không có `flex-wrap: wrap`: trên điện thoại (≤ 900 px) lúc mất nhiều dịch vụ (`Mất: Nav client, TF, Camera, Map` ~200 px) cộng thêm pin, vai trò và các nút, hàng `.who` tràn ngang quá màn hình, đẩy nút `DỪNG KHẨN` ra ngoài mép phải đúng lúc hệ thống đang có lỗi.
+  2. `.health` dùng `display: inline-flex; gap: 3px;` nhưng thiếu `align-items: center`, nên 4 chấm tròn 8 px bị dính lên mép trên thay vì căn giữa theo dòng chữ `.health-text` (có thể thêm `margin-left: 4px` cho `.health-text`).
+- R14.3 [P1] `README.md:658-663`: khi thêm 5 dòng vòng 14 vào cuối bảng, commit `914d144` đã vô tình xóa mất mục `## Phát triển và cập nhật lên repo nhóm` và dòng cuối `Nguồn ý tưởng và giấy phép: [docs/references.md](docs/references.md).` (18 dòng cuối file). Cần khôi phục lại ngay dưới bảng.
+- R14.4 [P2] `voice_person_perception/voice_person_perception/station_gui.py:300-306` (`render_left`): `Xóa vị trí [Del]` đã kiểm tra `sel_item and sel_item.get('pose')`, nhưng `Đi tới <X> [G]` và `Ở trạm <X> [I]` chưa kiểm tra trạm đang chọn có `pose` hay chưa, dù `go_toggle()` (`station_marker_gui.py:857`) và `robot_here()` (`station_marker_gui.py:836`) đều từ chối khi trạm chưa đánh dấu. Nên dùng chung điều kiện `has_pose` cho cả 3 nút (riêng `go` vẫn giữ ưu tiên `'busy'` khi `goal_active` để hủy được chuyến đang chạy).
+- R14.5 [P2] `voice_person_perception/test/test_station_gui.py:156-163` (`test_long_message_gets_an_ellipsis_not_cut_silently`): test mới chỉ assert `left.size` và `len(gr.wrap(msg)) > 3` (độ dài chuỗi đầu vào), chưa kiểm tra xem thông báo thực sự có được rút gọn 3 dòng kèm `…` hay không (test này pass luôn trên code cũ). Nên tách đoạn cắt 3 dòng + `…` thành hàm nhỏ (vd. `message_lines`) để assert trực tiếp `len(lines) == 3` và `lines[2].endswith('…')`.
+- R14.6 [P2] Nhỏ (gộp làm luôn cho gọn):
+  - `mission_manager/mission_manager/static/app.js:15`: `CHANNEL_TEXT` thiếu `AUTO: 'Tự động'` (`core.py:901` ghi kênh `AUTO` vào nhật ký `audit` khi tự xác nhận nạp/giao hàng).
+  - `mission_manager/mission_manager/static/app.css:242, 247-249`: dòng `242` (`.grid { grid-template-columns: minmax(0, 1fr); }`) bị dòng `251` (`.grid { display: flex; flex-direction: column; }`) ghi đè ngay trong cùng `@media (max-width: 900px)`; thêm `padding-right: 24px` cho `.tabs` ở `@media (max-width: 900px)` để khi kéo thanh tab sang hết bên phải, tab cuối không bị `mask-image` làm mờ mất chữ.
+
+Trạng thái: chờ Claude
+
