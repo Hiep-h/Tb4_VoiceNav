@@ -749,3 +749,74 @@ Kiểm tra:
 Phím T có thể trùng với trạm tên T, giống như các phím G/I/R/L/K/P/M đã có. Các trạm hiện có là A–D và S.
 
 Trạng thái: chờ Antigravity review 544a97d (`git diff 1360633..544a97d`)
+
+### Antigravity — review commit 544a97d (chốt vòng 17)
+
+Đã kiểm tra `1360633..544a97d` và đo độ rộng chữ 2 nút nửa hàng (`Tự dò cả map [L]` / `Dò quanh X [T]`, mỗi nút 211 px, lề dư ≥ 36 px): `R17.1`–`R17.3` đều đã sửa chuẩn, phím `T` trên cửa sổ trạm dùng chung `near_covariance()` gọn và đồng nhất với web.
+
+Trạng thái: đã chốt
+
+---
+
+## Vòng 18 — Phân tích biên bản 20 sự cố thực tế (10/12) & lỗi bấm "Về sạc" xoay tại chỗ rồi dừng
+
+### Antigravity — đánh giá & danh sách sửa từ biên bản chạy robot thật (Antigravity → Claude)
+
+Đã đối chiếu toàn bộ 20 sự cố trong biên bản kiểm thử thực tế ngày 10/12 cùng hiện tượng Hiệp báo thêm (**"sau khi giao hàng xong bấm Về sạc thì robot không về được, cứ xoay xoay một chỗ rồi dừng"**) với code hiện tại trên `main` (`2b1131e`). Nhiều bản sửa nóng lúc thử trên laptop hôm 10/12 (như logger crash, namespace `/robot2`, `origin_z`) **chưa được đưa vào git repo**, cần sửa chính thức trong code cùng lỗi Về sạc:
+
+#### A. Lỗi trong code dự án — cần sửa ngay (`F1`–`F6`)
+
+- F1 [P0 — Sập `mission_manager` & mất web/camera, sự cố #07 & #08] `mission_manager/mission_manager/mission_manager_node.py:466-468` (`_poll_nav2`):
+  - Dòng `log = self.get_logger().info if label == 'active' else self.get_logger().warn; log(f'Nav2 bt_navigator: {label}')` gọi hai mức severity khác nhau tại **cùng một dòng gọi**. Trong ROS 2 Humble, `RcutilsLogger` gắn cố định severity theo `(file, line, function)` ở lần gọi đầu; khi `bt_navigator` đổi từ `inactive` (`warn`) sang `active` (`info`), `rclpy` ném `ValueError: Logger severity cannot be changed between calls` làm chết tiến trình `mission_manager` (kéo theo mất web và mất khung camera ở sự cố #08).
+  - Cách sửa: tách hẳn thành `if label == 'active': self.get_logger().info(...)` và `else: self.get_logger().warn(...)` ở 2 dòng riêng; rà toàn bộ 4 package không để chỗ nào gán hàm logger vào biến gọi chung một dòng.
+
+- F2 [P0/P1 — Lỗi bấm "Về sạc" sau khi giao hàng xong cứ xoay xoay một chỗ rồi dừng, kèm sự cố #12–#14 & #20] `mission_manager/mission_manager/core.py:597-611, 709-712`, `mission_manager_node.py:176, 612-616`, `demo.launch.py:108`, `mission.launch.py:50`, `station_marker_gui.py:360-377`:
+  - Có **3 nguyên nhân nối tiếp nhau** gây đúng hiện tượng xoay tại chỗ rồi dừng:
+    1. **`dock_station` mặc định đang là `'none'`**: ngay cả khi `destinations.yaml` đã có trạm sạc `S`, nếu chạy `demo.launch.py` / `mission.launch.py` mà quên truyền `dock_station:=S`, `_dock_trip()` (`core.py:608-610`) rơi vào nhánh `else:` → **bỏ qua Nav2, gọi thẳng action `/dock` của Create 3 ngay tại trạm vừa giao hàng!** Action `/dock` của Create 3 không biết bản đồ mà chỉ xoay tròn tại chỗ quét tìm tia hồng ngoại (IR) của đế sạc trong tầm ~0,5–1,5 m; đứng ở trạm giao hàng không thấy tia IR nên xoay xong tự `ABORTED` và dừng.
+    2. **Hướng (`yaw`) của trạm `S` lưu ngược 180° với hướng cập dock**: khi Create 3 `/undock`, robot lùi ra ~0,35–0,5 m rồi xoay mặt **hướng ra ngoài phòng (lưng quay vào dock)** và `DockWatcher` / phím `K` lưu `S` theo hướng quay lưng đó (`station_marker_gui.py:362-363`). Khi đi về sạc (`TO_DOCK`), Nav2 lái robot về `S` và xoay robot theo đúng `yaw_S` — tức **quay lưng lại với đế sạc**, làm mắt thu IR ở cản trước Create 3 quay ra ngoài, không nhìn thấy đèn IR của dock (`DockStatus.dock_visible == False`), dẫn tới gọi `/dock` bị xoay mò tìm tia hoặc abort ngay.
+    3. **Tọa độ `S` cũ bị lệch sau khi dời dock** (sự cố #12–#14): nếu `S` nằm lệch/trong vùng tường thì ngay bước `TO_DOCK` của Nav2 cũng xoay recovery (`Spin`) rồi `NAV2_ABORTED`.
+  - Cách sửa đề xuất:
+    1. Đổi mặc định `dock_station` sang `'auto'`: nếu trong `destinations.yaml` có trạm `'S'` đã có tọa độ thì tự dùng `'S'` (chỉ tắt khi đặt rõ `dock_station:=none`).
+    2. Đọc thêm trường `dock_visible` từ `/dock_status` (`irobot_create_msgs/msg/DockStatus`). Khi không có `dock_station` mà `dock_visible` là `False`, **từ chối ngay** với lý do rõ (*"Chưa đánh dấu trạm sạc S trên bản đồ và robot không thấy tia hồng ngoại của dock"*), không gọi `/dock` mù giữa phòng.
+    3. Khi đi `TO_DOCK` tới trạm `S`: cho Nav2 đỗ hướng mặt **vào** dock (`yaw_S + π` nếu `S` lưu lúc rời dock, hoặc truyền `yaw` đảo 180° cho chuyến `TO_DOCK` mà vẫn giữ nguyên `yaw_S` gốc cho `initial_station:=S` lúc vừa rời dock); khi tới `S`, nếu `dock_visible` vẫn `False` thì có thể xoay chậm tìm `dock_visible == True` trước khi gọi `/dock`, và nếu vẫn không thấy IR thì báo rõ *"Đã tới S nhưng không thấy tia hồng ngoại của dock (kiểm tra nguồn điện dock hoặc đánh dấu lại trạm S trước mặt dock ~0,5 m)"*.
+
+- F3 [P1 — Hỗ trợ `robot_ns` (vd. `/robot2`) xuyên suốt 4 package, sự cố #02, #15, #18] `mission_manager_node.py`, `localize_runner.py`, `navigation_client_node.py`, `person_detector_node.py`, `station_marker_gui.py`, `robot_check.py`, các file launch:
+  - Trên repo hiện tại, các đường gọi tới robot và Nav2 vẫn hardcode `/` tuyệt đối ở gốc (`/scan`, `/map`, `/battery_state`, `/dock_status`, `/dock`, `/undock`, `/cmd_audio`, `/cmd_lightring`, `/cmd_vel`, `/initialpose`, `/amcl_pose`, `/reinitialize_global_localization`, `/request_nomotion_update`, `/spin`, `/navigate_to_pose`, `/bt_navigator/get_state`, `/global_costmap/...`, `/local_costmap/...`, `/oakd/...`). Khi đổi sang robot dùng namespace `/robot2`, hàng loạt tính năng (tự dò vị trí #15, điều hướng, camera, dock, vận tốc #18) bị đứt kết nối.
+  - Cách sửa: thêm tham số `robot_ns` (mặc định `''` hoặc `'auto'` tự phát hiện từ ROS graph khi thấy `/<ns>/scan` hoặc `/<ns>/battery_state`, cho phép ghi đè `robot_ns:=robot2` từ launch/CLI) và chuẩn hóa hàm ghép namespace cho toàn bộ topic/service/action phía robot + Nav2 (giữ nguyên các topic nội bộ giữa các node dự án như `/voice/intent`, `/navigation/command`, `/person_detections`). Lưu ý sự cố #18: mặc định lệnh vận tốc gửi vào `<ns>/cmd_vel` (không gửi vào `remote_cmd_vel` khi không có node nhận).
+
+- F4 [P1 — Camera thiếu Depth làm `size_fallback` báo nhầm người cách 0,3–0,8 m chặn robot đứng yên, sự cố #11] `voice_person_perception/voice_person_perception/person_detector_node.py:52, 143-166`, `person_math.py:47-76`:
+  - Phân tích code chỉ ra đúng lý do luôn báo `0,3–0,8 m` khi `robot2` chỉ có luồng RGB (hoặc mất `depth_topic` và `camera_info_topic` do lệch namespace):
+    1. Mất `CameraInfo` nên `fx_from_hfov(250, 69.0)` tính `fx ≈ 182 px` trên ảnh preview vuông `250×250` (vốn là crop giữa từ khung rộng nên `fx` thực lớn hơn ~1,8 lần) → mọi khoảng cách ước lượng 2D bị thu ngắn gần một nửa (`0,4–0,8 m`).
+    2. Trong `person_math.py:70-73`, nhánh `not head_visible and not feet_visible and y2 - y1 > 0.8 * h` trả cứng `min_m = 0.3 m` (`source='close'`). Với camera TB4 đặt thấp (24 cm) và ảnh crop vuông hẹp `250×250`, người đứng cách 1,5–2,5 m đã dễ bị cắt cả đầu lẫn bàn chân khỏi khung nên bị quy thành `0,3 m` và khóa cứng robot!
+  - Cách sửa: (a) nối đúng namespace cho cả `image_topic`, `depth_topic`, `camera_info_topic`; (b) không dùng nhánh đoán mù 2D (`source != 'depth'`) để phanh cứng robot trên phần cứng thật trừ khi bật cờ rõ ràng (vd. `stop_without_depth:=false` mặc định chỉ phanh khi `source == 'depth'`, hoặc tắt nhánh ép cứng `0.3 m` khi thiếu depth), đồng thời hiện rõ trên web/log khi camera đang không có dữ liệu depth.
+
+- F5 [P1 — Tinh chỉnh `origin_z` của `local_costmap` và `bond_timeout` của Nav2 trong `robot_bringup`, sự cố #04 & #16] `robot_bringup/robot_bringup/nav_params.py`, `robot_bringup/launch/navigation.launch.py`:
+  - Sự cố #16: trong `nav2.yaml` gốc của TB4, `local_costmap.voxel_layer.origin_z` là `0.0` (`z_voxels: 16`, `z_resolution: 0.05` → `[0.0, 0.8] m`), nên khi LiDAR có điểm rơi xuống dưới `z = 0` của hệ `odom` sẽ văng cảnh báo ngoài giới hạn voxel. Nên chỉnh trong `limit_params()` của `nav_params.py`: hạ `origin_z` xuống `-0.3` và tăng `z_voxels` lên `22` (giữ nguyên trần `0.8 m`).
+  - Sự cố #04: qua Wi-Fi / Discovery Server, `lifecycle_manager` mặc định `bond_timeout: 4.0` dễ hết hạn sớm khi `map_server`/container khởi động chậm; nên nâng `bond_timeout` lên `20.0` s nếu có mục `lifecycle_manager*` trong params.
+
+- F6 [P1 — Chống bấm nhầm "Đặt vị trí robot" làm hỏng định vị vừa chỉnh, sự cố #14 & #17] `mission_manager/mission_manager/static/app.js:399-406, 511-519`:
+  - Sự cố #14: sau khi mất công khớp LiDAR quanh `S` đạt ~73%, một cú bấm nhầm nút **"Đặt vị trí robot"** với trạm `S` cũ lập tức bắn `/initialpose` ghi đè không hỏi xác nhận, kéo vị trí rơi lại vào tường (gây tiếp sự cố #17 `NAV2_ABORTED`).
+  - Cách sửa: thêm bước xác nhận cho `#pose-form` (hộp `confirm` hoặc `armButton` 2 lần bấm, đặc biệt cảnh báo rõ khi `Khớp tường` hiện tại đang tốt ≥ 50%); đồng thời cảnh báo trên thẻ Tạo đơn nếu `snap.match` đang rất thấp (< 35%) để biết robot đang lệch map trước khi gửi đơn.
+
+#### B. Cải thiện độ bền, chẩn đoán sớm & trải nghiệm (`F7`–`F10`, mức P2)
+
+- F7 [P2 — NLU nhận câu `"giao tuyến C"` / `"giao cho C"`, sự cố #09] `voice_person_perception/voice_person_perception/intent.py:79-82`:
+  - Google ASR nghe nhầm `"giao tới C"` thành `"giao tuyến C"`, làm kết quả chỉ ra `D → chưa rõ đích` vì `'tuyến'` và `'cho'` không nằm trong `DEST_MARKERS`. Nên thêm `'cho'` vào `DEST_MARKERS` / `DEST_MARKERS_PLAIN` (`"giao cho C"`) và nhận `'tuyến'` ngay sau động từ giao/mang/chuyển (đặt `needs_confirm=True` để web điền sẵn `D → C` cho nhân viên bấm Duyệt nhanh).
+
+- F8 [P2 — Hiện đúng trạng thái lỗi của Whisper dự phòng & hướng dẫn xóa cache hỏng, sự cố #10] `mission_manager/mission_manager/static/app.js:622`, `voice_person_perception/voice_person_perception/asr_node.py:85-89`:
+  - `asr_node` đã gửi `fallback_ready` (`False` khi lỗi `model.bin`), nhưng `app.js:622` vẫn luôn in `(dự phòng whisper)` như thể sẵn sàng. Nên hiện `(dự phòng whisper lỗi)` khi `a.fallback_ready === false` và `(đang nạp whisper)` khi chưa xong; trong log lỗi của `asr_node` khi gặp lỗi mở `model.bin`, in kèm gợi ý xóa thư mục cache HuggingFace bị tải dở để tải lại.
+
+- F9 [P2 — Cảnh báo động cơ Create 3 bị khóa (`MTR` / `wheels_enabled: false`), sự cố #19] `mission_manager/mission_manager/mission_manager_node.py`, `robot_bringup/robot_bringup/robot_check.py`:
+  - Đế Create 3 nhiều lần rơi vào `wheels_enabled: false` trên `/wheel_status` (`irobot_create_msgs/msg/WheelStatus`) khiến Nav2 phát lệnh nhưng bánh không quay. Nếu subscribe `/wheel_status` (theo `robot_ns`) để hiện banner cảnh báo trên web và thêm mục kiểm tra `wheels_enabled` + kiểm tra subscriber của `<ns>/cmd_vel` + trùng `/tf_static` vào `robot_check.py`, lần chạy tới sẽ phát hiện ngay trong 1 giây thay vì tưởng Nav2 hỏng.
+
+- F10 [P2 — Ghi chú OAK-D `power_saver` khi nằm trên dock, sự cố #06] `robot_bringup/robot_bringup/robot_check.py:63`:
+  - Bổ sung vào gợi ý lỗi thiếu ảnh camera trong `robot_check.py` (và ghi chú nhỏ trên thẻ Camera khi `docked == True` mà mất ảnh): trên TurtleBot 4, nếu cấu hình robot bật `power_saver: True` thì OAK-D tự ngắt ảnh khi đang nằm trên dock sạc.
+
+#### C. Các sự cố thuộc hạ tầng mạng / dịch vụ trên robot / hiện trường (không sửa bằng code, chỉ cần lưu ý khi chạy)
+
+- **#01 (Nhiều giao diện mạng trên robot), #03 (`turtlebot4.service` chưa chạy dù ping thông), #05 (Đóng/mở chồng nhiều phiên terminal)**: lỗi vận hành môi trường; chỉ cần kiểm tra bằng `robot_check` sau khi nâng cấp `F3` + `F9`.
+- **#06 (`power_saver: True` trên Pi của robot)**: giữ cấu hình `power_saver: False` trên robot nếu muốn xem camera lúc đang sạc trên dock.
+- **#12, #13, #14 (Đế sạc thực tế đã dời chỗ so với tọa độ `S` cũ trên map)**: sau khi sửa `F2`, cần đặt robot trước dock hiện tại và cập nhật lại vị trí trạm `S` trong `destinations.yaml` trước khi dùng `S`.
+- **#19 (MTR tắt lại sau khi đổi Discovery Server) & #20 (Pin 16–19%, tiếp điểm sạc)**: thuộc kết nối Create 3 republisher / mức pin thực tế; sạc pin ≥ 40% trước khi thử chu trình giao hàng + về sạc đầy đủ.
+
+Trạng thái: chờ Claude đánh giá và chọn sửa (`F1`–`F10`)
