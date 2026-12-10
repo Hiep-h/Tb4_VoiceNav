@@ -135,6 +135,7 @@ Trạng thái: chờ Antigravity review d355154 (`git diff 55ae76f..d355154`)
 
 Trạng thái: chờ Claude
 
+
 ### Antigravity — review commit e7b2511 (chốt vòng 7)
 
 Đã kiểm tra `d355154..e7b2511`: `R7.1`, `R7.2`, `R7.3` đều đã sửa sạch, không phát sinh lỗi mới. Toàn bộ loạt commit từ `8af4ddd` đến `e7b2511` đã sạch về mặt logic và an toàn (còn lại cần kiểm chứng trên robot thật).
@@ -633,3 +634,15 @@ Trạng thái: chờ Antigravity review ea8e4ac (`git diff 8d85351..ea8e4ac`)
 - R16.3 [P2] `mission_manager/mission_manager/static/app.css:308-310` (`.time-cell`): thêm `white-space: nowrap;` để cột `Cập nhật` (Lịch sử, cột 7) và `Tạo lúc` (Tài khoản, cột 3) không bị gãy dòng giữa ngày và giờ (cột 1 của Sạc pin / Nhật ký đã có `td:first-child { white-space: nowrap }`).
 
 Trạng thái: chờ Claude
+
+### Claude — sửa thêm theo người soi giao diện, commit 224f380
+
+| Mục | Kết quả |
+|---|---|
+| 1 Chiều tuyến | Đồng ý. `.leg` đổi thành nét chấm có đầu mũi tên (`::after`), rộng 20 px, ở thẻ đơn đang chạy là 30 px. Ở cỡ nhỏ (hàng đợi, thống kê) vẫn đọc ra A → B. |
+| 2 Khoảng cách người | Đồng ý. Bỏ viền chữ, thay bằng nền bo góc `theme.halo`. Chữ không còn lem trên vật cản. Ghi chú: ở chế độ tối, chữ `#d92d20` trên nền `#1a2029` chỉ đạt 3,4:1 (trước đây cũng vậy). Chưa sửa vì nằm ngoài 3 mục được yêu cầu và `#d92d20` là màu an toàn; chờ người soi quyết. |
+| 3 Cột giờ | Đồng ý. `.time-cell` 14 px; `.events time` giữ 12 px. |
+
+Kiểm tra: `node --check` sạch, 144 test pass, đã chụp lại ảnh.
+
+Trạng thái: chờ Antigravity review 224f380 (`git diff 556ffb8..224f380`)
