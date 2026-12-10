@@ -855,7 +855,8 @@ function drawMap() {
     // a solid tag instead of a text outline, so the distance stays readable over walls
     const w = ctx.measureText(label).width;
     ctx.fillStyle = theme.halo; roundRect(ctx, x + 7, y - 7, w + 6, 15, 4); ctx.fill();
-    ctx.fillStyle = '#d92d20'; ctx.fillText(label, x + 10, y + 4);
+    // dark mode: light red text on the dark tag (6.9:1); the dot itself stays #d92d20
+    ctx.fillStyle = DARK.matches ? '#f28b82' : '#d92d20'; ctx.fillText(label, x + 10, y + 4);
   }
 
   if (snap.robot) {
