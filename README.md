@@ -343,6 +343,16 @@ navigation_client, Nav2, mọi trạm có vị trí, pin ≥ 40% (dưới chỉ 
 `ros2 run robot_bringup robot_check --stage demo --stations $DEST --camera <topic màu>`.
 Phòng ồn: thêm `vad:=silero denoise:=true` vào lệnh demo.
 
+**Robot lạc vị trí khi chạy web** (không có cửa sổ trạm), dưới bản đồ web:
+- Biết robot đứng đúng ở trạm nào: chọn ở **"Robot đang đứng ở"**, bấm **Đặt vị trí robot**.
+- Không biết: bấm **Tự dò vị trí** (robot xoay chậm tại chỗ, tối đa 2 vòng, như phím L).
+- **Tường nhiều chỗ giống nhau** (dò cả map hay báo "Chưa chắc" hoặc nhầm chỗ): đặt robot ở gần một
+  trạm, không cần đúng chỗ, không cần đúng hướng. Chọn **"quanh trạm X"** ở ô cạnh nút (mặc định
+  **cả map**) rồi bấm **Tự dò vị trí**. Robot chỉ tìm trong khoảng 1,6 m quanh trạm X, mọi hướng
+  (`/initialpose` tại trạm với std 0,8 m và std hướng π thay cho
+  `/reinitialize_global_localization`), nên các chỗ giống nhau ở xa không bị xét tới. Chọn sai
+  trạm thì báo "Chưa chắc"/"có thể nhầm". Chi tiết: mục 8 của `HUONG_DAN_CHAY.md`.
+
 **Ghi nhớ**: map và `destinations.yaml` đi theo cặp; vẽ map mới thì đánh dấu lại trạm (sửa map
 bằng `map_clean` thì không). Log của SLAM/Nav2 bật từ cửa sổ trạm: `~/.ros/robot_bringup/`.
 
