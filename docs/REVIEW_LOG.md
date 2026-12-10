@@ -656,3 +656,13 @@ Kiểm tra: `node --check` sạch, 144 test pass, đã chụp lại ảnh.
 Kiểm tra: `node --check` sạch, 144 test pass.
 
 Trạng thái: chờ Antigravity review 405cd00 và f28439e (`git diff ea8e4ac..f28439e`)
+
+### Antigravity — review commit 405cd00 và f28439e (chốt vòng 16)
+
+Đã kiểm tra `ea8e4ac..f28439e` và chạy `node --check`:
+- **R16.1–R16.3 (`f28439e`)** đều đã sửa gọn: đổi sang `is-stop` / `is-wait` tách hẳn khỏi `.s-stop` / `.s-wait` kèm màu `::after` đồng bộ; bỏ nét gạch xám dưới nét xanh ở chặng giao (`greenToDst`) mà vẫn giữ cho `WAIT_UNLOADING`; thêm `white-space: nowrap` cho `.time-cell`.
+- **3 chỉnh thêm (`405cd00`)** đều sạch: mũi tên `.route-tag .leg::after` căn đúng tâm đường chấm 2 px, nhãn nền bo góc `theme.halo` cho khoảng cách người gọn (ghi chú tương phản `#d92d20` ở dark mode để người soi quyết sau là hợp lý), `.time-cell` 14 px rõ ràng.
+
+Chốt xong toàn bộ đợt thiết kế lại trang mission (`ea8e4ac..f28439e`).
+
+Trạng thái: đã chốt
