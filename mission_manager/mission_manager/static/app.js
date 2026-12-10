@@ -391,6 +391,9 @@ function renderCreate() {
   fillStations($('#sel-src'), { blank: 'chọn trạm…' });
   fillStations($('#sel-dst'), { blank: 'chọn trạm…' });
   fillStations($('#sel-pose'), { blank: 'chọn trạm…' });
+  // walls that look alike: search only around the station the robot was put near
+  fillStations($('#sel-near'), { blank: 'cả map' });
+  for (const o of $('#sel-near').options) if (o.value && !o.disabled) o.textContent = `quanh trạm ${o.value}`;
 }
 
 $('#pose-form').addEventListener('submit', async ev => {
@@ -526,6 +529,7 @@ function renderLocalize() {
     : p.task ? 'Robot đang về / rời dock' : p.docked ? 'Robot đang trên dock: bấm "Rời dock" trước'
     : (snap.person && snap.person.nearest) ? 'Có người ở gần phía trước robot' : '';
   $('#btn-localize').disabled = !!why;
+  $('#sel-near').disabled = running || !!why;
   $('#btn-localize').title = why;
   if (L) {
     const fresh = running || snap.time - L.t < 60;
@@ -536,10 +540,12 @@ function renderLocalize() {
 
 $('#btn-localize').addEventListener('click', async () => {
   const running = snap && snap.localize && snap.localize.state === 'running';
-  if (!running && !window.confirm('Robot sẽ tự XOAY tại chỗ (tối đa 2 vòng) để tìm lại vị trí trên map.\n' +
+  const near = $('#sel-near').value;
+  const where = near ? `trong khoảng 1,6 m quanh trạm ${near}` : 'trên cả map';
+  if (!running && !window.confirm(`Robot sẽ tự XOAY tại chỗ (tối đa 2 vòng) để tìm lại vị trí ${where}.\n` +
                                   'Cho người đứng cách robot ít nhất 0,5 m. Tiếp tục?')) return;
   try {
-    const r = await api('POST', '/api/robot/localize', { on: !running });
+    const r = await api('POST', '/api/robot/localize', running ? { on: false } : { on: true, near });
     toast(r.reason, 'ok'); poll();
   } catch (e) { toast(e.message, 'err'); }
 });

@@ -320,6 +320,11 @@ Khi dùng **L**:
 - Biết robot đứng ở trạm nào: chọn trạm ở **"Robot đang đứng ở"**, bấm **Đặt vị trí robot**.
 - Không biết: bấm **Tự dò vị trí**, xác nhận. Robot xoay chậm tại chỗ giống phím L, kết quả hiện
   ngay cạnh nút. Bấm **Dừng dò** để dừng.
+- **Tường nhiều chỗ giống nhau** (dò cả map hay báo "Chưa chắc" hoặc nhầm chỗ): đặt robot ở gần một
+  trạm, không cần đúng chỗ, không cần đúng hướng. Chọn **"quanh trạm X"** ở ô cạnh nút (mặc định là
+  **cả map**) rồi bấm **Tự dò vị trí**. Robot chỉ tìm trong khoảng 1,6 m quanh trạm X, mọi hướng,
+  nên các chỗ giống nhau ở xa không bị xét tới. Robot phải thật sự ở gần trạm đã chọn: chọn sai trạm
+  thì sẽ báo "Chưa chắc" hoặc "có thể nhầm".
 - Nút chỉ dành cho nhân viên/quản trị. Nút bị khóa khi robot trên dock, đang giao đơn, đang dừng
   khẩn, hoặc Nav2 không hoạt động. Đang dò mà có người lại gần phía trước, hoặc bấm DỪNG KHẨN,
   thì robot dừng dò ngay. Đơn mới tạo trong lúc dò thì chờ dò xong rồi mới chạy.

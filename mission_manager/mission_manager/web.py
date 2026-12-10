@@ -204,9 +204,9 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
     @app.post('/api/robot/localize')
     async def localize(request: Request, actor: Actor = Depends(operator)):
         """{"on": true}: the robot turns slowly on the spot until AMCL finds it on the
-        map; {"on": false}: stop."""
+        map; {"on": true, "near": "B"}: search only around station B; {"on": false}: stop."""
         data = await body(request)
-        out = (bridge.start_localize(actor) if data.get('on', True)
+        out = (bridge.start_localize(actor, data.get('near')) if data.get('on', True)
                else bridge.stop_localize(actor))
         if not out['ok']:
             raise HTTPException(400, out['reason'])

@@ -235,9 +235,15 @@ class Bridge:
 
     LOCALIZE_FINAL = ('ok', 'unsure', 'mismatch', 'blocked', 'failed', 'stopped')
 
-    def start_localize(self, actor):
+    def start_localize(self, actor, near=None):
+        """near: a station id to search only around it (walls that look alike elsewhere
+        on the map are then never considered), or None for the whole map."""
         from mission_manager.core import ADMIN, OPERATOR
+        sid = str(near or '').strip().upper()
         with self.lock:
+            station = next((s for s in self.stations if s['id'] == sid), None) if sid else None
+            if sid and (station is None or station.get('pose') is None):
+                return {'ok': False, 'reason': f'Trạm {sid} chưa có tọa độ'}
             if actor.role not in (ADMIN, OPERATOR):
                 return {'ok': False, 'reason': 'Chỉ nhân viên hoặc quản trị được cho robot tự dò'}
             if self.on_localize is None:
@@ -252,14 +258,21 @@ class Bridge:
             self.core.localizing = True
             self._localize_session += 1
             session = self._localize_session
-            self.localize = {'state': 'running', 'message': 'Đang tự dò: robot xoay chậm tại chỗ',
+            where = f' quanh trạm {sid}' if sid else ''
+            self.localize = {'state': 'running',
+                             'message': f'Đang tự dò{where}: robot xoay chậm tại chỗ',
                              'match': None, 't': self.clock()}
+            hint = None
+            if station is not None:
+                pose = station['pose']
+                hint = (pose['x'], pose['y'], pose.get('yaw', 0.0), sid)
         # start and stop hooks one at a time: a stop that came first leaves nothing to
         # start; one that comes later finds the spin running and cancels it
         with self._localize_hook:
             with self.lock:
                 stopped = not self.core.localizing or self._localize_session != session
-            res = None if stopped else self.on_localize(True)     # may answer (False, why)
+            res = None if stopped else (                           # may answer (False, why)
+                self.on_localize(True, hint) if hint else self.on_localize(True))
         if stopped:
             return {'ok': False, 'reason': 'Đã dừng trước khi robot kịp xoay'}
         if isinstance(res, tuple) and not res[0]:
@@ -268,10 +281,10 @@ class Bridge:
                              {'decision': 'FAILED', 'reason': res[1]})
             return {'ok': False, 'reason': res[1]}
         with self.lock:
-            self.core._log(f'{actor.label}: cho robot tự dò vị trí')
+            self.core._log(f'{actor.label}: cho robot tự dò vị trí{where}')
             self.store.audit(actor, {'intent': 'LOCALIZE'},
-                             {'decision': 'ACCEPTED', 'reason': ''})
-        return {'ok': True, 'reason': 'Robot đang xoay chậm tại chỗ để tự dò vị trí'}
+                             {'decision': 'ACCEPTED', 'reason': where.strip()})
+        return {'ok': True, 'reason': f'Robot đang xoay chậm tại chỗ để tự dò vị trí{where}'}
 
     def stop_localize(self, actor, reason=''):
         with self._localize_hook:

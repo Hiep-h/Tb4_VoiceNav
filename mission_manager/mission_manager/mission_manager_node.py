@@ -397,11 +397,11 @@ class MissionManagerNode(Node):
         self.bridge.on_localize = self._localize_switch
         self.create_timer(0.25, self._localize_tick)
 
-    def _localize_switch(self, on):
+    def _localize_switch(self, on, near=None):
         if not on:
             self._localizer.stop()
             return None
-        return self._localizer.start()
+        return self._localizer.start(near)
 
     def _localize_tick(self):
         self._localizer.tick()

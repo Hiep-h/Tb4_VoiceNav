@@ -428,6 +428,26 @@ def test_localize_button(setup):
     assert any(row['intent'] == 'LOCALIZE' for row in store.audit_log())
 
 
+def test_localize_near_a_station(setup):
+    """Walls that look alike: search only around the station the robot was put near."""
+    app, bridge, store, _ = setup
+    calls = []
+    bridge.on_localize = lambda on, near=None: calls.append((on, near))
+    r = client(app, 'an').post('/api/robot/localize', json={'on': True, 'near': 'Z'}, headers=H)
+    assert r.status_code == 400 and 'Z' in r.json()['detail'] and calls == []
+    assert not bridge.core.localizing
+    r = client(app, 'an').post('/api/robot/localize', json={'on': True, 'near': 'b'}, headers=H)
+    assert r.status_code == 200 and 'quanh trạm B' in r.json()['reason']
+    (on, near), = calls
+    pose = next(s for s in bridge.stations if s['id'] == 'B')['pose']
+    assert on is True and near == (pose['x'], pose['y'], pose['yaw'], 'B')
+    assert 'quanh trạm B' in bridge.localize['message']
+    client(app, 'an').post('/api/robot/localize', json={'on': False}, headers=H)
+    r = client(app, 'an').post('/api/robot/localize', json={'on': True, 'near': ''}, headers=H)
+    assert r.status_code == 200 and calls[-1] == (True, None)       # blank: the whole map
+    assert any(row['reason'] == 'quanh trạm B' for row in store.audit_log())
+
+
 def test_localize_refused_on_the_dock_and_when_start_fails(setup):
     app, bridge, _, _ = setup
     bridge.on_localize = lambda on: (False, 'AMCL chưa sẵn sàng') if on else None

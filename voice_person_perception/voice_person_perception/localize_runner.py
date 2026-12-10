@@ -10,8 +10,15 @@ obstacles" after the robot was carried somewhere else).
     runner = LocalizeRunner(node, tf_buffer, report)   # report(state, message, match)
     runner.set_map(grid.data, w, h, res, ox, oy)        # on every /map
     ok, why = runner.start(); runner.stop()
+    ok, why = runner.start(near=(x, y, yaw, 'B'))      # only search around station B
     runner.tick()                                       # timer, ~4 Hz
     runner.overlay                                      # (points, match) for the web
+
+near: when walls look alike all over the map, a search of the whole map can settle on a
+look-alike place. With a hint "the robot stands somewhere around station B, facing any
+way" AMCL gets /initialpose at B with a wide spread (std NEAR_STD_XY in x/y, about
+2*std radius, and any heading) instead of guesses all over the map, then the same turns
+and checks follow. Look-alike places far from B are never considered.
 
 States given to report: 'running' (progress), then one of 'ok', 'unsure', 'mismatch',
 'blocked', 'failed'. A stop() asked by the caller is not reported (the caller knows).
@@ -30,6 +37,9 @@ from voice_person_perception.global_localize import GlobalLocalizer, std_from_co
 
 OVERLAY_EVERY_S = 0.4
 OVERLAY_MAX_POINTS = 300
+NEAR_STD_XY = 0.8        # m: guesses around the station reach ~1.6 m from it
+NEAR_STD_YAW = math.pi   # any heading
+NEAR_SETTLE_S = 0.5      # let AMCL take /initialpose before its answers count
 COSTMAP_SERVICES = ('/global_costmap/clear_entirely_global_costmap',
                     '/local_costmap/clear_entirely_local_costmap')
 
@@ -74,6 +84,10 @@ class LocalizeRunner:
         self.overlay = (None, None)
         self._Empty = Empty
         self._reinit = node.create_client(Empty, '/reinitialize_global_localization')
+        self._PoseCov = PoseWithCovarianceStamped
+        self._initial_pub = node.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
+        self._near = None          # (x, y, yaw, station id) of the current search, or None
+        self._near_due = None      # (time, reinit seq): when AMCL has taken /initialpose
         self._nomotion = node.create_client(Empty, '/request_nomotion_update')
         self._spin_client = self._Spin = None
         try:
@@ -116,26 +130,37 @@ class LocalizeRunner:
     def active(self):
         return self.glocal.active
 
-    def start(self):
-        if not self._reinit.service_is_ready():
+    def start(self, near=None):
+        """near: (x, y, yaw, station id) to search only around that station, or None
+        for the whole map."""
+        if near is None and not self._reinit.service_is_ready():
             return False, 'AMCL chưa sẵn sàng (/reinitialize_global_localization)'
         if self._spin_client is None or not self._spin_client.server_is_ready():
             return False, MESSAGES['no_spin']
         with self.lock:
+            self._near, self._near_due = near, None
             actions = self.glocal.start(time.monotonic())
         self._do(actions)
         return True, ''
 
     def stop(self):
         with self.lock:
+            self._near_due = None
             actions = self.glocal.cancel()
         self._do(actions)
 
     def tick(self):
         """Timer: the localizer's clock, and the laser overlay for the web."""
         self._update_overlay()
+        now = time.monotonic()
         with self.lock:
-            actions = self.glocal.tick(time.monotonic())
+            actions = []
+            due = self._near_due
+            if due is not None and now >= due[0]:
+                self._near_due = None
+                if due[1] == self._reinit_seq:
+                    actions = self.glocal.on_reinit_done(now, True)
+            actions += self.glocal.tick(now)
         self._do(actions)
 
     def clear_costmaps(self):
@@ -187,6 +212,10 @@ class LocalizeRunner:
                 with self.lock:
                     self._reinit_seq += 1
                     rseq = self._reinit_seq
+                    near = self._near
+                if near is not None:
+                    self._send_near(near, rseq)
+                    continue
                 future = self._reinit.call_async(self._Empty.Request())
                 future.add_done_callback(lambda fut, rseq=rseq: self._reinit_done(fut, rseq))
                 self.report('running', 'Đang tự dò: AMCL rải phỏng đoán khắp map', None)
@@ -203,7 +232,30 @@ class LocalizeRunner:
                 if state == 'ok':
                     self.clear_costmaps()
                 text = MESSAGES[state].format(match=self.glocal.last_match or 0.0)
+                with self.lock:
+                    near = self._near
+                if near is not None and state in ('unsure', 'mismatch'):
+                    text += f' (Đã dò quanh trạm {near[3]}: robot có thật ở gần trạm đó không?)'
                 self.report(state, text, self.glocal.last_match)
+
+    def _send_near(self, near, rseq):
+        """Guesses only around the station: /initialpose there with a wide spread."""
+        x, y, yaw, sid = near
+        msg = self._PoseCov()
+        msg.header.frame_id = self.map_frame
+        msg.header.stamp = self.node.get_clock().now().to_msg()
+        msg.pose.pose.position.x, msg.pose.pose.position.y = float(x), float(y)
+        msg.pose.pose.orientation.z = math.sin(float(yaw) / 2.0)
+        msg.pose.pose.orientation.w = math.cos(float(yaw) / 2.0)
+        cov = [0.0] * 36
+        cov[0] = cov[7] = NEAR_STD_XY ** 2
+        cov[35] = NEAR_STD_YAW ** 2
+        msg.pose.covariance = cov
+        self._initial_pub.publish(msg)
+        with self.lock:
+            self._near_due = (time.monotonic() + NEAR_SETTLE_S, rseq)
+        self.report('running', f'Đang tự dò quanh trạm {sid} '
+                    f'(trong khoảng {2 * NEAR_STD_XY:.1f} m, mọi hướng)'.replace('.', ','), None)
 
     def _reinit_done(self, fut, rseq):
         try:
@@ -229,7 +281,8 @@ class LocalizeRunner:
             self._spin_seq += 1
             seq = self._spin_live = self._spin_seq
             future = self._spin_client.send_goal_async(goal)
-        self.report('running', 'Đang tự dò: robot xoay chậm tại chỗ', self.overlay[1])
+        where = f' quanh trạm {self._near[3]}' if self._near is not None else ''
+        self.report('running', f'Đang tự dò{where}: robot xoay chậm tại chỗ', self.overlay[1])
 
         def accepted(fut):
             handle = fut.result()

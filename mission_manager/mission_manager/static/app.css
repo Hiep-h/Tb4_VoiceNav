@@ -293,6 +293,7 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
 .dot.laser { background: #c11574; width: 6px; height: 6px; border-radius: 1px; }
 .localize { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.localize select { min-height: 32px; padding: 3px 6px; font-size: 13px; width: auto; }
 .localize.running #localize-text { color: var(--ink); font-weight: 600; }
 
 /* lost the robot: what is shown is old */
