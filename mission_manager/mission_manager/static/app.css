@@ -118,12 +118,14 @@ label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
   font-size: 12px; font-weight: 600; line-height: 16px; color: var(--muted); margin-bottom: 0; }
 .steps li.done .node { border-color: var(--green); background: var(--green); color: #fff; }
 .steps li.now .node { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); color: var(--blue); }
-.steps li.now.s-stop .node { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-soft); color: var(--red); }
-.steps li.now.s-wait .node { border-color: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); color: var(--amber); }
+.steps li.now.is-stop .node { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-soft); color: var(--red); }
+.steps li.now.is-wait .node { border-color: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); color: var(--amber); }
 .steps li.done .step-text { color: var(--ink); }
 .steps li.now .step-text { color: var(--blue); font-weight: 600; }
-.steps li.now.s-stop .step-text { color: var(--red); }
-.steps li.now.s-wait .step-text { color: var(--amber); }
+.steps li.now.is-stop .step-text { color: var(--red); }
+.steps li.now.is-wait .step-text { color: var(--amber); }
+.steps li.now.is-stop:not(:last-child)::after { border-color: var(--red); }
+.steps li.now.is-wait:not(:last-child)::after { border-color: var(--amber); }
 
 /* route sign: station label ┄┄ station label */
 .route-tag { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; vertical-align: middle; }
@@ -310,7 +312,7 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* numbers that are read like an instrument: monospace, same size */
 #active-id, #map-note, .events time, .vlog time, .time-cell {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.time-cell { font-size: 14px; }
+.time-cell { font-size: 14px; white-space: nowrap; }
 .events time { font-size: 12px; }
 
 @media (prefers-color-scheme: dark) { .steps li.done .node { color: #0b1220; } }

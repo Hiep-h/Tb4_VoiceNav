@@ -311,7 +311,7 @@ function renderActive() {
   // the route with its stops: "Bỏ hàng lên" at the source, "Nhận hàng" at the destination
   // are station labels; the two legs between are small dots
   const stationOf = i => i <= 1 ? o.source_station : o.destination_station;
-  const halt = { BLOCKED: ' s-stop', PAUSED: ' s-wait' }[o.state] || '';
+  const halt = { BLOCKED: ' is-stop', PAUSED: ' is-wait' }[o.state] || '';
   $('#active-steps').replaceChildren(...STEPS.map(([, text], i) =>
     el('li', { class: i < idx ? 'done' : i === idx ? `now${halt}` : '' },
       el('span', { class: 'node', 'aria-hidden': 'true' }, i % 2 === 0 ? '' : stationOf(i)),
@@ -791,8 +791,13 @@ function drawMap() {
         ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.moveTo(...P(src.pose.x, src.pose.y)); ctx.lineTo(...P(...from)); ctx.stroke();
       }
-      ctx.setLineDash([2, 6]); ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.moveTo(...P(...from)); ctx.lineTo(...P(dst.pose.x, dst.pose.y)); ctx.stroke();
+      // robot -> destination is drawn green below once the goods are on board: no grey under it
+      const greenToDst = picked && snap.robot && target === dst.id &&
+        ['TO_DROPOFF', 'PAUSED', 'BLOCKED'].includes(a.state);
+      if (!greenToDst) {
+        ctx.setLineDash([2, 6]); ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(...P(...from)); ctx.lineTo(...P(dst.pose.x, dst.pose.y)); ctx.stroke();
+      }
       ctx.restore();
     }
   }
