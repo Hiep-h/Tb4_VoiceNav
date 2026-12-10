@@ -37,6 +37,18 @@ const intentText = s => {
   const [base, ...rest] = String(s || '').split(' ');
   return [INTENT_TEXT[base] || base, ...rest].join(' ');
 };
+// the route sign used everywhere a route is shown: station label ┄┄ station label
+// (sentences in Activity, Voice and Audit keep the words "A → B")
+function routeTag(src, dst) {
+  return el('span', { class: 'route-tag', title: `${src} → ${dst}`, 'aria-label': `${src} → ${dst}` },
+    el('span', { class: 'stn' }, src), el('span', { class: 'leg', 'aria-hidden': 'true' }),
+    el('span', { class: 'stn' }, dst));
+}
+const routeTagFromText = t => {
+  const parts = String(t).split(/\s*→\s*/);
+  return parts.length === 2 ? routeTag(parts[0], parts[1]) : t;
+};
+
 const STEPS = [
   ['TO_PICKUP', 'Tới trạm lấy'], ['WAIT_LOADING', 'Bỏ hàng lên'],
   ['TO_DROPOFF', 'Chở tới trạm giao'], ['WAIT_UNLOADING', 'Nhận hàng'],
@@ -292,12 +304,18 @@ function renderActive() {
   const st = $('#active-state');
   st.className = `state ${STATE_CLASS[o.state] || ''}`;
   st.textContent = STATE_TEXT[o.state] || o.state;
-  $('#active-route').textContent = `${o.source_station} → ${o.destination_station}`;
+  $('#active-route').replaceChildren(routeTag(o.source_station, o.destination_station));
 
   const effective = ['PAUSED', 'BLOCKED'].includes(o.state) ? o.resume_state : o.state;
   const idx = STEPS.findIndex(s => s[0] === effective);
+  // the route with its stops: "Bỏ hàng lên" at the source, "Nhận hàng" at the destination
+  // are station labels; the two legs between are small dots
+  const stationOf = i => i <= 1 ? o.source_station : o.destination_station;
+  const halt = { BLOCKED: ' s-stop', PAUSED: ' s-wait' }[o.state] || '';
   $('#active-steps').replaceChildren(...STEPS.map(([, text], i) =>
-    el('li', { class: i < idx ? 'done' : i === idx ? 'now' : '' }, text)));
+    el('li', { class: i < idx ? 'done' : i === idx ? `now${halt}` : '' },
+      el('span', { class: 'node', 'aria-hidden': 'true' }, i % 2 === 0 ? '' : stationOf(i)),
+      el('span', { class: 'step-text' }, text))));
 
   const nav = snap.nav || {};
   let line = '';
@@ -451,7 +469,7 @@ function renderQueue() {
   $('#queue-list').replaceChildren(...q.map((o, i) => el('li', {},
     el('span', { class: 'badge' }, i + 1),
     el('div', { class: 'grow' },
-      el('div', { class: 'title' }, `${o.source_station} → ${o.destination_station}`),
+      el('div', { class: 'title' }, routeTag(o.source_station, o.destination_station)),
       el('div', { class: 'muted small' }, `${o.delivery_id} · ${o.created_by} · ${hhmmss(o.created_at)}`)),
     isOperator() ? el('button', { class: 'btn danger small',
       onclick: () => send({ intent: 'CANCEL', delivery_id: o.delivery_id }) }, 'Hủy') : null)));
@@ -668,6 +686,45 @@ function mapBounds() {
 }
 
 const DARK = window.matchMedia('(prefers-color-scheme: dark)');
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+// 1 m grid; inside: only within the map frame (b), else across the whole canvas (W x H)
+function drawGrid(ctx, P, b, color, inside, W, H) {
+  const [left, top] = P(b.x0, b.y1); const [right, bottom] = P(b.x1, b.y0);
+  const y0 = inside ? top : 0; const y1 = inside ? bottom : H;
+  const x0 = inside ? left : 0; const x1 = inside ? right : W;
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 1;
+  for (let x = Math.ceil(b.x0); x <= b.x1; x++) {
+    const [px] = P(x, 0); ctx.beginPath(); ctx.moveTo(px, y0); ctx.lineTo(px, y1); ctx.stroke();
+  }
+  for (let y = Math.ceil(b.y0); y <= b.y1; y++) {
+    const [, py] = P(0, y); ctx.beginPath(); ctx.moveTo(x0, py); ctx.lineTo(x1, py); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// a bar exactly 1 m long, bottom-left of the map frame
+function drawScaleBar(ctx, P, b, scale, theme) {
+  const [left] = P(b.x0, 0); const [, bottom] = P(0, b.y0);
+  const x = left + 12; const y = bottom - 12;
+  ctx.save();
+  ctx.lineWidth = 4; ctx.strokeStyle = theme.halo;              // halo under the bar
+  const bar = () => { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + scale, y);
+    ctx.moveTo(x, y - 3); ctx.lineTo(x, y + 3); ctx.moveTo(x + scale, y - 3); ctx.lineTo(x + scale, y + 3); ctx.stroke(); };
+  bar(); ctx.lineWidth = 1.5; ctx.strokeStyle = theme.ink; bar();
+  ctx.font = '600 11px system-ui, sans-serif';
+  const label = `1${NBSP}m`;
+  ctx.lineWidth = 3; ctx.strokeStyle = theme.halo; ctx.strokeText(label, x + scale + 6, y + 4);
+  ctx.fillStyle = theme.ink; ctx.fillText(label, x + scale + 6, y + 4);
+  ctx.restore();
+}
+
 function drawMap() {
   const canvas = $('#map');
   if (!snap || !canvas.offsetParent) return;
@@ -706,12 +763,12 @@ function drawMap() {
       ctx.drawImage(mapImg.img, x, y, (b.x1 - b.x0) * scale, (b.y1 - b.y0) * scale);
       ctx.filter = 'none';
     }
+    // floor plan: 1 m grid over the map, kept inside the map frame
+    drawGrid(ctx, P, b, DARK.matches ? 'rgba(200,210,230,.10)' : 'rgba(120,130,150,.14)', true);
   } else {
-    ctx.strokeStyle = 'rgba(120,130,150,.25)';
-    ctx.lineWidth = 1;
-    for (let x = Math.ceil(b.x0); x <= b.x1; x++) { const [px] = P(x, 0); ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, H); ctx.stroke(); }
-    for (let y = Math.ceil(b.y0); y <= b.y1; y++) { const [, py] = P(0, y); ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(W, py); ctx.stroke(); }
+    drawGrid(ctx, P, b, 'rgba(120,130,150,.25)', false, W, H);
   }
+  drawScaleBar(ctx, P, b, scale, theme);
 
   const a = snap.active;
   // paused / blocked on the way to the pickup: still heading for the source station
@@ -720,24 +777,61 @@ function drawMap() {
     : a ? a.destination_station : null;
   const stations = stationList().filter(s => s.pose && s.pose.x !== undefined);
 
-  if (snap.robot && a && ['TO_PICKUP', 'TO_DROPOFF', 'PAUSED', 'BLOCKED'].includes(a.state)) {
-    const t = stations.find(s => s.id === target);
-    if (t) {
-      ctx.setLineDash([6, 5]); ctx.strokeStyle = '#18a058'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(...P(snap.robot.x, snap.robot.y)); ctx.lineTo(...P(t.pose.x, t.pose.y)); ctx.stroke();
-      ctx.setLineDash([]);
+  // the route of the order: grey dashed source -> destination (the signature line);
+  // once the goods are picked up, the part already driven is a thin solid line
+  if (a) {
+    const src = stations.find(s => s.id === a.source_station);
+    const dst = stations.find(s => s.id === a.destination_station);
+    if (src && dst) {
+      ctx.save();
+      ctx.globalAlpha = 0.55; ctx.strokeStyle = '#6b7b93'; ctx.lineCap = 'round';
+      const picked = ['TO_DROPOFF', 'WAIT_UNLOADING'].includes(leg);
+      const from = picked && snap.robot ? [snap.robot.x, snap.robot.y] : [src.pose.x, src.pose.y];
+      if (picked && snap.robot) {
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(...P(src.pose.x, src.pose.y)); ctx.lineTo(...P(...from)); ctx.stroke();
+      }
+      ctx.setLineDash([2, 6]); ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(...P(...from)); ctx.lineTo(...P(dst.pose.x, dst.pose.y)); ctx.stroke();
+      ctx.restore();
     }
   }
 
+  if (snap.robot && a && ['TO_PICKUP', 'TO_DROPOFF', 'PAUSED', 'BLOCKED'].includes(a.state)) {
+    const t = stations.find(s => s.id === target);
+    if (t) {
+      ctx.save();
+      ctx.setLineDash([6, 5]); ctx.strokeStyle = '#18a058'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(...P(snap.robot.x, snap.robot.y)); ctx.lineTo(...P(t.pose.x, t.pose.y)); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // stations as floor labels: a small dot where the station is, the label above it (so a
+  // robot parked on the station is not hidden), a short heading tick if the pose has one
   for (const s of stations) {
-    const [x, y] = P(s.pose.x, s.pose.y);
     const isTarget = s.id === target;
-    ctx.fillStyle = isTarget ? '#18a058' : '#6b7b93';
-    ctx.beginPath(); ctx.arc(x, y, isTarget ? 9 : 7, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.font = '700 14px system-ui, sans-serif';
-    ctx.lineWidth = 3; ctx.strokeStyle = theme.halo;
-    ctx.strokeText(s.id, x + 11, y - 8); ctx.fillStyle = theme.ink; ctx.fillText(s.id, x + 11, y - 8);
+    const color = isTarget ? '#18a058' : '#6b7b93';
+    const [x, y] = P(s.pose.x, s.pose.y);
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+    if (typeof s.pose.yaw === 'number') {
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(s.pose.yaw) * 8, y - Math.sin(s.pose.yaw) * 8); ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
+    ctx.font = '600 12px system-ui, sans-serif';
+    const w = Math.max(20, ctx.measureText(s.id).width + 10); const h = 18;
+    const lx = x - w / 2; const ly = y - h - 8;
+    ctx.fillStyle = isTarget ? color : theme.halo;        // target: solid green
+    ctx.strokeStyle = color; ctx.lineWidth = 2;
+    roundRect(ctx, lx, ly, w, h, 4); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, ly + h); ctx.lineTo(x, y - 3); ctx.stroke();   // label foot
+    // dark text on the green: white on #18a058 is only 3.4:1, #0b1220 is 5.5:1
+    ctx.fillStyle = isTarget ? '#0b1220' : theme.ink;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(s.id, x, ly + h / 2 + 0.5);
+    ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
   }
 
   if (snap.scan) {                       // laser points where the robot thinks it is
@@ -760,6 +854,10 @@ function drawMap() {
   if (snap.robot) {
     const [x, y] = P(snap.robot.x, snap.robot.y);
     const yaw = snap.robot.yaw;
+    // TurtleBot 4 footprint (radius 0.17 m), to judge the room to walls and people
+    const r = Math.max(12, 0.17 * scale);
+    ctx.fillStyle = 'rgba(31,95,191,.12)'; ctx.strokeStyle = 'rgba(31,95,191,.45)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = '#1f5fbf';
     ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5;
@@ -866,7 +964,7 @@ async function loadStats() {
     $('#kpis').replaceChildren(...tiles.map(([label, value, sub]) => el('div', { class: 'kpi' },
       el('div', { class: 'label' }, label), el('div', { class: 'value' }, value), el('div', { class: 'sub' }, sub))));
     $('#stats-routes').replaceChildren(...st.routes.map(r => el('tr', {},
-      el('td', {}, r.route), el('td', { class: 'num' }, r.total), el('td', { class: 'num' }, r.completed),
+      el('td', {}, routeTagFromText(r.route)), el('td', { class: 'num' }, r.total), el('td', { class: 'num' }, r.completed),
       el('td', { class: 'num' }, fmtDur(r.avg_s)))));
     if (!st.routes.length) $('#stats-routes').append(el('tr', {}, el('td', { colspan: 4, class: 'muted' }, 'Chưa có đơn kết thúc.')));
     $('#stats-reasons').replaceChildren(...st.fail_reasons.map(r => el('tr', {},
@@ -893,7 +991,7 @@ function renderCharging(c) {
   const cur = c.current;
   $('#charge-now').textContent = cur ? `Đang trên dock ${fmtDur(cur.duration_s)} · ${fmtPct(cur.start_pct)} → ${fmtPct(cur.percent)}` : '';
   const rows = (c.sessions || []).map(r => el('tr', {},
-    el('td', {}, fmtTime(r.started_at)), el('td', { class: 'num' }, fmtDur(r.duration_s)),
+    el('td', { class: 'time-cell' }, fmtTime(r.started_at)), el('td', { class: 'num' }, fmtDur(r.duration_s)),
     el('td', { class: 'num' }, fmtPct(r.start_pct)), el('td', { class: 'num' }, fmtPct(r.end_pct)),
     el('td', { class: 'num' }, r.gained_pct == null ? '–' : `${r.gained_pct > 0 ? '+' : ''}${r.gained_pct}%`)));
   $('#charge-rows').replaceChildren(...rows);
@@ -907,11 +1005,11 @@ async function loadHistory() {
     const rows = await api('GET', '/api/history?limit=100');
     $('#history-body').replaceChildren(...rows.map(o => el('tr', {},
       el('td', { class: 'mono' }, o.delivery_id),
-      el('td', {}, `${o.source_station} → ${o.destination_station}`),
+      el('td', {}, routeTag(o.source_station, o.destination_station)),
       el('td', {}, el('span', { class: `state ${STATE_CLASS[o.state] || ''}` }, STATE_TEXT[o.state] || o.state)),
       el('td', {}, o.created_by || ''),
       el('td', { title: o.input_channel || '' }, CHANNEL_TEXT[o.input_channel] || o.input_channel || ''),
-      el('td', {}, o.last_event || ''), el('td', {}, o.updated_at ? when(o.updated_at) : ''))));
+      el('td', {}, o.last_event || ''), el('td', { class: 'time-cell' }, o.updated_at ? when(o.updated_at) : ''))));
     if (!rows.length) $('#history-body').append(el('tr', {}, el('td', { colspan: 7, class: 'muted' }, 'Chưa có đơn nào.')));
   } catch (e) { toast(e.message, 'err'); }
 }
@@ -937,7 +1035,7 @@ async function loadUsers() {
         catch (e) { toast(e.message, 'err'); }
       });
       return el('tr', {}, el('td', {}, el('strong', {}, u.username)), el('td', {}, sel),
-        el('td', {}, when(u.created_at)),
+        el('td', { class: 'time-cell' }, when(u.created_at)),
         el('td', {}, el('span', { class: 'inline' }, pw, el('button', { class: 'btn small', onclick: async () => {
           try { await api('PATCH', `/api/users/${encodeURIComponent(u.username)}`, { password: pw.value }); pw.value = ''; toast('Đã đặt mật khẩu mới', 'ok'); }
           catch (e) { toast(e.message, 'err'); }
@@ -961,7 +1059,7 @@ async function loadAudit() {
   try {
     const rows = await api('GET', '/api/audit?limit=200');
     $('#audit-body').replaceChildren(...rows.map(a => el('tr', {},
-      el('td', {}, when(a.t)), el('td', {}, a.username || ''),
+      el('td', { class: 'time-cell' }, when(a.t)), el('td', {}, a.username || ''),
       el('td', { title: a.channel || '' }, CHANNEL_TEXT[a.channel] || a.channel || ''),
       el('td', {}, intentText(a.intent)),
       el('td', {}, el('span', { class: `state ${{ ACCEPTED: 's-done', REJECTED: 's-wait' }[a.decision] || 's-stop'}`,

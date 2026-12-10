@@ -660,6 +660,7 @@ thì xóa khỏi bảng.
 | Soi giao diện B8 (vòng 14) | Vẽ phím tắt thành ô phím riêng | Đồng ý một phần: vẽ phím tắt chữ nhỏ, màu nhạt hơn | Ô phím riêng chiếm thêm chỗ trên nút vốn hẹp (3 nút một hàng); chữ nhạt đã tách được nhãn và phím |
 | Soi giao diện B9 (vòng 14) | Viền đen quanh bản đồ cửa sổ trạm quá dày, giảm còn 1–2 px | Không sửa | Đó không phải viền vẽ thêm mà là chính ô tường của map (dữ liệu `/map`), map mẫu có tường dày 1 ô = 0,1 m. Làm mỏng là sửa sai dữ liệu |
 | Soi giao diện A16 (vòng 14) | Dải vàng "Pin yếu, nên cho robot về sạc" trên web | Chờ nhóm quyết | Thêm chức năng, không phải sửa giao diện. Hiện pin dưới ngưỡng `low_battery_pct` thì mission_manager đã tự cho robot về sạc và không nhận đơn mới; chip pin đỏ và câu trong chip đã báo |
+| Thiết kế lại mission 1b (vòng 16) | Nhãn trạm đích trên bản đồ: nền xanh `#18a058`, chữ trắng | Đồng ý một phần: giữ nền xanh, chữ đổi sang `#0b1220` | Chữ trắng trên `#18a058` chỉ đạt 3,4:1, dưới mức 4,5:1 mà chính bản đề xuất yêu cầu cho chữ 12 px; chữ đậm tối đạt 5,5:1 ở cả hai chế độ. Không đổi màu nền vì `#18a058` là màu an toàn "đích hiện tại" dùng chung với chú giải và đường đi. |
 
 ## Phát triển và cập nhật lên repo nhóm
 

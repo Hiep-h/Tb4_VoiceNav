@@ -60,10 +60,9 @@ label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
   box-shadow: var(--shadow); display: grid; gap: 14px; border: 1px solid var(--line); }
 .login-card h1 { font-size: 22px; }
 .login-card p { margin: -8px 0 4px; }
-.brand-mark { width: 40px; height: 40px; border-radius: 50%; background: var(--blue);
-  box-shadow: inset 0 0 0 11px var(--blue), inset 0 0 0 40px #fff; }
-.brand-mark.small { width: 22px; height: 22px; box-shadow: inset 0 0 0 6px var(--blue), inset 0 0 0 22px #fff;
-  display: inline-block; vertical-align: -5px; margin-right: 8px; }
+/* logo = the route sign: two station labels joined by a dashed leg */
+.brand-mark { width: 40px; height: 40px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1.5' y='9.5' width='10' height='10' rx='2' fill='white' stroke='%231f5fbf' stroke-width='3'/%3E%3Crect x='20.5' y='12.5' width='10' height='10' rx='2' fill='%231f5fbf' stroke='%231f5fbf' stroke-width='3'/%3E%3Cpath d='M12 15 L20 17' stroke='%231f5fbf' stroke-width='2.5' stroke-dasharray='2 3' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+.brand-mark.small { width: 22px; height: 22px; display: inline-block; vertical-align: -5px; margin-right: 8px; }
 
 /* top bar */
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px;
@@ -103,10 +102,35 @@ label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .s-stop { background: var(--red-soft); color: var(--red); }
 .s-done { background: var(--green-soft); color: var(--green); }
 .s-idle { background: var(--grey-soft); color: var(--muted); }
-.steps { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 0; margin: 14px 0 8px; }
-.steps li { font-size: 12px; color: var(--muted); border-top: 4px solid var(--line); padding-top: 6px; }
-.steps li.done { border-color: var(--green); color: var(--ink); }
-.steps li.now { border-color: var(--blue); color: var(--blue); font-weight: 600; }
+.steps { list-style: none; display: grid; grid-template-columns: repeat(4, 1fr); padding: 0; margin: 16px 0 8px; }
+.steps li { position: relative; display: grid; justify-items: center; align-content: start; gap: 6px;
+  text-align: center; font-size: 12px; color: var(--muted); }
+/* the route line on to the next stop */
+.steps li:not(:last-child)::after { content: ""; position: absolute; top: 10px; left: 50%; width: 100%;
+  border-top: 2px dashed var(--line); z-index: 0; }
+.steps li.done:not(:last-child)::after { border-top-style: solid; border-color: var(--green); }
+.steps li.now:not(:last-child)::after { border-color: var(--blue); }
+.steps .node { position: relative; z-index: 1; min-width: 10px; height: 10px; margin-top: 5px;
+  border-radius: 50%; background: var(--card); border: 2px solid var(--line); box-sizing: border-box;
+  margin-bottom: 5px; }
+/* a stop at a station: a floor label with its name */
+.steps li:nth-child(even) .node { min-width: 22px; height: 20px; margin-top: 0; padding: 0 5px; border-radius: 4px;
+  font-size: 12px; font-weight: 600; line-height: 16px; color: var(--muted); margin-bottom: 0; }
+.steps li.done .node { border-color: var(--green); background: var(--green); color: #fff; }
+.steps li.now .node { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); color: var(--blue); }
+.steps li.now.s-stop .node { border-color: var(--red); box-shadow: 0 0 0 3px var(--red-soft); color: var(--red); }
+.steps li.now.s-wait .node { border-color: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); color: var(--amber); }
+.steps li.done .step-text { color: var(--ink); }
+.steps li.now .step-text { color: var(--blue); font-weight: 600; }
+.steps li.now.s-stop .step-text { color: var(--red); }
+.steps li.now.s-wait .step-text { color: var(--amber); }
+
+/* route sign: station label ┄┄ station label */
+.route-tag { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; vertical-align: middle; }
+.route-tag .stn { min-width: 20px; padding: 0 5px; border: 1.5px solid currentColor; border-radius: 4px;
+  font-size: .85em; font-weight: 600; line-height: 1.35; text-align: center; }
+.route-tag .leg { width: 18px; border-top: 2px dashed currentColor; opacity: .55; }
+.route .route-tag .leg { width: 28px; }
 .nav-line { min-height: 1.4em; }
 .warn { background: var(--red-soft); color: var(--red); padding: 8px 12px; border-radius: 8px; font-weight: 600; margin: 8px 0; }
 .event { margin: 6px 0 12px; }
@@ -147,7 +171,10 @@ label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 #map { width: 100%; height: 100%; display: block; }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 13px; color: var(--muted); }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
-.dot.robot { background: #1f5fbf; } .dot.station { background: #6b7b93; }
+.dot.robot { background: #1f5fbf; }
+/* stations are floor labels on the map */
+.dot.station, .dot.target { width: 12px; height: 10px; border-radius: 3px; }
+.dot.station { background: var(--card); box-shadow: inset 0 0 0 2px #6b7b93; }
 .dot.target { background: #18a058; }
 .dot.person { background: #d92d20; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #d92d20; margin: 0 8px 0 3px; }
 #cam { width: 100%; border-radius: 10px; display: block; }
@@ -276,3 +303,10 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
   .btn.danger.armed { color: #0b1220; }                     /* on light red: 7.8:1 */
   .btn.estop.on { color: #f28b82; border-color: #f28b82; }   /* on the dark card: 6.9:1 */
 }
+
+/* numbers that are read like an instrument: monospace, same size */
+#active-id, #map-note, .events time, .vlog time, .time-cell {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.time-cell, .events time { font-size: 12px; }
+
+@media (prefers-color-scheme: dark) { .steps li.done .node { color: #0b1220; } }
