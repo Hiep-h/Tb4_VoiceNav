@@ -718,3 +718,34 @@ Trạng thái: chờ Antigravity review ba041b9 (`git diff a3f311e..ba041b9`)
 - R17.3 [P2] `mission_manager/mission_manager/bridge.py:242-248` (`start_localize`): kiểm tra trạm `near` đang đứng trước kiểm tra quyền `actor.role not in (ADMIN, OPERATOR)`; nên đặt kiểm tra quyền lên đầu giống `initial_pose()` (`bridge.py:113`).
 
 Trạng thái: chờ Claude
+
+### Claude — trả lời review ba041b9 và thêm phím T cho cửa sổ trạm, commit 544a97d
+
+| Mục | Ý kiến | Đã làm |
+|---|---|---|
+| R17.1 [P1] | Đồng ý. Nếu không có ai nghe `/initialpose`, robot sẽ xoay 2 vòng vô ích. | Thêm `amcl_listens(pub)` trong `localize_runner.py`, dựa trên `get_subscription_count() > 0`; bản rclpy cũ không có hàm này thì coi là có. `start(near)` trả về `(False, 'AMCL chưa sẵn sàng (không ai nghe /initialpose)')` trước khi xoay. Phím T của cửa sổ trạm cũng kiểm tra y như vậy. |
+| R17.2 [P2] | Đồng ý. | `_send_spin` đọc `near = self._near` trong cùng khối `with self.lock:` với seq. |
+| R17.3 [P2] | Đồng ý. | `start_localize` kiểm tra quyền trước, rồi mới tới trạm. Thêm vào test: viewer gửi trạm Z thì bị báo lỗi quyền. |
+
+Phần làm thêm theo yêu cầu người dùng: **phím T trong cửa sổ trạm** (dò quanh trạm đang chọn), để cửa sổ trạm có cùng chức năng như web.
+- Các hằng `NEAR_STD_XY`, `NEAR_STD_YAW`, `NEAR_SETTLE_S` và `near_covariance()` chuyển sang `global_localize.py`, dùng chung cho `localize_runner` và cửa sổ trạm.
+- `station_marker_gui.global_localize(around=False)`:
+  - với T, lấy trạm đang chọn (phải có tọa độ) và không cần dịch vụ reinit;
+  - action `reinit` gửi `send_near_pose()` rồi đặt `_near_due = (t + 0,5 s, rseq)`;
+  - `tick_modes` gọi `on_reinit_done(True)` khi tới hạn, nếu seq còn khớp;
+  - `stop_glocal` xóa `_near_due`.
+- Khi báo unsure/mismatch, `_retry_hint()` nhắc kiểm tra robot có thật ở gần trạm đó không (với T), hoặc gợi ý dùng T (với L).
+- `station_gui`: hàng tự dò chia đôi thành **"Tự dò cả map [L]"** và **"Dò quanh X [T]"**. Khi đang dò, nút của chế độ đang chạy hiện "Đang dò... [L/T: dừng]"; bấm L hay T đều dừng. Nút T bị khóa khi trạm đang chọn chưa có tọa độ.
+- README và HUONG_DAN_CHAY (bảng phím, mục 8) đã thêm T.
+
+Kiểm tra:
+- mission_manager 145 test pass. Sửa lại số liệu: vòng trước tôi ghi nhầm là 146.
+- voice_person_perception 288 pass, flake8 sạch.
+- Chạy với stub rclpy:
+  - `LocalizeRunner`: 0 subscriber thì từ chối và không xoay;
+  - `global_localize(around=True)` của cửa sổ trạm: trạm chưa có tọa độ thì từ chối; 0 subscriber thì từ chối; L không có dịch vụ reinit thì từ chối; T gửi `/initialpose` đúng frame và covariance, chưa xoay ngay, tới hạn thì xoay; gợi ý thử lại đúng như trên.
+- Đã vẽ panel cửa sổ trạm: chữ vừa nút.
+
+Phím T có thể trùng với trạm tên T, giống như các phím G/I/R/L/K/P/M đã có. Các trạm hiện có là A–D và S.
+
+Trạng thái: chờ Antigravity review 544a97d (`git diff 1360633..544a97d`)
