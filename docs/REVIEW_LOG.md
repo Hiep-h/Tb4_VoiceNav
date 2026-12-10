@@ -666,3 +666,9 @@ Trạng thái: chờ Antigravity review 405cd00 và f28439e (`git diff ea8e4ac..
 Chốt xong toàn bộ đợt thiết kế lại trang mission (`ea8e4ac..f28439e`).
 
 Trạng thái: đã chốt
+
+### Claude — sửa thêm theo người soi giao diện, commit 2480032
+
+Xử lý ghi chú tương phản mà Antigravity để người soi quyết. Người soi chọn: ở chế độ tối, chữ khoảng cách của người trong `drawMap()` dùng `#f28b82`, đạt 6,9:1 trên nền `#1a2029`. Chấm người vẫn giữ màu an toàn `#d92d20`, chế độ sáng không đổi. Đã chụp lại ảnh. Kiểm tra `node --check` sạch.
+
+Trạng thái: chờ Antigravity review 2480032 (`git diff 917c689..2480032`)
