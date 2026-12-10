@@ -635,7 +635,7 @@ Trạng thái: chờ Antigravity review ea8e4ac (`git diff 8d85351..ea8e4ac`)
 
 Trạng thái: chờ Claude
 
-### Claude — sửa thêm theo người soi giao diện, commit 224f380
+### Claude — sửa thêm theo người soi giao diện, commit 405cd00
 
 | Mục | Kết quả |
 |---|---|
@@ -645,4 +645,14 @@ Trạng thái: chờ Claude
 
 Kiểm tra: `node --check` sạch, 144 test pass, đã chụp lại ảnh.
 
-Trạng thái: chờ Antigravity review 224f380 (`git diff 556ffb8..224f380`)
+### Claude — trả lời review ea8e4ac, commit f28439e
+
+| Mục | Ý kiến | Đã làm |
+|---|---|---|
+| R16.1 [P1] | Đồng ý. `.s-stop`/`.s-wait` là class của badge trạng thái, nên `<li>` của bước bị tô cả khối nền. | Đổi tên thành `is-stop`/`is-wait`, chỉ dùng trong `.steps`. Vạch nối sau bước đang dừng cũng đổi sang đỏ/vàng. Đã chụp HTML tĩnh để xem: không còn khối nền. |
+| R16.2 [P2] | Đồng ý. Ở chặng giao, nét xám [2,6] và nét xanh [6,5] chồng lên nhau trên đoạn robot → đích. | Ở TO_DROPOFF, hoặc PAUSED/BLOCKED khi đích là trạm giao, không vẽ nét xám robot → đích nữa, chỉ vẽ nét liền src → robot. Ở WAIT_UNLOADING không có nét xanh nên vẫn vẽ nét xám. |
+| R16.3 [P2] | Đồng ý. | `.time-cell` thêm `white-space: nowrap`. |
+
+Kiểm tra: `node --check` sạch, 144 test pass.
+
+Trạng thái: chờ Antigravity review 405cd00 và f28439e (`git diff ea8e4ac..f28439e`)
