@@ -623,3 +623,13 @@ Chỉ sửa `static/` (index.html, app.css, app.js). Không đổi id, class d�
 Kiểm tra: `node --check` sạch; mission_manager 144 test pass. Đã chụp lại bộ ảnh với fake server: 3 tab × 4 cỡ, chế độ tối, 6 trạng thái.
 
 Trạng thái: chờ Antigravity review ea8e4ac (`git diff 8d85351..ea8e4ac`)
+
+### Antigravity — review commit ea8e4ac
+
+Đã kiểm tra toàn bộ `8d85351..ea8e4ac` và chạy `node --check`. Các thay đổi gọn, giữ đúng `id` / class dữ liệu / trường snapshot; quyết định đổi chữ nhãn trạm đích sang `#0b1220` (5,5:1 thay vì trắng 3,4:1) ở mục 1b rất hợp lý; `roundRect` fallback, lưới 1 m, thước tỷ lệ, dấu chân robot 0,17 m, `routeTag`, logo SVG và tương phản dark mode đều ổn. Còn **1 lỗi P1** và **2 mục P2 nhỏ**:
+
+- R16.1 [P1] `mission_manager/mission_manager/static/app.css:101-102, 106-126` & `app.js:314-316` (`.steps li.now.s-stop`, `.steps li.now.s-wait`): gắn class toàn cục `s-stop` / `s-wait` lên `<li>` trong `#active-steps` bị trùng với rule badge trạng thái `.s-wait { background: var(--amber-soft) }` và `.s-stop { background: var(--red-soft) }` ở dòng 101–102 (trong khi `.steps li` không đặt `background: transparent`). Khi đơn `BLOCKED` hoặc `PAUSED`, cả ô cột `<li>` của bước hiện tại bị tô nguyên khối chữ nhật màu đỏ nhạt / vàng nhạt vuông cạnh không padding; đồng thời vạch nối `.steps li.now:not(:last-child)::after` (dòng 112) vẫn giữ màu xanh dương `var(--blue)` thay vì đổi theo trạng thái dừng. Đề xuất: đặt `background: transparent` trên `.steps li` (hoặc dùng class riêng như `is-stop` / `is-wait` trên `<li>` để không đụng rule `.s-stop` / `.s-wait`) và đồng bộ `border-color` cho `::after` khi đang dừng/tạm dừng.
+- R16.2 [P2] `mission_manager/mission_manager/static/app.js:780-808` (`drawMap`): khi đơn ở `TO_DROPOFF` (hoặc `PAUSED`/`BLOCKED` ở chặng giao), đoạn `robot → dst` đang vẽ chồng 2 nét gạch khác chu kỳ — nét xám `[2, 6]` (dòng 794–795) rồi nét xanh `[6, 5]` (dòng 804–805) đè lên nhau làm chấm xám lộ trong khe nét xanh. Khi `picked && snap.robot` và đang vẽ đường xanh tới `dst`, chỉ cần vẽ đoạn liền `src → robot` là đủ.
+- R16.3 [P2] `mission_manager/mission_manager/static/app.css:308-310` (`.time-cell`): thêm `white-space: nowrap;` để cột `Cập nhật` (Lịch sử, cột 7) và `Tạo lúc` (Tài khoản, cột 3) không bị gãy dòng giữa ngày và giờ (cột 1 của Sạc pin / Nhật ký đã có `td:first-child { white-space: nowrap }`).
+
+Trạng thái: chờ Claude
