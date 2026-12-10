@@ -347,7 +347,7 @@ Phòng ồn: thêm `vad:=silero denoise:=true` vào lệnh demo.
 - Biết robot đứng đúng ở trạm nào: chọn ở **"Robot đang đứng ở"**, bấm **Đặt vị trí robot**.
 - Không biết: bấm **Tự dò vị trí** (robot xoay chậm tại chỗ, tối đa 2 vòng, như phím L).
 - **Tường nhiều chỗ giống nhau** (dò cả map hay báo "Chưa chắc" hoặc nhầm chỗ): đặt robot ở gần một
-  trạm, không cần đúng chỗ, không cần đúng hướng. Chọn **"quanh trạm X"** ở ô cạnh nút (mặc định
+  trạm, không cần đúng chỗ, không cần đúng hướng (cửa sổ trạm: chọn trạm, bấm **T**). Chọn **"quanh trạm X"** ở ô cạnh nút (mặc định
   **cả map**) rồi bấm **Tự dò vị trí**. Robot chỉ tìm trong khoảng 1,6 m quanh trạm X, mọi hướng
   (`/initialpose` tại trạm với std 0,8 m và std hướng π thay cho
   `/reinitialize_global_localization`), nên các chỗ giống nhau ở xa không bị xét tới. Chọn sai
@@ -390,6 +390,10 @@ Trong cửa sổ trạm:
    Spin, có tránh vật cản, tối đa 2 vòng) tới khi chắc chắn → "Đã tự định vị". Đứng ở đoạn hành
    lang giống nhiều chỗ khác thì báo "Chưa chắc vị trí": lái tới gần góc rẽ/cửa rồi bấm L lại,
    hoặc chỉ bằng R. Vật cản quá gần không xoay được thì báo. Bấm L lần nữa để dừng.
+   **Dò quanh trạm [T]**: tường nhiều chỗ giống nhau thì đặt robot gần một trạm (không cần đúng
+   chỗ, đúng hướng), chọn trạm đó, bấm T: như L nhưng chỉ dò trong khoảng 1,6 m quanh trạm, mọi
+   hướng (`/initialpose` tại trạm với std 0,8 m, std hướng π), nên các chỗ giống nhau ở xa
+   không bị xét tới. Web có cùng chức năng: ô "quanh trạm X" cạnh nút Tự dò vị trí.
    **Chấm đỏ** trên map là tia laser `/scan` đặt theo vị trí robot hiện tại (như RViz); góc trên
    phải ghi **"Khớp tường X%"** (xanh ≥ 50%, cam dưới). L chỉ báo "Đã tự định vị" khi AMCL chắc
    **và** tia khớp tường; AMCL chắc mà tia lệch thì báo "có thể nhầm sang chỗ giống nhau". Vị

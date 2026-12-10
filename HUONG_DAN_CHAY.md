@@ -150,6 +150,7 @@ ros2 run voice_person_perception station_marker_gui --ros-args -p file:=$DEST -p
 | **I** | Báo AMCL "robot đang đứng ở trạm đang chọn" |
 | **R** | Báo AMCL vị trí robot bằng chuột: bấm vào chỗ robot, kéo theo hướng mặt robot |
 | **L** | Robot không biết mình ở đâu: tự dò, robot xoay chậm tại chỗ |
+| **T** | Như L nhưng chỉ dò quanh trạm đang chọn (khoảng 1,6 m, mọi hướng): dùng khi tường nhiều chỗ giống nhau |
 | **G** | Đi tới trạm đang chọn (bấm lần nữa để hủy) |
 
 Trên màn hình:
@@ -303,6 +304,7 @@ mục):
 | **I** | Robot đang đứng đúng ở một trạm: chọn trạm đó rồi bấm I |
 | **R** | Biết robot đứng đâu: bấm R, bấm vào chỗ robot trên map, kéo theo hướng mặt robot |
 | **L** | Không biết: robot xoay chậm tại chỗ (tối đa 2 vòng, có tránh vật cản) tới khi chắc chắn |
+| **T** | Robot ở **gần** một trạm nhưng không nhớ đúng chỗ, đúng hướng: chọn trạm đó rồi bấm T. Như L nhưng chỉ dò trong khoảng 1,6 m quanh trạm, mọi hướng, nên không nhầm sang chỗ tường giống nhau ở xa |
 
 Khi dùng **L**:
 
@@ -310,9 +312,11 @@ Khi dùng **L**:
 - Báo "**Chưa chắc vị trí**" hoặc "**có thể nhầm sang chỗ giống nhau**": robot đang ở đoạn hành
   lang giống nhiều chỗ khác. Lái tới gần góc rẽ hoặc cửa rồi bấm L lại, hoặc dùng R.
 - Báo không xoay được: vật cản quá gần. Lái robot ra chỗ trống.
-- Bấm **L** lần nữa để dừng.
+- Bấm **L** (hoặc **T**) lần nữa để dừng.
+- Dò cả map hay báo "Chưa chắc" vì tường nhiều chỗ giống nhau: đặt robot gần một trạm, chọn trạm
+  đó, bấm **T**. Dùng T mà vẫn báo "Chưa chắc": kiểm tra robot có thật ở gần trạm đã chọn không.
 
-**L** không chạy khi robot còn trên dock. Rời dock trước.
+**L** và **T** không chạy khi robot còn trên dock. Rời dock trước.
 
 **Khi chạy cả hệ thống (không có cửa sổ trạm), dùng web:**
 

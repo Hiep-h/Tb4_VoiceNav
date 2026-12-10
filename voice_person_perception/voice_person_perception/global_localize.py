@@ -34,7 +34,23 @@ guesses collapse too early.
 
 from __future__ import annotations
 
+import math
+
 IDLE, SPINNING, DONE = 'IDLE', 'SPINNING', 'DONE'
+
+# "Search only around station X" (walls that look alike elsewhere on the map): instead of
+# /reinitialize_global_localization, /initialpose at the station with a wide spread
+NEAR_STD_XY = 0.8        # m: guesses reach ~1.6 m from the station
+NEAR_STD_YAW = math.pi   # any heading
+NEAR_SETTLE_S = 0.5      # let AMCL take /initialpose before its answers count
+
+
+def near_covariance():
+    """6x6 row-major covariance of that /initialpose."""
+    cov = [0.0] * 36
+    cov[0] = cov[7] = NEAR_STD_XY ** 2
+    cov[35] = NEAR_STD_YAW ** 2
+    return cov
 
 
 class GlobalLocalizer:

@@ -241,11 +241,11 @@ class Bridge:
         from mission_manager.core import ADMIN, OPERATOR
         sid = str(near or '').strip().upper()
         with self.lock:
+            if actor.role not in (ADMIN, OPERATOR):
+                return {'ok': False, 'reason': 'Chỉ nhân viên hoặc quản trị được cho robot tự dò'}
             station = next((s for s in self.stations if s['id'] == sid), None) if sid else None
             if sid and (station is None or station.get('pose') is None):
                 return {'ok': False, 'reason': f'Trạm {sid} chưa có tọa độ'}
-            if actor.role not in (ADMIN, OPERATOR):
-                return {'ok': False, 'reason': 'Chỉ nhân viên hoặc quản trị được cho robot tự dò'}
             if self.on_localize is None:
                 return {'ok': False, 'reason': 'Không có AMCL/Nav2 Spin để tự dò'}
             if self.core.localizing:

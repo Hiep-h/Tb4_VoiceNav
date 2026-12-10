@@ -33,13 +33,12 @@ import time
 import numpy as np
 
 from voice_person_perception import scan_match as smatch
-from voice_person_perception.global_localize import GlobalLocalizer, std_from_covariance
+from voice_person_perception.global_localize import (NEAR_SETTLE_S, NEAR_STD_XY,
+                                                     GlobalLocalizer, near_covariance,
+                                                     std_from_covariance)
 
 OVERLAY_EVERY_S = 0.4
 OVERLAY_MAX_POINTS = 300
-NEAR_STD_XY = 0.8        # m: guesses around the station reach ~1.6 m from it
-NEAR_STD_YAW = math.pi   # any heading
-NEAR_SETTLE_S = 0.5      # let AMCL take /initialpose before its answers count
 COSTMAP_SERVICES = ('/global_costmap/clear_entirely_global_costmap',
                     '/local_costmap/clear_entirely_local_costmap')
 
@@ -63,6 +62,13 @@ def occupancy_to_grey(data, width, height):
     grey[grid < 0] = 205
     grey[grid >= 65] = 0
     return grey
+
+
+def amcl_listens(publisher):
+    """Someone (AMCL) subscribes to this /initialpose publisher. True when rclpy cannot
+    tell (old versions without get_subscription_count)."""
+    count = getattr(publisher, 'get_subscription_count', None)
+    return count is None or count() > 0
 
 
 class LocalizeRunner:
@@ -135,6 +141,9 @@ class LocalizeRunner:
         for the whole map."""
         if near is None and not self._reinit.service_is_ready():
             return False, 'AMCL chưa sẵn sàng (/reinitialize_global_localization)'
+        if near is not None and not amcl_listens(self._initial_pub):
+            # nobody on /initialpose: the robot would turn twice for nothing
+            return False, 'AMCL chưa sẵn sàng (không ai nghe /initialpose)'
         if self._spin_client is None or not self._spin_client.server_is_ready():
             return False, MESSAGES['no_spin']
         with self.lock:
@@ -247,10 +256,7 @@ class LocalizeRunner:
         msg.pose.pose.position.x, msg.pose.pose.position.y = float(x), float(y)
         msg.pose.pose.orientation.z = math.sin(float(yaw) / 2.0)
         msg.pose.pose.orientation.w = math.cos(float(yaw) / 2.0)
-        cov = [0.0] * 36
-        cov[0] = cov[7] = NEAR_STD_XY ** 2
-        cov[35] = NEAR_STD_YAW ** 2
-        msg.pose.covariance = cov
+        msg.pose.covariance = near_covariance()
         self._initial_pub.publish(msg)
         with self.lock:
             self._near_due = (time.monotonic() + NEAR_SETTLE_S, rseq)
@@ -280,8 +286,9 @@ class LocalizeRunner:
                 return
             self._spin_seq += 1
             seq = self._spin_live = self._spin_seq
+            near = self._near
             future = self._spin_client.send_goal_async(goal)
-        where = f' quanh trạm {self._near[3]}' if self._near is not None else ''
+        where = f' quanh trạm {near[3]}' if near is not None else ''
         self.report('running', f'Đang tự dò{where}: robot xoay chậm tại chỗ', self.overlay[1])
 
         def accepted(fut):

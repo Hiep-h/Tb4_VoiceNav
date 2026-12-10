@@ -446,6 +446,9 @@ def test_localize_near_a_station(setup):
     r = client(app, 'an').post('/api/robot/localize', json={'on': True, 'near': ''}, headers=H)
     assert r.status_code == 200 and calls[-1] == (True, None)       # blank: the whole map
     assert any(row['reason'] == 'quanh trạm B' for row in store.audit_log())
+    from mission_manager.core import VIEWER, Actor
+    out = bridge.start_localize(Actor('xem', VIEWER), 'Z')     # R17.3: the role comes first
+    assert not out['ok'] and 'nhân viên' in out['reason']
 
 
 def test_localize_refused_on_the_dock_and_when_start_fails(setup):

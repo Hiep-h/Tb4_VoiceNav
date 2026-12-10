@@ -25,6 +25,8 @@ Running the robot from the same window (robot_modes.py, robot_bringup):
   pose (~/.ros/robot_bringup/last_pose.json) is sent to AMCL by itself.
 - "tự dò vị trí" / L: global localization: AMCL guesses everywhere, the robot turns slowly
   on the spot (Nav2 Spin) until it is sure where it is, or says it is not sure.
+- "dò quanh trạm" / T: the same, but only around the selected station (any heading, ~1.6 m):
+  for walls that look alike in several places. The robot only has to be near the station.
 - K: save the robot's pose as the charging station S (added if missing). Done by itself
   when the robot leaves the dock (/dock_status): the first time, or while drawing the
   map; later, leaving the dock before Nav2 knows where the robot is puts it at S.
@@ -58,7 +60,10 @@ from voice_person_perception import waypoints as wp
 from voice_person_perception.dock_watch import DockWatcher
 from voice_person_perception.fileio import atomic_write, shutdown, sigterm_as_ctrl_c
 from voice_person_perception import scan_match as smatch
-from voice_person_perception.global_localize import GlobalLocalizer, std_from_covariance
+from voice_person_perception.global_localize import (NEAR_SETTLE_S, NEAR_STD_XY,
+                                                     GlobalLocalizer, near_covariance,
+                                                     std_from_covariance)
+from voice_person_perception.localize_runner import amcl_listens
 
 WINDOW = 'TB4 - danh dau tram'
 
@@ -152,6 +157,8 @@ class StationMarkerGui(Node):
         self._spin_seq = 0
         self._reinit_seq = 0                     # only the newest L's reinit answer counts
         self._spin_live = None                   # seq of the Spin goal we still want
+        self._near = None                        # T: (x, y, yaw, station) searched around
+        self._near_due = None                    # (time, reinit seq): AMCL took /initialpose
         self._spin_client = self._spin_handle = None
         try:
             from nav2_msgs.action import Spin
@@ -412,13 +419,23 @@ class StationMarkerGui(Node):
         with self._glocal_lock:
             self.glocal.on_pose(time.monotonic(), std_xy, std_yaw)
 
-    def global_localize(self):
+    def global_localize(self, around=False):
         """L: find the robot on the map by itself. AMCL spreads its guesses over the whole
         map, the robot turns slowly on the spot (Nav2 Spin, checks obstacles) until the
-        guesses collapse onto one place. L again stops."""
+        guesses collapse onto one place. L (or T) again stops.
+        around (T): guesses only around the selected station, any heading: walls that look
+        alike elsewhere on the map are never considered."""
         if self.glocal.active:
             self.stop_glocal('Đã dừng tự dò vị trí.')
             return
+        near = None
+        if around:
+            item = wp.find(self.data, self.selected) if self.selected else None
+            if not item or 'pose' not in item:
+                self.say('T: chọn trạm robot đang ở gần (trạm đã có vị trí) rồi bấm T.', gr.RED)
+                return
+            p = item['pose']
+            near = (float(p['x']), float(p['y']), float(p.get('yaw', 0.0)), self.selected)
         if not self.nav_running():
             self.say('Chỉ dùng khi AMCL/Nav2 đang chạy (nút Chạy Nav2).', gr.RED)
             return
@@ -429,23 +446,31 @@ class StationMarkerGui(Node):
         if self.goal_handle is not None or self.goal_station is not None:
             self.say('Robot đang đi: hủy đường đi (G) trước khi tự dò.', gr.RED)
             return
-        if not self._global_cli.service_is_ready():
+        if near is None and not self._global_cli.service_is_ready():
             self.say('AMCL chưa sẵn sàng (/reinitialize_global_localization): đợi chút rồi '
                      'bấm lại.', gr.RED)
+            return
+        if near is not None and not amcl_listens(self.initial_pub):
+            self.say('AMCL chưa sẵn sàng (không ai nghe /initialpose): đợi chút rồi bấm '
+                     'lại.', gr.RED)
             return
         self._auto_done, self._go_home = True, False
         self.pose_check.disarm()                 # L checks the match itself
         if self.modes.state in (rm.NAV_STARTING, rm.NAV_READY):
             self.modes.initial_pose = None       # do not pull it back to an old guess
-        self.say('Đang tự dò vị trí: robot xoay chậm tại chỗ (tối đa 2 vòng). Để chỗ quanh '
-                 'robot trống.', gr.BLUE)
+        where = f' quanh trạm {near[3]} (~{2 * NEAR_STD_XY:.1f} m, mọi hướng)'.replace(
+            '.', ',') if near else ''
+        self.say(f'Đang tự dò vị trí{where}: robot xoay chậm tại chỗ (tối đa 2 vòng). Để chỗ '
+                 'quanh robot trống.', gr.BLUE)
         with self._glocal_lock:
+            self._near, self._near_due = near, None
             actions = self.glocal.start(time.monotonic())
         self._do_glocal(actions)
 
     def stop_glocal(self, message=None):
         """Stop "find myself" (L again, another mode, a goal, I/R, quitting)."""
         with self._glocal_lock:
+            self._near_due = None
             actions = self.glocal.cancel()
         self._do_glocal(actions)
         if message and actions is not None:
@@ -462,6 +487,12 @@ class StationMarkerGui(Node):
                 with self._glocal_lock:
                     self._reinit_seq += 1
                     rseq = self._reinit_seq
+                    near = self._near
+                if near is not None:                 # T: guesses only around the station
+                    self.send_near_pose(near)
+                    with self._glocal_lock:
+                        self._near_due = (time.monotonic() + NEAR_SETTLE_S, rseq)
+                    continue
                 future = self._global_cli.call_async(Empty.Request())
 
                 def reinit_done(fut, rseq=rseq):
@@ -491,19 +522,38 @@ class StationMarkerGui(Node):
                 std = self.glocal.last_std
                 why = f' (sai số ~{std[0]:.1f} m)' if std else ''
                 self.say('Chưa chắc vị trí' + why + ': chỗ này giống nhiều chỗ khác trên map. '
-                         'Lái robot tới gần góc rẽ / cửa rồi bấm L lại, hoặc chỉ bằng R.',
-                         gr.AMBER)
+                         + self._retry_hint(), gr.AMBER)
             elif action == 'done_mismatch':
                 m = self.glocal.last_match or 0.0
                 self.say(f'AMCL chắc một chỗ nhưng tia laser chỉ khớp {m:.0%} tường: có thể '
-                         'nhầm sang chỗ giống nhau. Lái robot tới gần góc rẽ / cửa rồi bấm L '
-                         'lại, hoặc chỉ bằng R.', gr.AMBER)
+                         'nhầm sang chỗ giống nhau. ' + self._retry_hint(), gr.AMBER)
             elif action == 'done_blocked':
                 self.say('Không xoay được (vật cản quá gần robot): dời robot ra chỗ thoáng '
                          'rồi bấm L lại, hoặc chỉ bằng R.', gr.RED)
             elif action == 'done_failed':
                 self.say('AMCL không trả lời lệnh tự dò: kiểm tra Nav2/AMCL rồi bấm L lại, '
                          'hoặc chỉ bằng R.', gr.RED)
+
+    def _retry_hint(self):
+        with self._glocal_lock:
+            near = self._near
+        if near is not None:
+            return (f'Đã dò quanh trạm {near[3]}: robot có thật ở gần trạm đó không? Đặt '
+                    'robot gần trạm hơn rồi bấm T lại, hoặc chỉ bằng R.')
+        return ('Đặt robot gần một trạm, chọn trạm đó rồi bấm T (dò quanh trạm); hoặc lái '
+                'tới gần góc rẽ / cửa rồi bấm L lại; hoặc chỉ bằng R.')
+
+    def send_near_pose(self, near):
+        """T: /initialpose at the station with a wide spread (any heading)."""
+        x, y, yaw, _ = near
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = self.map_frame
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.pose.pose.position.x, msg.pose.pose.position.y = float(x), float(y)
+        _, _, qz, qw = wp.quaternion_from_yaw(yaw)
+        msg.pose.pose.orientation.z, msg.pose.pose.orientation.w = qz, qw
+        msg.pose.covariance = near_covariance()
+        self.initial_pub.publish(msg)
 
     def clear_costmaps(self):
         self._clear_due = None
@@ -1079,8 +1129,15 @@ class StationMarkerGui(Node):
         if event:
             self.on_undocked(*event)
         self.check_charging()
+        now = time.monotonic()
         with self._glocal_lock:
-            actions = self.glocal.tick(time.monotonic())
+            actions = []
+            due = self._near_due
+            if due is not None and now >= due[0]:        # T: AMCL has the guesses now
+                self._near_due = None
+                if due[1] == self._reinit_seq:
+                    actions = self.glocal.on_reinit_done(now, True)
+            actions += self.glocal.tick(now)
         self._do_glocal(actions)
         if self._clear_due is not None and time.monotonic() >= self._clear_due:
             self.clear_costmaps()
@@ -1131,6 +1188,7 @@ class StationMarkerGui(Node):
             'stations': self.data['destinations'], 'selected': self.selected,
             'pick_mode': self.pick_mode == 'station',
             'place_mode': self.pick_mode == 'robot', 'localizing': self.glocal.active,
+            'localizing_near': self.glocal.active and self._near is not None,
             'robot_ok': robot is not None,
             'message': self.message, 'message_colour': self.message_colour,
             'map_target': f"{self._short(self.maps_dir)}/{self.map_name or 'map'}",
@@ -1206,6 +1264,8 @@ class StationMarkerGui(Node):
             self.toggle_place()
         elif name == 'localize':
             self.global_localize()
+        elif name == 'localize_near':
+            self.global_localize(around=True)
 
     def on_key(self, key):
         """key from cv2.waitKeyEx. Returns False to quit."""
@@ -1237,6 +1297,8 @@ class StationMarkerGui(Node):
             self.toggle_place()
         elif key in (ord('l'), ord('L')):
             self.global_localize()
+        elif key in (ord('t'), ord('T')):
+            self.global_localize(around=True)
         elif key in (ord('k'), ord('K')):
             self.mark_dock()
         elif 0 < key < 128 and chr(key).upper() in [str(d['id']).upper()

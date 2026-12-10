@@ -63,7 +63,9 @@ def layout(station_ids, tall_rows=False):
         x0 = 14 + i * (third + 8)
         rects[name] = Rect(x0, y, x0 + third, y + 36)
     y += 42
-    rects['localize'] = Rect(14, y, PANEL_W - 14, y + 32)
+    # find the robot: over the whole map [L] | only around the selected station [T]
+    rects['localize'] = Rect(14, y, 14 + half, y + 32)
+    rects['localize_near'] = Rect(PANEL_W - 14 - half, y, PANEL_W - 14, y + 32)
     return rects
 
 
@@ -321,11 +323,16 @@ def render_left(view):
     _button(d, rects['here'], f'Ở trạm {sel or "?"}  [I]',
             'normal' if nav and has_pose else 'disabled', size=15)
     if view.get('localizing'):
-        _button(d, rects['localize'], 'Đang tự dò vị trí, robot xoay...  [L: dừng]', 'busy',
-                size=14)
+        near = view.get('localizing_near')
+        _button(d, rects['localize'], 'Đang dò...  [L: dừng]' if not near else 'Dò cả map  [L]',
+                'busy' if not near else 'disabled', size=14)
+        _button(d, rects['localize_near'], 'Đang dò...  [T: dừng]' if near
+                else f'Dò quanh {sel or "?"}  [T]', 'busy' if near else 'disabled', size=14)
     else:
-        _button(d, rects['localize'], 'Không biết robot ở đâu: tự dò vị trí  [L]',
-                'normal' if nav else 'disabled', size=14)
+        _button(d, rects['localize'], 'Tự dò cả map  [L]', 'normal' if nav else 'disabled',
+                size=14)
+        _button(d, rects['localize_near'], f'Dò quanh {sel or "?"}  [T]',
+                'normal' if nav and has_pose else 'disabled', size=14)
     placing = view.get('place_mode')
     _button(d, rects['place'], 'Đang đặt...' if placing else 'Đặt robot  [R]',
             'busy' if placing else ('normal' if nav else 'disabled'), size=15)
