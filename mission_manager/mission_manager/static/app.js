@@ -847,7 +847,9 @@ function drawMap() {
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
     ctx.font = '600 12px system-ui, sans-serif';
     const label = `${p.distance_m.toFixed(1)}${NBSP}m`;
-    ctx.lineWidth = 3; ctx.strokeStyle = theme.halo; ctx.strokeText(label, x + 10, y + 4);
+    // a solid tag instead of a text outline, so the distance stays readable over walls
+    const w = ctx.measureText(label).width;
+    ctx.fillStyle = theme.halo; roundRect(ctx, x + 7, y - 7, w + 6, 15, 4); ctx.fill();
     ctx.fillStyle = '#d92d20'; ctx.fillText(label, x + 10, y + 4);
   }
 

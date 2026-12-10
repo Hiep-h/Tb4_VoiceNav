@@ -129,8 +129,11 @@ label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .route-tag { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; vertical-align: middle; }
 .route-tag .stn { min-width: 20px; padding: 0 5px; border: 1.5px solid currentColor; border-radius: 4px;
   font-size: .85em; font-weight: 600; line-height: 1.35; text-align: center; }
-.route-tag .leg { width: 18px; border-top: 2px dashed currentColor; opacity: .55; }
-.route .route-tag .leg { width: 28px; }
+/* dotted leg with a small arrowhead: the route reads A → B, not "A-B" */
+.route-tag .leg { position: relative; width: 20px; border-top: 2px dotted currentColor; opacity: .7; }
+.route-tag .leg::after { content: ""; position: absolute; right: -2px; top: -5px;
+  border: 4px solid transparent; border-left: 5px solid currentColor; }
+.route .route-tag .leg { width: 30px; }
 .nav-line { min-height: 1.4em; }
 .warn { background: var(--red-soft); color: var(--red); padding: 8px 12px; border-radius: 8px; font-weight: 600; margin: 8px 0; }
 .event { margin: 6px 0 12px; }
@@ -307,6 +310,7 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 /* numbers that are read like an instrument: monospace, same size */
 #active-id, #map-note, .events time, .vlog time, .time-cell {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.time-cell, .events time { font-size: 12px; }
+.time-cell { font-size: 14px; }
+.events time { font-size: 12px; }
 
 @media (prefers-color-scheme: dark) { .steps li.done .node { color: #0b1220; } }
