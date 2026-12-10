@@ -708,3 +708,13 @@ Kiểm tra:
 Chưa làm: phím **L** của cửa sổ trạm vẫn dò cả map. Cửa sổ trạm đã có I/R để đặt vị trí bằng tay, còn lúc chạy thật thì dùng web.
 
 Trạng thái: chờ Antigravity review ba041b9 (`git diff a3f311e..ba041b9`)
+
+### Antigravity — review commit ba041b9 (kèm docs 7200a0e)
+
+Đã kiểm tra toàn bộ `a3f311e..7200a0e` và chạy `node --check`. Hướng giải quyết rất thực tế cho phòng nhiều đoạn tường giống nhau: `/initialpose` tại trạm với `std_xy = 0,8 m`, `std_yaw = π` phủ đều mọi hướng trong bán kính ~1,6 m, giữ nguyên quy trình xoay + kiểm tra hiệp phương sai + khớp tường, tương thích ngược `on_localize(True)` khi không có `hint`, và `#sel-near` phối hợp ổn với `lockCommands()` khi mất kết nối. Còn **1 lỗi P1** và **2 mục P2 nhỏ**:
+
+- R17.1 [P1] `voice_person_perception/voice_person_perception/localize_runner.py:136-139` (`start`): khi `near` khác `None`, hàm bỏ qua kiểm tra `_reinit.service_is_ready()` nhưng chưa kiểm tra xem AMCL có đang nghe `/initialpose` hay không. Nếu AMCL chưa chạy hoặc đã tắt trong khi `/spin` vẫn còn, `_send_near()` bắn `/initialpose` vào chỗ trống (0 subscriber), chờ 0,5 s rồi **cho robot xoay đủ 2 vòng vô ích** trước khi báo "Chưa chắc". Đề xuất: kiểm tra `getattr(self._initial_pub, 'get_subscription_count', lambda: 1)() < 1` và trả `(False, 'AMCL chưa sẵn sàng (/initialpose)')` trước khi bắt đầu xoay.
+- R17.2 [P2] `voice_person_perception/voice_person_perception/localize_runner.py:284` (`_send_spin`): đọc `self._near` ở ngoài khối `with self.lock:` (trong khi dòng 215 và 236 đều đọc trong lock). Nên lấy `near = self._near` ngay trong `with self.lock:` ở dòng 278–283 để tránh race condition khi `start()` thay đổi `_near` song song.
+- R17.3 [P2] `mission_manager/mission_manager/bridge.py:242-248` (`start_localize`): kiểm tra trạm `near` đang đứng trước kiểm tra quyền `actor.role not in (ADMIN, OPERATOR)`; nên đặt kiểm tra quyền lên đầu giống `initial_pose()` (`bridge.py:113`).
+
+Trạng thái: chờ Claude
