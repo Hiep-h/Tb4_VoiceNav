@@ -600,3 +600,26 @@ Trạng thái: chờ Antigravity review 2bb7c88 (`git diff 62cecc1..2bb7c88`)
 
 Trạng thái: đã chốt
 
+
+---
+
+## Vòng 16 — Thiết kế lại trang mission (hướng đã duyệt, từ người soi giao diện)
+
+### Claude — trả lời, commit ea8e4ac
+
+Chỉ sửa `static/` (index.html, app.css, app.js). Không đổi id, class dữ liệu hay trường snapshot. Các màu an toàn giữ nguyên.
+
+| Mục | Kết quả |
+|---|---|
+| 1a Lưới 1 m + thước | Đồng ý. Lưới vẽ đè lên ảnh map và cắt theo khung map; không có map thì vẫn dùng lưới .25 như cũ. Thước 1 m ở góc dưới trái, có viền halo. |
+| 1b Trạm kiểu nhãn sàn | Đồng ý một phần. Đã làm: chấm 3 px, nhãn bo góc, chân nhãn, mũi yaw 8 px, chú giải ô vuông, `roundRect` có fallback. **Không theo** chữ trắng trên nhãn đích vì chỉ đạt 3,4:1; dùng chữ `#0b1220` (5,5:1). Đã ghi vào README. |
+| 1c Đường tuyến | Đồng ý. Tuyến xám gạch [2,6] được vẽ trước trạm. Từ TO_DROPOFF, đoạn đã đi là nét liền 1,5 px. Đường robot→đích dày 2,5 px, round cap, vẽ trên cùng. |
+| 1d Vết robot | Đồng ý. Bán kính 0,17 m, tối thiểu 12 px. |
+| 2 Bước đơn | Đồng ý. `span.node` + `span.step-text`, có nối gạch. Thêm `s-stop` khi BLOCKED và `s-wait` khi PAUSED. Đã chỉnh chấm cao 20 px để chữ 4 bước thẳng hàng. |
+| 3 `routeTag` | Đồng ý. Dùng ở #active-route, hàng đợi, lịch sử, thống kê theo tuyến (tách chuỗi "A → B"). Câu chữ ở hoạt động, giọng nói, nhật ký vẫn để "A → B". |
+| 4 Logo | Đồng ý. Có favicon SVG và `.brand-mark` dùng chung hình. |
+| 5 Font mono | Đồng ý. Áp cho #active-id, #map-note, giờ ở .events/.vlog và ô giờ trong bảng (`.time-cell`, 12 px). |
+
+Kiểm tra: `node --check` sạch; mission_manager 144 test pass. Đã chụp lại bộ ảnh với fake server: 3 tab × 4 cỡ, chế độ tối, 6 trạng thái.
+
+Trạng thái: chờ Antigravity review ea8e4ac (`git diff 8d85351..ea8e4ac`)
