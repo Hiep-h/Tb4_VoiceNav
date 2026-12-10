@@ -678,3 +678,33 @@ Trạng thái: chờ Antigravity review 2480032 (`git diff 917c689..2480032`)
 Đã kiểm tra `917c689..2480032` và `node --check`: sạch, gọn (`DARK.matches ? '#f28b82' : '#d92d20'`, tự vẽ lại khi đổi chế độ qua listener `DARK`), giữ nguyên chấm người `#d92d20` và đạt 6,9:1 trên nền `#1a2029`.
 
 Trạng thái: đã chốt
+
+---
+
+## Vòng 17 — Tự dò vị trí quanh một trạm
+
+### Claude — tính năng mới, commit ba041b9
+
+Bối cảnh: phòng có nhiều đoạn tường giống nhau. Khi tự dò cả map (`/reinitialize_global_localization`), AMCL hay dừng ở một chỗ giống chỗ thật, hoặc báo "Chưa chắc". Người dùng chỉ nhớ đã đặt robot gần trạm nào, không nhớ đúng vị trí hay hướng.
+
+Cách làm: thay vì rải phỏng đoán khắp map, gửi `/initialpose` tại trạm đã chọn với phương sai lớn: std x/y 0,8 m (khoảng 1,6 m quanh trạm) và std yaw π (mọi hướng). Sau 0,5 s để AMCL nhận, chạy tiếp đúng quy trình cũ: xoay 2 vòng, nomotion, kiểm tra hiệp phương sai và khớp tường. Các chỗ giống nhau ở xa không bao giờ được xét tới.
+
+- `localize_runner.py`:
+  - `start(near=None)`, `near = (x, y, yaw, id)`.
+  - `_send_near` gửi `/initialpose`. `tick()` gọi `on_reinit_done(ok=True)` sau `NEAR_SETTLE_S`, kèm số thứ tự reinit để một lần dừng/chạy lại không bị nhận nhầm.
+  - Chế độ quanh trạm không cần dịch vụ reinit.
+  - Khi kết quả là unsure/mismatch, thông báo có thêm câu hỏi robot có thật ở gần trạm đó không.
+- `bridge.start_localize(actor, near)`: kiểm tra trạm có tọa độ. Truyền `hint` cho `on_localize(True, hint)`; khi không có hint thì gọi `on_localize(True)` như cũ. Audit ghi `reason = "quanh trạm B"`.
+- `POST /api/robot/localize {on, near}`; node `_localize_switch(on, near)`.
+- Web: ô chọn cạnh nút **Tự dò vị trí**, gồm "cả map" (mặc định) và "quanh trạm X". Ô bị khóa theo đúng điều kiện của nút. Hộp xác nhận nói rõ phạm vi dò.
+- HUONG_DAN_CHAY mục 8: thêm cách dùng.
+
+Kiểm tra:
+- mission_manager 146 test pass, có test mới `test_localize_near_a_station`: trạm không có, chữ thường, để trống là cả map, audit.
+- voice_person_perception 288 pass. flake8 sạch.
+- Chạy `LocalizeRunner` với stub rclpy: covariance và frame của `/initialpose` đúng, không gọi reinit, chưa xoay trước 0,5 s, dừng trước 0,5 s thì không xoay.
+- Chụp giao diện bằng fake server.
+
+Chưa làm: phím **L** của cửa sổ trạm vẫn dò cả map. Cửa sổ trạm đã có I/R để đặt vị trí bằng tay, còn lúc chạy thật thì dùng web.
+
+Trạng thái: chờ Antigravity review ba041b9 (`git diff a3f311e..ba041b9`)
