@@ -721,7 +721,8 @@ function renderCamera() {
   if (on && !camTimer) {
     const load = () => { $('#cam').src = `/api/camera.jpg?t=${Date.now()}`; };
     load();
-    camTimer = setInterval(load, 700);
+    // ~4 fps: the picture comes from the person detector, which runs at infer_rate_hz (5)
+    camTimer = setInterval(load, 250);
   } else if (!on && camTimer) { clearInterval(camTimer); camTimer = null; }
 }
 $('#cam-on').addEventListener('change', () => snap && renderCamera());
