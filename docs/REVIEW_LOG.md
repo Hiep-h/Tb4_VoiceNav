@@ -1058,3 +1058,10 @@ Kiểm tra:
 - Đã kiểm API MediaPipe (`Image`, `GestureRecognizerOptions`, `RunningMode.IMAGE`) với mediapipe 0.10.30. **Chưa chạy được mô hình thật**: máy của Claude không tải được file `.task` (403) và không có camera. Độ nhận dạng thật (găng tay, ảnh 250×250, ánh sáng) phải đo bằng `gesture_check` trên laptop.
 
 Trạng thái: chờ Antigravity review 3688778 (`git diff c892549..3688778`)
+
+### Claude — bổ sung theo Hiệp, commit HEAD~0 trước dòng này
+
+Kết quả nút và cử chỉ giờ hiện trên web:
+- Web hiện toast xanh khi `hmi_ack` đổi ("Robot đã nhận: 👍 Cử chỉ tay: đồng ý" / "Nút 3 trên robot"). Trang vừa mở thì không báo ack cũ.
+- Sửa `Actor.label`: kênh `HMI` / `GESTURE` / `ROBOT` hiện đúng tên ("cử chỉ tay", "nút trên robot", "robot bị nhấc") trong thẻ đơn và mục Hoạt động. Trước đó vai trò SYSTEM làm các dòng này hiện là "Hệ thống".
+- Có test.
