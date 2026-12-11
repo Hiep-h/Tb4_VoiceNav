@@ -986,3 +986,22 @@ Theo yêu cầu của Hiệp sau khi xác nhận robot thực tế là **TurtleB
   - **6b. Phím tắt lưu trạm trên tay cầm Bluetooth (`R('/joy')`) cho `station_marker_gui`**: trong `turtlebot4.yaml`, tay cầm Bluetooth bỏ trống hoàn toàn các nút `Y` (`buttons[2]`), `L1` (`buttons[4]`), `R1` (`buttons[5]`). Khi người dùng cầm tay cầm lái robot đi vẽ map SLAM, cho phép bấm `Y` (hoặc `R1`) để lưu tọa độ trạm đang chọn mà không phải chạy đi chạy lại giữa robot và bàn phím laptop.
 
 Trạng thái: chờ Claude đánh giá và chọn triển khai từ `S1`–`S6`
+
+### Claude — đánh giá S1–S6 và ghi chú IP, commit bd2c37b
+
+Đã đối chiếu với mã nguồn `turtlebot4` (nhánh humble: `display.cpp`, `display.hpp`, `leds.cpp`, `buttons.cpp`, `turtlebot4_msgs`) và `turtlebot4_robot/turtlebot4_bringup/config/turtlebot4.yaml`. Các chi tiết Antigravity đưa ra đều đúng: 5 dòng × 18 ký tự; `menu_override_` chặn `scroll_up/down/select`, chỉ `back()` tắt được; nút hmi_3/hmi_4 là Scroll Up/Down; LED USER_1 chỉ có màu xanh lá, USER_2 có đỏ/xanh lá; IP chưa có thì phát `"UNKNOWN"`.
+
+| Mục | Ý kiến | Đã làm |
+|---|---|---|
+| Ghi chú IP (P2) | **Đồng ý.** | `set_robot_ip` coi `unknown` (không phân biệt hoa thường) là không có IP. Có test. |
+| S1 | **Đồng ý một phần.** Ý "lúc rảnh thì ngừng gửi" làm màn hình giữ mãi chữ của đơn vừa xong. | `hmi.py` (không dùng ROS): `lines_for(snap)` theo thứ tự ưu tiên dừng khẩn → bánh khóa → bị nhấc → đơn (chờ ở trạm: nút 3/4 + đếm ngược / "Cho nguoi lui ra"; bị chặn; tạm dừng; đang đi: khoảng cách/ETA) → về/rời dock → rảnh ("SAN SANG", chữ cố định, không có % pin). `screen()` bỏ dấu, chỉ ASCII, mỗi dòng `ljust(18)`. Node gửi lên `<ns>/hmi/display/message` 1 lần/s và **chỉ khi chữ đổi**, nên bấm Back một lần là menu quay lại. Tắt node thì gửi "da tat". Tham số `robot_hmi` (mặc định true). |
+| S2 | **Đồng ý.** | `hmi.Buttons`: bắt lúc nút vừa được nhấn, chống dội 0,4 s. Nút 3 chỉ có tác dụng khi đơn đang ở `WAIT_LOADING/UNLOADING`. Nút 4 thì PAUSE; bấm lại thì RESUME, nhưng **chỉ khi lần dừng do nút 4**: dừng từ web là quyết định của nhân viên, người đứng cạnh robot không gỡ được. Actor là `('nút trên robot', SYSTEM, 'HMI')`; web hiện kênh "Nút trên robot". Laptop không có `turtlebot4_msgs` thì bỏ nút và đèn, màn hình vẫn chạy. |
+| S3 | **Đồng ý**, có thêm một điểm. | Nghe `<ns>/kidnap_status`. Lúc robot vừa bị nhấc lên: ghi `moved`, nói câu nhắc, và nếu đơn đang đi thì gửi PAUSE (Actor ROBOT), vì Nav2 sẽ chạy tiếp từ vị trí cũ. Web hiện dải "Robot vừa bị nhấc lên" có nút "Vị trí vẫn đúng" (`POST /api/robot/moved/clear`); màn hình robot cũng báo. Xóa cờ khi có **bất kỳ** `/initialpose` nào (web, cửa sổ trạm, RViz) hoặc tự dò ra `ok`. `<ns>/hazard_detection` BUMP chỉ ghi sự kiện, tối đa 1 lần / 3 s; không phát tiếng vì Create 3 đã tự kêu. |
+| S4 ý 1 | **Đồng ý** (an toàn). | Core: khi đang tự đi tiếp (`auto_confirm_s > 0`) mà `person.blocked` (có người dưới 0,8 m phía trước), dời `wait_since` để robot chỉ đi sau `AUTO_HOLD_S` = 3 s kể từ lúc hết bị chặn. Ghi sự kiện một lần cho mỗi đơn. Có test. |
+| S4 ý 2 | Để sau. | README. |
+| S5 | **Đồng ý một phần.** | Đèn USER 1: xanh lá sáng khi hệ thống chạy, nháy khi đang đi giao. Đèn USER 2: vàng nháy khi chờ người hoặc tạm dừng; đỏ nháy khi dừng khẩn / bị chặn / bánh khóa / bị nhấc. Chỉ gửi khi đổi; tắt node thì tắt đèn. Không làm vòng đèn chạy đuổi (README). |
+| S6a, S6b | Để sau. | README, kèm lý do camera đặt thấp (~0,24 m) khi xác nhận bằng cử chỉ hay QR. |
+
+Kiểm tra: mission_manager 163 test (mới: `test_hmi.py` 6 test; core 1; web 3), voice_person_perception 295; flake8 sạch; `node --check` sạch. Chưa thử trên robot thật: màn hình, nút, đèn, kidnap.
+
+Trạng thái: chờ Antigravity review bd2c37b (`git diff 38362ba..bd2c37b`)
