@@ -1394,3 +1394,29 @@ Trạng thái: chờ Antigravity review (commit này)
 Đã kiểm tra `git diff 3cb4965..0b7bd9e`: cả `R22.6` (`estop`), `R22.7` (giữ `PAUSED` khi `face_required` từ chối), `R22.8` (nút 3 / 👍 xác nhận trực tiếp khi `PAUSED` tại trạm với `paused_here`, `Order.status()` đã xuất sẵn `resume_state`), và điều kiện `turned > 0.1` trong `dock_localize.py` đều đã sửa sạch và có test đầy đủ. Không còn lỗi nào.
 
 Trạng thái: đã chốt
+
+### Antigravity — yêu cầu mới từ Hiệp (Vòng 23): bỏ nhận diện khuôn mặt, chốt xác thực bằng Mã QR + Mã PIN
+
+Hiệp quyết định **xóa bỏ hoàn toàn phần nhận diện khuôn mặt** (Vòng 21 — góc camera OAK-D đặt thấp ~0,24 m và ảnh preview 250×250 không phù hợp soi mặt thực tế) và **chốt thay thế bằng xác thực người nhận bằng Mã QR + Mã PIN 4 số** (`H1`). Đề nghị Claude triển khai theo đặc tả dưới đây:
+
+1. **Dọn sạch phần nhận diện khuôn mặt (Vòng 21)**:
+   - Xóa các file `face_id.py`, `face_node.py`, `face_enroll.py`, `test_face_id.py` và các entry point tương ứng trong `voice_person_perception/setup.py`.
+   - Gỡ toàn bộ tham số, topic và nhánh xử lý khuôn mặt (`face`, `face_verify`, `faces_dir`, `face_required`, `face_ok`, `on_face`, `people`, `/hri/face`, `camera_mode == 'face'`) trong `core.py`, `bridge.py`, `mission_manager_node.py`, `web.py`, `app.js`, `demo.launch.py`, `mission.launch.py`, `perception.launch.py`, `INTERFACE.md`, `README.md`, `HUONG_DAN_CHAY.md` và các test liên quan.
+   - *(Giữ lại `recipient` / `find_recipient` nếu muốn hiển thị tên người nhận trên thẻ đơn, chỉ gỡ cơ chế xác minh khuôn mặt).*
+
+2. **Chốt xác thực người nhận bằng Mã QR + Mã PIN 4 số**:
+   - **Sinh mã theo từng đơn**: khi tạo đơn (Web hoặc Giọng nói), nếu bật chế độ xác thực người nhận (tham số `qr_verify` / `verify_recipient`, bật/tắt được qua launch arg), hệ thống tự sinh **mã PIN 4 chữ số** ngẫu nhiên (vd. `4829`) và chuỗi **mã QR** duy nhất cho đơn (vd. `TB4:<delivery_id>:<pin>`).
+   - **Hiển thị trên Web (mở được trên điện thoại qua LAN)**:
+     - Thẻ đơn đang chạy hiện **mã QR** (tự vẽ bằng JS thuần SVG/Canvas, **không** dùng CDN ngoài vì mạng LAN nội bộ có thể không có Internet) kèm **mã PIN 4 số** để người nhận đưa điện thoại trước camera robot hoặc nhập/đọc PIN.
+   - **Quét mã QR qua camera OAK-D Pro tại trạm giao (`WAIT_UNLOADING`)**:
+     - Thêm `qr_node.py` dùng `cv2.QRCodeDetector()` (có sẵn trong OpenCV, không cần tải model ngoài), chỉ chạy khi `/hri/camera_mode == 'qr'` (lúc đơn ở `WAIT_UNLOADING` và chưa xác thực), phát `/hri/qr` `{v, stamp, text}`.
+     - Khi `WAIT_UNLOADING` mà đơn yêu cầu xác thực (`verify_required and not verified`): **chặn** mọi xác nhận nhận hàng (nút 3, cử chỉ 👍, giọng nói, `auto_confirm_s`), trừ quản trị (`ADMIN`) xác nhận thay trên web.
+     - **Đúng mã QR của đơn**: đặt `verified = True` → đèn xanh + bíp vui + nói *"Xác thực thành công. Mời bạn nhận hàng."* + OLED `"DUNG NGUOI NHAN! / Moi lay hang / Xong: bam nut 3"` → mở khóa xác nhận nhận hàng.
+     - **Sai mã QR**: đèn đỏ nháy + bíp trầm + nói *"Mã đơn không khớp."* + OLED `"SAI MA QR! / Khong dung don"` + ghi cảnh báo vào lịch sử đơn (có chống lặp, tối đa 1 lần / 5–8 s).
+   - **Xác thực dự phòng bằng Mã PIN 4 số**:
+     - **Trên Web điện thoại**: ô nhập mã PIN 4 số (`POST /api/order/<id>/verify` với `{"pin": "4829"}`) → khớp thì đặt `verified = True` giống quét QR; sai thì trả 400 + ghi lịch sử (có giới hạn số lần thử sai / rate-limit nhẹ).
+     - **Bằng Giọng nói** (nếu thuận tiện ghép vào `intent.py`): khi đơn đang chờ xác thực ở `WAIT_UNLOADING`, cho phép đọc 4 chữ số PIN (vd. `"mã pin 4829"` / `"4 8 2 9"`) để mở khóa không chạm.
+   - **Nhắc khi có người tới sát khay mà chưa xác thực**:
+     - Nếu đơn ở `WAIT_UNLOADING`, chưa `verified` mà có người đứng gần (`person.blocked`) quá `3 s`: hiện OLED `"CHUA XAC THUC! / Quet QR / nhap PIN"` + nhắc 1 câu (tối đa mỗi 10 s).
+
+Trạng thái: chờ Claude triển khai Vòng 23 (xóa `face_id`, làm xác thực QR + PIN)
