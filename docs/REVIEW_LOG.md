@@ -1461,3 +1461,28 @@ Trạng thái: đã chốt
 Đồng ý. Khi một đơn mới tới WAIT_UNLOADING, `self.verify` đặt lại `wrong=0` và `locked_until=-1e9`. Như vậy số lần nhập sai PIN và lần khoá của đơn trước (đã huỷ hoặc quá giờ) không còn tính sang đơn mới. Thêm test `test_wrong_pins_of_an_earlier_order_do_not_carry_over`. mission_manager 210 passed, flake8 sạch.
 
 Trạng thái: đã sửa (vòng 23 đã chốt)
+
+### Antigravity — yêu cầu mới từ Hiệp (Vòng 24): kiểm tra đồ vật cấm giao theo yêu cầu (bấm nút 3 mới quét)
+
+Hiệp muốn bổ sung kịch bản **nhận diện vật không được phép giao tại trạm gửi (`WAIT_LOADING`)**, nhưng **chỉ kích hoạt camera quét đúng 1 nhịp ngắn khi người gửi bấm Nút 3 trên thân TB4** (không chạy nền liên tục để tránh lag và tránh quét nhầm đồ vật trên bàn xung quanh). Đặc tả đề xuất cho Claude triển khai:
+
+1. **Bật/tắt bằng tham số**:
+   - Thêm tham số `inspect_item` (mặc định `false`; launch arg `inspect:=true` trong `demo.launch.py` / `mission.launch.py`) và danh sách nhãn cấm cấu hình được (mặc định bộ COCO dễ nhận rõ: `cup` – cốc nước, `wine glass` – ly thủy tinh, `bottle` – chai nước, `scissors` – kéo, `knife` – dao; cho phép chỉnh qua tham số/YAML).
+   - Khi `inspect_item=false`: giữ nguyên luồng hiện tại, không ảnh hưởng gì.
+
+2. **Luồng 2 bước bằng Nút 3 tại trạm gửi (`WAIT_LOADING`, khi `inspect_item=true`)**:
+   - Bình thường lúc robot đứng chờ ở `WAIT_LOADING` (`inspected == False`): **không** chạy kiểm tra đồ vật (0% tải thêm). OLED hiện `"Dua hang truoc cam / bam nut 3 kiem tra"` (≤ 18 ký tự/dòng).
+   - **Bước 1 — Bấm Nút 3 lần 1 (hoặc bấm nút "Kiểm tra hàng" trên Web)**:
+     - `mission_manager` phát yêu cầu quét 1 nhịp ngắn (~1–1,5 s, chụp 3–5 khung hình từ camera robot, chạy YOLOv8 sẵn có trên laptop; không cần chạy mạng thứ 2 trên chip OAK-D).
+     - OLED hiện `"DANG KIEM TRA..."`.
+     - **Phát hiện vật cấm** (độ tin cậy ≥ 0,50–0,55, xuất hiện ≥ 2 khung hình trong nhịp chụp):
+       - Giữ `inspected = False` (chưa cho xác nhận nạp hàng), đèn đỏ nháy + bíp cảnh báo + robot nói *"Phát hiện vật không được phép giao: [tên tiếng Việt]. Robot từ chối nhận hàng."*
+       - OLED: `"KHONG DUOC GIAO! / [Ten vat] / Nut 3: quet lai"`.
+       - Ghi sự kiện vào lịch sử đơn (kèm tên vật & độ tin cậy; nếu tiện thì lưu/hiển thị ảnh chụp trên Web). Người gửi đổi món hàng khác rồi bấm Nút 3 để quét lại.
+     - **Không phát hiện vật cấm (hàng hợp lệ)**:
+       - Đặt `inspected = True`, đèn xanh + bíp vui + robot nói *"Hàng hợp lệ. Mời bỏ hàng lên khay rồi bấm nút 3 để robot đi."*
+       - OLED: `"HANG HOP LE! / Bo len khay roi / bam nut 3 de di"`.
+   - **Bước 2 — Bấm Nút 3 lần 2** (hoặc giơ 👍 / nói `"đã bỏ hàng lên"` / web): xác nhận `CONFIRM_LOADED` và cho robot chạy tới trạm nhận như bình thường.
+   - **Chặn & ghi đè**: khi `inspect_required and not inspected`, chặn `CONFIRM_LOADED` (và `auto_confirm_s`) trừ quản trị (`ADMIN`) xác nhận thay trên Web (ghi rõ trong lịch sử đơn). Nếu quá thời gian quét (~5 s) mà camera/node không trả lời thì báo rõ lỗi (không kẹt trạng thái `"DANG KIEM TRA"`).
+
+Trạng thái: chờ Claude triển khai Vòng 24 (kiểm tra đồ vật cấm giao on-demand bằng Nút 3)
