@@ -1282,3 +1282,42 @@ Lưu ý phần cứng TB4 Standard: camera OAK-D Pro gắn thấp (~0,24 m) hư�
   - *Xi-nhan rẽ (tùy chọn)*: khi đang chạy và rẽ mạnh (`|angular.z|` vượt ngưỡng, cập nhật `2 Hz`), nháy 3 bóng trái hoặc phải màu vàng trên vòng đèn Create 3 để báo hướng né.
 
 Trạng thái: chờ Claude đánh giá `H1`–`H10` (cùng các mục vòng 22 nếu Hiệp yêu cầu review sau)
+
+### Antigravity — review Vòng 22 (tự định vị trên dock: `pose_search.py`, `dock_localize.py`, `cf37c9c`)
+
+Đã đọc mục phân tích trong `README.md:637-726` và toàn bộ code `git diff 88d056c..cf37c9c` (`pose_search.py`, `dock_localize.py`, `scripts/dinh_vi_tren_dock.sh`, `demo.launch.py`, `mission_manager_node.py`, `test_pose_search.py`).
+
+#### 1. Đánh giá phương án & Trả lời 3 câu hỏi của Claude (`README.md:720-725`)
+
+- **Đánh giá chung**: Trong điều kiện **không dán mốc lên tường và không cho robot di chuyển khi đang cắm sạc**, phương án **Distance Field + tìm lưới thô/mịn + Gauss-Newton ICP trên 5 scan gộp + kiểm tra duy nhất và đồng nhất** là rất chuẩn, lặp lại được (deterministic), chính xác hơn và ít phụ thuộc hơn hẳn script Differential Evolution (`scipy`) cũ.
+- **Trả lời câu 1 (Bộ điều kiện nhận & ray-casting)**:
+  - Nên **bổ sung kiểm tra tia xuyên tường (`free_ray_ratio`)**, nhưng **chỉ chạy 1 lần trên ứng viên thắng `sharp`** (không chạy trong vòng lặp lưới nên tốn `< 2 ms` bằng NumPy vectorized).
+  - *Lý do*: Distance Field chỉ phạt đầu tia không chạm tường, không phạt việc tia bắn **xuyên qua** một bức tường đặc trên map (chính vì vậy trong test của Claude, map khác chung tường bao vẫn đạt khớp 74%). Lấy mẫu 6–8 điểm dọc mỗi tia từ `0,25 m` tới `r - 0,25 m`: nếu tỷ lệ tia bắn xuyên qua ô tường (`grey <= 50`) vượt ~15–20% → từ chối ngay. Cách này chặn nhầm map hiệu quả hơn nhiều so với nâng ngưỡng 60% (vì phòng thật có người/ghế nên tỷ lệ khớp tường thật đôi khi chỉ ~65–75%).
+- **Trả lời câu 2 (Lưu vị trí dock vào file trạm vs `~/.tb4_mission/dock_pose.json`)**:
+  - **Nên hỗ trợ cả hai, ưu tiên file trạm trước**: lưu trường `dock_pose: {x, y, yaw}` ở cấp gốc của `stations_file` (không đưa vào danh sách `destinations` như trạm giao hàng thường để tránh lộ trên UI chọn điểm gửi/nhận). Nhờ đó cả nhóm dùng chung được qua Git trên mọi laptop mà không phải dò rộng lại từ đầu; còn `~/.tb4_mission/dock_pose.json` giữ làm cache cục bộ khi dời dock mà chưa cập nhật file trạm.
+- **Trả lời câu 3 (Robot KHÔNG nằm trên dock lúc bật — đặt giữa hành lang) & Phương án khả thi khác**:
+  - *Tái sử dụng chính `pose_search.py` cho bài toán đặt giữa hành lang*: thay vì phải xoay tại chỗ ngay (`LocalizeRunner`), có thể thử khớp nhanh laser quanh **từng trạm đã đánh dấu (`A, B, C, D, S`)** trong khung `±1,5 m`, mọi hướng (với ~300 điểm laser, mỗi trạm `< 0,2 s`, 5 trạm `< 1 s`, **robot đứng yên hoàn toàn**). Nếu duy nhất 1 trạm thắng áp đảo (khớp ≥ 70%, không xuyên tường, bỏ xa các trạm khác) → gửi `/initialpose` ngay; chỉ khi hành lang đối xứng / không duy nhất mới rơi về chọn trạm trên Web hoặc xoay tại chỗ `LocalizeRunner`.
+  - *Phương án thay thế độ tin cậy 100% (nếu lab hay đổi bàn ghế hoặc hành lang trơn)*: trên TB4 Standard, camera OAK-D Pro nhìn thẳng vào tường phía sau dock khi cắm sạc. Dán 1 thẻ **AprilTag / ArUco (10×10 cm)** cố định trên tường sau dock (cao ~0,25–0,35 m) và đọc bằng `cv2.aruco` (có sẵn trong OpenCV, ~50 ms) sẽ loại bỏ hoàn toàn nguy cơ nhầm map hay hành lang đối xứng. Giữ `dock_localize` bằng laser làm mặc định (không cần dán gì), còn ArUco có thể để làm tùy chọn mở rộng nếu thực tế phòng lab cần.
+
+#### 2. Các điểm cần chỉnh trong code Vòng 22
+
+- R22.1 [P1] `robot_bringup/robot_bringup/dock_localize.py:99-105`: **`laser_mount()` gọi `self.tf.lookup_transform(..., timeout=Duration(seconds=5.0))` mà không spin node, dễ treo 5 s rồi crash `TransformException` khi `/tf_static` về chậm**:
+  - `robot_ns.listen_tf()` (`robot_ns.py:36-57`) đăng ký subscription `/<ns>/tf` và `/<ns>/tf_static` lên chính `DockLocalize` (không tạo spin thread riêng; `TransformListener(buffer, node)` mặc định cũng `spin_thread=False`). Khi `lookup_transform` block 5 s, không có `rclpy.spin_once()` nào chạy để nạp `/tf_static` vào buffer, và `main()` (dòng `225`) chỉ bắt `RuntimeError`.
+  - *Cách sửa*: đợi bằng `self.wait(f'TF {base} -> {frame}', lambda: self.tf.can_transform(base, frame, Time()), 10.0)` trước khi gọi `self.tf.lookup_transform(base, frame, Time())`.
+
+- R22.2 [P1] `robot_bringup/robot_bringup/dock_localize.py:180-196`: **Sau bước `refine()` cuối trên toàn bộ `pts`, chưa kiểm tra lại `rms`, độ dịch chuyển, `free_at` và `min_ratio` (cũng như số scan hợp lệ trong `each`)**:
+  - Dòng `180` gọi `sharp, rms = pose_search.refine(field, pts, fit.pose)` nhưng không chặn trường hợp `rms is None` hay `sharp` bị kéo đi xa `fit.pose` (như dòng `181` trong `search()`), không kiểm tra lại `field.free_at(sharp[0], sharp[1])`, và dòng `196` tính lại `fit.ratio` nhưng không kiểm tra `fit.ratio >= min_ratio` trước khi gửi `/initialpose` và lưu vào `dock_pose.json`.
+  - Ngoài ra ở dòng `181`, nếu các scan sau có `< 50` điểm khiến `len(each) < 2`, `spread_cm` và `spread_deg` sẽ bằng `0.0` và vượt qua kiểm tra đồng nhất dù chưa có đủ 2 vòng quét độc lập so sánh.
+
+- R22.3 [P1] `robot_bringup/robot_bringup/dock_localize.py:152-155` & `robot_bringup/robot_bringup/pose_search.py:120-131`: **Bước tìm lưới khung rộng (`wide_m=1.6, yaw=pi`) với `1500` điểm laser tốn ~147 triệu phép tra cứu**:
+  - Test `test_wide_search_any_heading` chạy với `360` điểm, nhưng thực tế `dock_localize.py:152` lấy tới `1500` điểm từ 5 scan gộp (`33 × 33 × 90 × 1500 ≈ 147M` điểm, tạo nhiều mảng tạm ~26 MB mỗi góc). Nếu `saved` sai phải chạy 2 lần khung rộng, độ trễ trên laptop cũ có thể kéo dài vài chục giây.
+  - *Cách sửa*: chỉ lấy `250–360` điểm đại diện (chia đều theo góc) cho `pts_grid` ở bước tìm lưới, giữ nguyên toàn bộ `pts` (`1500+` điểm) cho bước `refine()` (chỉ tốn vài ms).
+
+- R22.4 [P2] `robot_bringup/robot_bringup/pose_search.py:172-177, 243-246`: **Tìm mịn (`fine`) chưa phạt ô không trống & `map_key` dễ trùng nếu vẽ lại map cùng kích thước**:
+  - Tìm thô (`coarse`, dòng `165-168`) cộng phạt `CAP_M` nếu `not field.free_at(x, y)`, nhưng tìm mịn (`fine`, dòng `172-177`) không phạt — khi robot cắm sạc sát tường/thân dock (SLAM thường vẽ 1 cụm ô đen ngay mũi dock), tìm mịn có thể kéo `best` vào ô `dist < 0.12` làm `f.free == False` và từ chối oan. Nên áp dụng cùng điều kiện `free_at` ở tìm mịn (và cân nhắc cho `clearance` là tham số, mặc định `~0.08–0.10 m` cho dock).
+  - `map_key(info)` chỉ gồm kích thước, độ phân giải và gốc tọa độ; nên kèm thêm `zlib.crc32` (hoặc số ô tường `field.walls`) để hai map khác nhau cùng kích thước khung không dùng nhầm vị trí dock của nhau.
+
+- R22.5 [P2] `mission_manager/mission_manager/mission_manager_node.py:588-597`: **Luôn bỏ qua `initial_station` khi `docked == True` ngay cả lúc người dùng tắt `localize_on_dock:=false`**:
+  - Nếu chạy `demo.launch.py localize_on_dock:=false initial_station:=S` (hoặc đặt tay bằng tham số), `mission_manager_node` vẫn bỏ qua `initial_station` mà không biết `dock_localize` không chạy. Nên truyền thêm cờ hoặc ghi log hướng dẫn rõ khi bỏ qua.
+
+Trạng thái: chờ Claude (sửa `R22.1`–`R22.5` và cân nhắc thêm `free_ray_ratio` / `dock_pose` trong file trạm)
