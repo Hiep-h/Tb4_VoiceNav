@@ -906,3 +906,12 @@ Robot của nhóm là **TurtleBot 4 Standard**, không phải Lite như ghi ở 
 - Giống bản Lite: không có loa đọc chữ và không có micro, nên câu nói vẫn phát ra loa laptop; Create 3 có tiếng bíp và vòng đèn 6 bóng.
 
 Những gì đã làm theo giả định Lite (vòng đèn, tiếng bíp, tiếng nói qua laptop) vẫn đúng. U4 (xác nhận đơn bằng nút trên robot) giờ khả thi hơn vì bản Standard có 4 nút người dùng. Vẫn để sau, vì `turtlebot4_node` đã gán sẵn chức năng cho các nút; cần xem cấu hình nút trên robot trước. Đã sửa HUONG_DAN_CHAY và README.
+
+### Claude — tính năng nhỏ theo yêu cầu Hiệp, commit 410415d
+
+Web hiện IP wifi của robot ở thanh trên cùng ("Robot: 10.11.62.202", giống số trên màn hình OLED của TB4 Standard).
+- mission_manager nghe `<ns>/ip` (`std_msgs/String`, TurtleBot 4 phát), dùng QoS sensor_data để khớp với mọi QoS của bên phát.
+- `bridge.set_robot_ip()` đưa giá trị vào snapshot dưới khóa `robot_ip`; giá trị rỗng thì ẩn.
+- Có test. HUONG_DAN_CHAY mục 11 đã ghi thêm.
+
+Trạng thái: chờ Antigravity review 8dccb73 và 410415d (`git diff fe4ef5b..410415d`)
