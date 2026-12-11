@@ -915,3 +915,74 @@ Web hiện IP wifi của robot ở thanh trên cùng ("Robot: 10.11.62.202", gi�
 - Có test. HUONG_DAN_CHAY mục 11 đã ghi thêm.
 
 Trạng thái: chờ Antigravity review 8dccb73 và 410415d (`git diff fe4ef5b..410415d`)
+
+### Antigravity — review commit 410415d (chốt bổ sung IP robot)
+
+(`8dccb73` đã chốt ở mục trên.) Đã kiểm tra `9deea42..6747ead` (`410415d`) và chạy `node --check`:
+- Subscribe `R('/ip')` với `qos_profile_sensor_data` tương thích tốt với publisher `KeepLast(10)` (`RELIABLE`) của `turtlebot4_node`; `#robot-ip` dùng `.lan-url` nên tự ẩn gọn trên màn hình ≤ 900 px, không đẩy nút `DỪNG KHẨN`.
+- Ghi chú nhỏ [P2] (tùy chọn sửa kèm đợt sau): trong `turtlebot4_node/src/turtlebot4.cpp`, khi `wlan0` chưa có IP thì `get_ip()` phát chuỗi `"Unknown"` (`UNKNOWN_IP`), có thể lọc `text.lower() == 'unknown'` thành `None` trong `set_robot_ip()` để ẩn luôn thay vì hiện `Robot: Unknown`.
+
+Trạng thái: đã chốt
+
+---
+
+## Đề xuất bài toán tương tác HRI cho TurtleBot 4 Standard (`S1`–`S6`, Antigravity → Claude chọn)
+
+Theo yêu cầu của Hiệp sau khi xác nhận robot thực tế là **TurtleBot 4 Standard**, dưới đây là toàn bộ 6 bài toán tương tác người–robot (HRI) kèm đặc tả kỹ thuật đã đối chiếu trực tiếp với mã nguồn `turtlebot4_node` (`display.cpp`, `buttons.cpp`, `leds.cpp`), cấu hình gốc `turtlebot4_bringup/config/turtlebot4.yaml` và `irobot_create_msgs` trên ROS 2 Humble để Claude tự kiểm và chọn triển khai:
+
+### Nhóm 1 — Tận dụng phần cứng độc quyền của TB4 Standard (ưu tiên cao, ít rủi ro)
+
+- S1 [Đề xuất — Ưu tiên 1] **Màn hình OLED 128×64 trên thân robot giao tiếp trực tiếp tại trạm (`/<ns>/hmi/display/message`)**:
+  - **Bài toán HRI**: Người gửi/nhận hàng đứng cạnh robot tại các trạm thường không cầm điện thoại/laptop mở trang web, nên không biết robot tới giao đơn nào, đang chờ họ làm gì, còn bao nhiêu giây tự đi tiếp hay đang dừng vì lý do gì.
+  - **Đặc tả kỹ thuật đã kiểm chứng từ `turtlebot4_node/src/display.cpp` (Humble)**:
+    - Topic: `R('/hmi/display/message')`, kiểu `std_msgs/msg/String` chuẩn (**không cần cài `turtlebot4_msgs` trên laptop**); `turtlebot4_node` subscribe với `SensorDataQoS()` nên publisher mặc định `QoS(10)` hoặc `qos_profile_sensor_data` đều khớp.
+    - Khung chữ: `DISPLAY_NUM_LINES = 5`, `DISPLAY_CHAR_PER_LINE = 18` (tổng 90 ký tự ASCII không dấu; `Display::show_message(std::string)` cắt chuỗi liên tiếp mỗi 18 ký tự thành 1 dòng — dòng ngắn hơn 18 ký tự cần `ljust(18)` trước khi nối 5 dòng để không bị dồn chữ dòng dưới lên dòng trên!). Font SSD1306 chỉ vẽ ASCII nên dùng chữ tiếng Việt bỏ dấu.
+    - Khi gửi tin lên `/hmi/display/message`, `turtlebot4_node` bật `menu_override_ = true` (vẫn giữ dòng header IP + % Pin ở trên cùng). Khi robot về trạng thái rảnh hoàn toàn (`IDLE`, không có đơn/lỗi), **ngừng gửi** để người đứng cạnh robot bấm nút `Back` (`HMI 2`) một lần là quay lại menu hệ thống (`Dock / Undock / EStop`) bình thường.
+  - **Nội dung gợi ý theo pha (5 dòng × 18 ký tự)**:
+    - `TO_PICKUP` / `TO_DROPOFF`: dòng 1 mã đơn + tuyến (`DON #012: A -> C`), dòng 2 trạng thái (`DANG TOI LAY HANG` / `DANG GIAO HANG`), dòng 3 khoảng cách/ETA (`Con 4.2m (~28s)`), dòng 4–5 hướng dẫn.
+    - `WAIT_LOADING` / `WAIT_UNLOADING`: dòng 1 `DON #012: A -> C`, dòng 2 `MOI BO HANG LEN!` / `MOI NHAN HANG!`, dòng 3 `[Nut 3] Xac nhan`, dòng 4 `[Nut 4] Tam dung`, dòng 5 đếm ngược nếu có `auto_confirm_s` (`Tu di sau: 25s`).
+    - `BLOCKED` / `PAUSED` / `ESTOP` / `wheels === False` / `TO_DOCK`: hiện rõ lý do ngay trên mặt robot (`XIN NHUONG DUONG`, `DANG TAM DUNG`, `DUNG KHAN CAP!`, `BANH XE BI KHOA!`, `DANG VE TRAM SAC`).
+
+- S2 [Đề xuất — Ưu tiên 1, đi cặp với S1] **Xác nhận nạp/nhận hàng bằng nút cứng HMI trên mặt robot (`/<ns>/hmi/buttons`), giải quyết trọn vẹn lo ngại U4**:
+  - **Bài toán HRI**: Người nhận hàng hai tay bận cầm đồ, bấm 1 nút vật lý ngay trên mặt robot nhanh và tự nhiên hơn mở web đăng nhập.
+  - **Kiểm chứng an toàn từ mã nguồn `turtlebot4.yaml` + `display.cpp` (giải quyết lý do trì hoãn U4 trước đây)**:
+    - Cấu hình gốc `turtlebot4.yaml` của TB4 Standard gán:
+      - `create3_1`: `Dock` / `Wall Follow Left`; `create3_power`: `EStop` / `Power`; `create3_2`: `Undock` / `Wall Follow Right` → **tuyệt đối không đụng 3 nút của đế Create 3**.
+      - `hmi_1` (`button[0]`): `Select`
+      - `hmi_2` (`button[1]`): `Back`
+      - `hmi_3` (`button[2]`): `Scroll Up`
+      - `hmi_4` (`button[3]`): `Scroll Down`
+    - Trong `display.cpp`: khi `menu_override_ == true` (đang hiện màn hình của `S1`), cả `scroll_up()`, `scroll_down()` và `select()` đều `if (menu_override_) return;` (vô hiệu hoàn toàn với menu). Đặc biệt, nếu chọn **`HMI 3` (`button[2]`, `Scroll Up`) = Xác nhận nạp/nhận hàng** và **`HMI 4` (`button[3]`, `Scroll Down`) = Tạm dừng / Tiếp tục**, thì **ngay cả trong trường hợp ai đó vừa bấm `HMI 2` (`Back`) tắt `menu_override_` trước đó**, bấm `HMI 3` hoặc `HMI 4` cũng chỉ di chuyển con trỏ menu lên/xuống chứ **không bao giờ kích hoạt `Select` (`Dock`/`Undock`/`EStop`)**!
+  - **Đặc tả kỹ thuật**:
+    - Subscribe `R('/hmi/buttons')` (`turtlebot4_msgs/msg/UserButton`, `bool[4] button`, `qos_profile_sensor_data`), bọc trong `try: from turtlebot4_msgs.msg import UserButton except ImportError:` để máy không cài `turtlebot4_msgs` vẫn chạy bình thường.
+    - Bắt sườn lên (`False -> True`) kèm chống dội (debounce ~0,4 s):
+      - Khi đơn đang `WAIT_LOADING` / `WAIT_UNLOADING`: bấm `HMI 3` (`button[2]`) gửi `CONFIRM_LOADED` / `CONFIRM_UNLOADED` với `Actor('nút robot', SYSTEM, 'HMI')` (ghi rõ kênh `'HMI'` vào nhật ký `audit` + bíp xác nhận).
+      - Khi đơn đang chạy hoặc chờ ở trạm: bấm `HMI 4` (`button[3]`) có thể dùng cho `PAUSE` / `RESUME` tại chỗ (tùy tham số `hmi_buttons:=true`).
+
+- S3 [Đề xuất — Ưu tiên 1] **Phát hiện robot bị người bê dời chỗ (`/<ns>/kidnap_status`) và va chạm cản trước (`/<ns>/hazard_detection`)**:
+  - **Bài toán HRI (gắn trực tiếp sự cố thực tế #12)**: Khi người vận hành bê robot từ chỗ sạc/ngoài hành lang đặt vào khu vực khác, AMCL vẫn giữ nguyên tọa độ cũ nên đơn kế tiếp chạy sai vào tường; hoặc khi vật cản thấp dưới mặt phẳng LiDAR chạm cản trước (`BUMP`), người đứng cạnh và người xem web cần phản hồi tức thì.
+  - **Đặc tả kỹ thuật (`irobot_create_msgs` Humble, đã có sẵn trên hệ thống)**:
+    - `R('/kidnap_status')` (`irobot_create_msgs/msg/KidnapStatus`, trường `bool is_kidnapped`, `qos_profile_sensor_data`): khi thấy sườn `is_kidnapped: True -> False` (vừa bị nhấc lên rồi đặt xuống sàn), đánh dấu cờ `kidnapped = True` trong `bridge`/`core`, phát tiếng bíp cảnh báo, hiện dải nhắc trên web + OLED *"Robot vừa bị nhấc dời chỗ: vị trí trên bản đồ có thể đã lệch — hãy Đặt lại hoặc Tự dò vị trí"*, và tự xóa cờ `kidnapped = False` ngay khi người dùng thực hiện `initial_pose` hoặc `LocalizeRunner` hoàn tất `'ok'`.
+    - `R('/hazard_detection')` (`irobot_create_msgs/msg/HazardDetectionVector`, `detections[].type == HazardDetection.BUMP` (= 1), `qos_profile_sensor_data`, throttle ~3 s): khi đang di chuyển mà chạm cản trước `BUMP`, ghi sự kiện vào bảng Hoạt động (*"Cản trước chạm vật cản thấp"*) và phát âm báo ngắn để người xung quanh biết.
+
+### Nhóm 2 — Bài toán HRI nâng cao (tăng chiều sâu học thuật cho môn Tương tác Người – Robot)
+
+- S4 [Đề xuất — Ưu tiên 2] **Tương tác theo vùng khoảng cách xã hội tại trạm giao/nhận (Proxemics HRI với OAK-D Pro)**:
+  - **Bài toán HRI**: Hiện tại khi tới trạm, robot đọc ngay câu mời lúc vừa đỗ (có thể chưa có ai ở đó), và nếu bật `auto_confirm_s > 0` thì hết giờ robot tự lăn bánh đi luôn kể cả khi người nhận đang thò tay lấy đồ trên khay.
+  - **Kịch bản**:
+    1. *Giữ an toàn khi có người đứng sát khay*: khi đơn ở `WAIT_LOADING` / `WAIT_UNLOADING` với `auto_confirm_s > 0`, nếu `person_detector` đang thấy người đứng gần phía trước (`distance_m < 1.0 m`), **tạm giữ (hold) bộ đếm tự chạy tiếp** cho tới khi người đó lùi ra sau 1–2 s rồi mới đi — tránh robot bất ngờ rồ ga khi tay người còn trên khay.
+    2. *Chào đón khi người nhận bước tới*: nếu lúc robot mới đỗ chưa có ai trong tầm 2,0 m, khi thấy người đầu tiên tiến vào vùng giao tiếp (`0,5–1,5 m`), robot nhắc lại lời mời nhận hàng + hướng dẫn bấm nút trên màn hình OLED (tối đa 1 lần mỗi lượt đỗ).
+
+- S5 [Đề xuất — Ưu tiên 2] **Đèn User LED trên bảng HMI (`/<ns>/hmi/led`) + Đèn xi-nhan hướng rẽ trên vòng đèn Create 3**:
+  - **Bài toán HRI**: Giao tiếp phi ngôn ngữ (Non-verbal Motion Intent) cho người đi ngược chiều ở hành lang ồn.
+  - **Đặc tả kỹ thuật đã kiểm chứng từ `turtlebot4_node/src/leds.cpp` & `turtlebot4.yaml`**:
+    - Topic `R('/hmi/led')` (`turtlebot4_msgs/msg/UserLed`, `SensorDataQoS`):
+      - Lưu ý phần cứng từ `leds.cpp`: `USER_LED_1` (`led=0`) chỉ có chân GPIO màu xanh lá (`GREEN_ONLY`: chỉ nhận `COLOR_OFF=0` hoặc `COLOR_GREEN=1`), còn `USER_LED_2` (`led=1`) có đủ 2 chân Đỏ + Xanh (`RED_GREEN`: nhận `COLOR_OFF=0`, `COLOR_GREEN=1`, `COLOR_RED=2`, `COLOR_YELLOW=3`), kèm `blink_period` (ms) và `duty_cycle` (`0.0..1.0`).
+      - Có thể dùng `USER_LED_1` báo `mission_manager` đang kết nối sẵn sàng (Xanh sáng) / đang chạy đơn (Xanh nháy), và `USER_LED_2` báo trạng thái chờ người thao tác (Vàng nháy) / bị chặn hoặc lỗi (Đỏ nháy).
+    - Mở rộng trên `/cmd_lightring` (6 bóng LED đánh số quanh đế Create 3): khi đang tự dò vị trí (`localizing`) có thể chạy hiệu ứng 1–2 bóng đuổi vòng tròn (spinner) để người xung quanh nhìn thấy ngay robot đang chủ động quay tại chỗ quét phòng.
+
+- S6 [Đề xuất — Ưu tiên 3 / Mở rộng] **Tương tác không chạm ở trạm (Quét mã QR xác nhận đơn hoặc Cử chỉ tay qua OAK-D, hoặc đánh dấu trạm nhanh bằng tay cầm Bluetooth)**:
+  - **6a. Mã QR xác nhận nhận hàng qua OAK-D (`cv2.QRCodeDetector` có sẵn trong OpenCV, không cần cài thêm thư viện)**: chỉ chạy nhẹ (2 Hz) khi robot đang đứng yên ở `WAIT_LOADING` / `WAIT_UNLOADING` — người nhận đưa thẻ QR (in mã trạm hoặc chữ `OK` / mã đơn) trước camera OAK-D để xác nhận không chạm (rất hợp bối cảnh phòng lab/y tế đeo găng tay).
+  - **6b. Phím tắt lưu trạm trên tay cầm Bluetooth (`R('/joy')`) cho `station_marker_gui`**: trong `turtlebot4.yaml`, tay cầm Bluetooth bỏ trống hoàn toàn các nút `Y` (`buttons[2]`), `L1` (`buttons[4]`), `R1` (`buttons[5]`). Khi người dùng cầm tay cầm lái robot đi vẽ map SLAM, cho phép bấm `Y` (hoặc `R1`) để lưu tọa độ trạm đang chọn mà không phải chạy đi chạy lại giữa robot và bàn phím laptop.
+
+Trạng thái: chờ Claude đánh giá và chọn triển khai từ `S1`–`S6`
