@@ -9,7 +9,7 @@ import time
 
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import CameraInfo, Image
 from std_msgs.msg import String
 
@@ -42,6 +42,11 @@ class PersonDetectorNode(Node):
         self.declare_parameter('imgsz', 640)
         self.declare_parameter('use_tracker', True)
         self.declare_parameter('infer_rate_hz', 5.0)
+        # while the robot waits at a station (/hri/camera_mode = gesture) the same camera
+        # reads 👍 / ✋: YOLO slows down to leave the CPU to MediaPipe, but keeps running
+        # (someone still in front when the robot leaves, auto-confirm waits for people
+        # to step back); 0 = same rate as on the way
+        self.declare_parameter('station_infer_rate_hz', 2.0)
         self.declare_parameter('publish_rate_hz', 10.0)
         self.declare_parameter('depth_scale', 0.001)
         self.declare_parameter('hfov_deg', 69.0)
@@ -93,8 +98,20 @@ class PersonDetectorNode(Node):
         self.create_subscription(CameraInfo, R(get('camera_info_topic')), self._on_info,
                                  qos_profile_sensor_data)
         self._pub = self.create_publisher(String, contract.PERSON_TOPIC, 10)
+        self._mode = contract.MODE_PERSON
+        latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                             durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(String, contract.CAMERA_MODE_TOPIC,
+                                 lambda m: setattr(self, '_mode', m.data), latched)
         self.create_timer(1.0 / float(get('publish_rate_hz')), self._publish)
         self.get_logger().info(f"person_detector_node sẵn sàng (model {get('model')})")
+
+    def _rate(self):
+        rate = float(self.get_parameter('infer_rate_hz').value)
+        slow = float(self.get_parameter('station_infer_rate_hz').value)
+        if self._mode == contract.MODE_GESTURE and slow > 0:
+            rate = min(rate, slow)
+        return max(rate, 0.1)
 
     def _on_info(self, msg):
         if msg.k[0] > 0:
@@ -114,7 +131,7 @@ class PersonDetectorNode(Node):
     def _on_image(self, msg):
         now_mono = time.monotonic()
         self._last_frame_rx = now_mono
-        if now_mono - self._last_infer < 1.0 / float(self.get_parameter('infer_rate_hz').value):
+        if now_mono - self._last_infer < 1.0 / self._rate():
             return
         self._last_infer = now_mono
         try:
@@ -235,7 +252,7 @@ class PersonDetectorNode(Node):
         # (CPU, > result_ttl_s per frame) must read as "detector behind", never as
         # "nobody there"; results are kept for at least two inference periods.
         ttl = max(float(self.get_parameter('result_ttl_s').value),
-                  2.0 / max(0.1, float(self.get_parameter('infer_rate_hz').value)))
+                  2.0 / max(0.1, self._rate()))
         # a deliberately slow rate (infer_rate_hz < 2) is not "behind": allow two periods
         healthy = frame_age is not None and frame_age < stale and \
             result_age < max(stale, ttl)

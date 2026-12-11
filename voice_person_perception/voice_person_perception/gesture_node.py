@@ -15,7 +15,7 @@ import time
 
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
 
@@ -39,6 +39,10 @@ class GestureNode(Node):
         # print once a second what the camera sees (gesture, score, hand size): to tune
         # min_size / light / gloves on the robot's own camera
         self.declare_parameter('verbose', False)
+        # true: read gestures only while mission_manager says the robot waits at a station
+        # (/hri/camera_mode = gesture); before any mode arrives (no mission running, e.g.
+        # testing alone) gestures are read all the time
+        self.declare_parameter('follow_mode', True)
         get = lambda name: self.get_parameter(name).value  # noqa: E731
         self._period = 1.0 / max(float(get('rate_hz')), 0.5)
         self._recognize = Recognizer(get('model_path'), log=self.get_logger().info)
@@ -52,9 +56,25 @@ class GestureNode(Node):
         topic = robot_ns.name(robot_ns.resolve(get('robot_ns')), get('image_topic'))
         self.create_subscription(Image, topic, self._on_image, qos_profile_sensor_data)
         self._pub = self.create_publisher(String, contract.GESTURE_TOPIC, 10)
+        self._mode = None
+        if get('follow_mode'):
+            latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                                 durability=DurabilityPolicy.TRANSIENT_LOCAL)
+            self.create_subscription(String, contract.CAMERA_MODE_TOPIC, self._on_mode,
+                                     latched)
         self.create_timer(self._period, self._step)
         self.get_logger().info(f'gesture_node: ảnh {topic}, 👍 = xong, ✋ = chờ '
                                f"(giữ {get('hold_s')} s, tay gần camera)")
+
+    def _on_mode(self, msg):
+        if msg.data != self._mode:
+            on = msg.data == contract.MODE_GESTURE
+            what = 'BẬT (robot chờ ở trạm)' if on else 'tắt (robot đang đi / rảnh)'
+            self.get_logger().info('Đọc cử chỉ: ' + what)
+        self._mode = msg.data
+
+    def active(self):
+        return self._mode is None or self._mode == contract.MODE_GESTURE
 
     def _on_image(self, msg):
         with self._lock:
@@ -64,6 +84,10 @@ class GestureNode(Node):
         with self._lock:
             msg, self._frame = self._frame, None
         if msg is None:
+            return
+        if not self.active():
+            # on the way: no MediaPipe (CPU for YOLO), and a 👍 held half-way is forgotten
+            self._hold.feed(time.monotonic(), None, 0.0, 0.0)
             return
         try:
             frame = image_to_numpy(msg)

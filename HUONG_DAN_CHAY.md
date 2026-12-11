@@ -522,21 +522,27 @@ Mỗi giây in `Thấy: THUMB_UP 0.85 tay=0.31 ảnh 250x250`; giữ đủ lâu 
 250×250: nếu tay ở 0,5 m vẫn báo "xa quá" thì đưa tay gần hơn, hoặc chạy riêng
 `ros2 run voice_person_perception gesture_node --ros-args -p min_size:=0.18`.
 
-**Tách camera cho cử chỉ** (`gesture_camera:=`): mặc định cử chỉ đọc chung ảnh OAK-D với nhận
-diện người, ảnh này chỉ 250×250 và hướng ra phía trước robot. Có thể cho cử chỉ dùng một camera
-riêng, ví dụ webcam USB đặt ở bàn nhận hàng. Hai việc khi đó độc lập nhau: camera robot chỉ
-nhận diện người (dừng, proxemics), webcam chỉ đọc 👍/✋.
+**Một camera robot, hai việc theo lúc** (tự động, không cần chỉnh). `mission_manager` báo trên
+`/hri/camera_mode` camera robot đang dùng vào việc gì:
 
-```bash
-ros2 launch mission_manager demo.launch.py stations_file:=$DEST gesture:=true gesture_camera:=webcam    # webcam số 0
-ros2 launch mission_manager demo.launch.py ... gesture:=true gesture_camera:=webcam:1   # webcam thứ hai
-ros2 launch mission_manager demo.launch.py ... gesture:=true gesture_camera:=/usb_cam/image_raw   # topic ảnh có sẵn
-```
+| Lúc | `camera_mode` | Nhận diện người (YOLO) | Cử chỉ 👍/✋ (MediaPipe) |
+|---|---|---|---|
+| Đang đi, rảnh, về sạc, dừng vì có người | `person` | 5 lần/s | tắt |
+| Chờ bỏ hàng / chờ nhận hàng ở trạm; tạm dừng bằng nút 4 hoặc ✋ | `gesture` | chậm lại, 2 lần/s | bật |
 
-Webcam riêng phát lên `/gesture_cam/image_raw` (không thêm namespace robot). Ô camera trên web
-vẫn là ảnh nhận diện người của robot. Muốn xem cử chỉ nhận được gì thì chạy riêng
-`ros2 run voice_person_perception gesture_node --ros-args -p image_topic:=/gesture_cam/image_raw
--p robot_ns:=none -p verbose:=true`, hoặc thử trước bằng `gesture_check`.
+Ở trạm, YOLO vẫn chạy (chậm lại) chứ không tắt hẳn, vì hai việc vẫn cần nó: robot phải biết
+còn người đứng trước mặt lúc rời trạm, và chế độ tự xác nhận phải chờ người lùi ra.
+
+Cách chỉnh:
+- Muốn ở trạm tắt hẳn YOLO: chưa hỗ trợ, vì lý do an toàn ở trên.
+- Muốn YOLO ở trạm chạy nhanh như lúc đi: thêm `-p station_infer_rate_hz:=0` cho `person_detector_node`.
+- Muốn đọc cử chỉ cả lúc đi như trước: thêm `-p follow_mode:=false` cho `gesture_node`.
+
+Log in ra "Camera robot: cử chỉ tay (đang chờ ở trạm)" hoặc "Camera robot: nhận diện người"
+mỗi khi đổi việc.
+
+(Tuỳ chọn, ít dùng) `gesture_camera:=webcam` cho cử chỉ đọc từ webcam cắm laptop thay vì camera
+robot. Mặc định là `robot`.
 
 ---
 

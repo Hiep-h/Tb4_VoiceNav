@@ -309,6 +309,12 @@ class MissionManagerNode(Node):
         self.create_timer(3.0, self._poll_nav2)
 
         self.create_timer(0.5, self.bridge.tick)
+        # one robot camera: person detection on the way, 👍 / ✋ at the station
+        latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                             durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self._mode_pub = self.create_publisher(String, '/hri/camera_mode', latched)
+        self._mode_last = None
+        self.create_timer(0.5, self._update_camera_mode)
         self.create_timer(0.2, self._update_robot)
         self.create_timer(1.0, self._publish_active)
         self.create_timer(2.0, self._reload_stations)
@@ -699,6 +705,14 @@ class MissionManagerNode(Node):
                                      lambda m: self.bridge.hmi_buttons(m.button),
                                      qos_profile_sensor_data)
         self.create_timer(0.5, self._update_hmi)
+
+    def _update_camera_mode(self):
+        mode = hmi.camera_mode(self.bridge.snapshot())
+        if mode != self._mode_last:
+            self._mode_last = mode
+            self._mode_pub.publish(String(data=mode))
+            what = 'cử chỉ tay (đang chờ ở trạm)' if mode == 'gesture' else 'nhận diện người'
+            self.get_logger().info(f'Camera robot: {what}')
 
     def _update_hmi(self):
         """Screen and user LEDs: sent only when they change (so "Back" on the robot

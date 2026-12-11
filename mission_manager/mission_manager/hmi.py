@@ -102,6 +102,20 @@ def with_ack(lines, ack, now, show_s=2.0):
     return [f'DA NHAN: {ack[0]}'] + list(lines)[1:]
 
 
+def camera_mode(snap):
+    """'gesture' while someone is expected at the robot (order waiting for loading /
+    unloading, or paused at the robot with button 4 / ✋, which 👍 can undo), otherwise
+    'person'. Sent to the camera nodes on /hri/camera_mode: one robot camera, used for
+    person detection on the way and for 👍 / ✋ at the station."""
+    active = snap.get('active') or {}
+    state = active.get('state')
+    if state in ('WAIT_LOADING', 'WAIT_UNLOADING'):
+        return 'gesture'
+    if state == 'PAUSED' and snap.get('paused_here'):
+        return 'gesture'
+    return 'person'
+
+
 def leds_for(snap):
     """{LED_1: (colour, blink), LED_2: (colour, blink)}."""
     a = snap.get('active')

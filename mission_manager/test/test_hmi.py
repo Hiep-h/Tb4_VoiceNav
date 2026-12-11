@@ -86,3 +86,18 @@ def test_leds():
         hmi.LED_1: (hmi.GREEN, True), hmi.LED_2: (hmi.OFF, False)}
     assert hmi.leds_for({'active': order('WAIT_LOADING')})[hmi.LED_2] == (hmi.YELLOW, True)
     assert hmi.leds_for({'wheels': False})[hmi.LED_2] == (hmi.RED, True)
+
+
+def test_camera_reads_gestures_only_while_waiting_at_the_robot():
+    from mission_manager.hmi import camera_mode
+
+    def snap(state, paused_here=False):
+        return {'active': {'delivery_id': 'd', 'state': state} if state else None,
+                'paused_here': paused_here}
+    assert camera_mode(snap(None)) == 'person'
+    assert camera_mode(snap('TO_PICKUP')) == 'person'
+    assert camera_mode(snap('BLOCKED')) == 'person'
+    assert camera_mode(snap('WAIT_LOADING')) == 'gesture'
+    assert camera_mode(snap('WAIT_UNLOADING')) == 'gesture'
+    assert camera_mode(snap('PAUSED', paused_here=True)) == 'gesture'     # 👍 to go on
+    assert camera_mode(snap('PAUSED', paused_here=False)) == 'person'     # paused on the web

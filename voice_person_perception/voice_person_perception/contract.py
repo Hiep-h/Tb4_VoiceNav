@@ -10,6 +10,10 @@ PERSON_TOPIC = '/person_detections'
 ASR_MUTE_TOPIC = '/asr_mute'
 ASR_STATUS_TOPIC = '/asr_status'
 GESTURE_TOPIC = '/hri/gesture'  # gesture_node -> mission_manager: 👍 / ✋ held at the camera
+# mission_manager -> camera nodes: what the robot camera is for now (latched String)
+CAMERA_MODE_TOPIC = '/hri/camera_mode'
+MODE_PERSON = 'person'    # driving / idle: person detection at full rate, gestures off
+MODE_GESTURE = 'gesture'  # waiting at a station: gestures on, person detection slowed
 ASR_LISTEN_TOPIC = '/asr_listen'  # push-to-talk: True = listen for one sentence, False = cancel
 
 # asr_node states shown by voice_gui

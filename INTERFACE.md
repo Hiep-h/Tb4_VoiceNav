@@ -177,3 +177,11 @@ mission_manager xử lý như nút 3/4 trên robot; nhật ký ghi kênh `GESTUR
 - `/sim/people` (`std_msgs/String` JSON), chỉ có khi chạy mô phỏng (`sim_people`):
   - vị trí thật của người ảo trên map: `{"stamp": t, "people": [{"id", "name", "x", "y", "vx", "vy"}]}`;
   - `sim_people` cũng phát `/person_detections` đúng định dạng ở trên, với `"source": "sim"`.
+
+## `/hri/camera_mode` (thêm ở vòng 20, nội bộ của dự án)
+
+`std_msgs/String`, transient local. `mission_manager` phát mỗi khi đổi việc:
+- `gesture`: robot đang chờ ở trạm (chờ bỏ hàng / nhận hàng, hoặc tạm dừng bằng nút 4 / ✋). `gesture_node` bật đọc cử chỉ, `person_detector_node` chạy chậm lại (`station_infer_rate_hz`, mặc định 2 lần/s).
+- `person`: các lúc còn lại. YOLO chạy đủ tốc độ, cử chỉ tắt.
+
+Khi chưa nhận được tin nào (chạy riêng, không có mission), `gesture_node` đọc cử chỉ liên tục.
