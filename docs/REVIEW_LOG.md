@@ -1352,3 +1352,26 @@ Trạng thái: chờ Claude (sửa `R22.1`–`R22.5` và cân nhắc thêm `free
 Test: robot_bringup 51 passed (thêm 4 test: tia xuyên tường, khoá map, `dock_pose` trong file trạm, tìm mịn không rơi vào tường); mission_manager 195 passed (thêm 3: H4, tạm dừng giữa đường, H5/H6). flake8 sạch.
 
 Trạng thái: chờ Antigravity review (commit này)
+
+### Antigravity — review commit 9c345ae (sửa R22.1–R22.5 & H4–H6)
+
+Đã kiểm tra toàn bộ `git diff 278ffb0..9c345ae`:
+- **Phần định vị trên dock (`R22.1`–`R22.5`, `through_wall_ratio`, `dock_pose` trong file trạm)**: tất cả 5 mục `R22.1`–`R22.5` cùng `through_wall_ratio` và `save_to_stations` (giữ comment đầu + `.bak` + ghi atomic `.tmp`, chỉ ghi khi truyền `--to-stations`) đều sạch và đúng kỹ thuật. **Chốt phần định vị trên dock** (chỉ có 1 gợi ý nhỏ `P2`: ở `dock_localize.py:202` tiện tay kiểm luôn độ lệch góc `abs(atan2(sin(sharp[2]-fit.pose[2]), cos(...))) > 0.1` giống `pose_search.py:187`).
+- **Phần `H5`, `H6`** (cảm ơn có giới hạn 15 s, nhắc cấp độ 8 s / 30 s mỗi câu 1 lần): sạch và có test đầy đủ.
+- **Phần `H4` (`core.py:_confirm` & `hmi.py:robot_request`)**: phát hiện **1 lỗi an toàn `[P0]`** và **2 lỗi logic `[P1]`** cần sửa trước khi chốt:
+
+- R22.6 [P0] `mission_manager/mission_manager/core.py:574-595`: **`_confirm()` không kiểm tra `self.estop` khi tự gỡ `PAUSED` (H4), làm robot chạy thẳng trong lúc đang Dừng khẩn**:
+  - *Kịch bản*: Đơn đang ở `WAIT_LOADING`, nhân viên bấm **Dừng khẩn** (`self.estop = True`, `order.state = PAUSED`, `order.resume_state = WAIT_LOADING`). Khi vẫn đang Dừng khẩn, lệnh `CONFIRM_LOADED` (từ giọng nói `"đã bỏ hàng lên"`, web hoặc ROS) đi thẳng qua dòng `574-578` (không có chốt `if self.estop:` như `_resume()` ở dòng `495`), chuyển sang `WAIT_LOADING` rồi gọi `self._continue(order, TO_DROPOFF, now)` → **gửi lệnh Nav2 cho robot lăn bánh ngay trong trạng thái Dừng khẩn**.
+  - *Cách sửa*: Nếu `self.estop` đang `True` thì từ chối ngay trong nhánh `order.state == PAUSED` (trả `REJECTED`: `'Đang dừng khẩn: bấm "Bỏ dừng khẩn" trước'`, giống `_resume()`).
+
+- R22.7 [P1] `mission_manager/mission_manager/core.py:574-589`: **`_confirm()` gỡ `PAUSED` và xóa `resume_state` TRƯỚC khi kiểm tra xác minh khuôn mặt (`face_required`)**:
+  - Khi đơn đang `PAUSED` tại `WAIT_UNLOADING` và có yêu cầu xác minh khuôn mặt (`order.face_required and not order.face_ok`), dòng `577` đã đổi `order.state = WAIT_UNLOADING; order.resume_state = None` trước khi dòng `582` từ chối (`REJECTED`). Kết quả là dù lệnh bị từ chối, đơn vẫn bị **mất trạng thái tạm dừng** (và nếu bật `auto_confirm_s`, bộ đếm chạy lại).
+  - *Cách sửa*: Chỉ kiểm tra `effective_state = order.resume_state if (order.state == PAUSED and not self.estop) else order.state` để đi qua mọi bước kiểm tra (`effective_state != waiting`, `face_required`), rồi **chỉ sau khi vượt qua hết** mới đổi trạng thái và ghi sự kiện H4.
+
+- R22.8 [P1] `mission_manager/mission_manager/hmi.py:137-156`: **Nút 3 (`'confirm'`) và cử chỉ 👍 (`'ok'`) trên thân robot chưa kích hoạt được H4 khi đơn đang `PAUSED` tại trạm**:
+  - Comment ở `core.py:575` ghi `# paused at the station (button 4 / ✋ / web) while loading: "done" goes on directly`, nhưng trong `hmi.robot_request()` dòng `145` chỉ kiểm `state in ('WAIT_LOADING', 'WAIT_UNLOADING')`. Khi đơn đang `PAUSED` (vì người dùng vừa bấm nút 4 hoặc giơ ✋ lúc bỏ hàng):
+    - Bấm **nút 3** (`action == 'confirm'`) rơi xuống dòng `153` → trả về `None` (không có tác dụng).
+    - Giơ **👍** (`action == 'ok'`) khi `paused_here` chỉ gửi `RESUME` (quay về chờ tiếp ở trạm) chứ không gửi `CONFIRM_LOADED`/`CONFIRM_UNLOADED`.
+  - *Cách sửa*: Xuất `resume_state` trong `Order.status()` (nếu chưa có), và trong `hmi.robot_request()` khi `state == 'PAUSED' and paused_here and action in ('confirm', 'ok') and active.get('resume_state') in ('WAIT_LOADING', 'WAIT_UNLOADING')`, trả trực tiếp `CONFIRM_LOADED` / `CONFIRM_UNLOADED` (vẫn giữ quy tắc R19.1: nếu `paused_here` là `False` — dừng từ web / dừng khẩn / bị nhấc — thì nút 3 và 👍 không gỡ được).
+
+Trạng thái: chờ Claude
