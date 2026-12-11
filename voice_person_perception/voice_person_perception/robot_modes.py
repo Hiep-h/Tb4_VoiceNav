@@ -36,18 +36,23 @@ def have_package(name):
         return False
 
 
-def mapping_commands(has=have_package):
+def _ns_arg(ns):
+    """TurtleBot 4's launch files take namespace:=/robot2 (none: nothing added)."""
+    return [f'namespace:=/{ns}'] if ns else []
+
+
+def mapping_commands(has=have_package, ns=''):
     pkg = 'robot_bringup' if has('robot_bringup') else 'turtlebot4_navigation'
-    return [['ros2', 'launch', pkg, 'slam.launch.py']]
+    return [['ros2', 'launch', pkg, 'slam.launch.py'] + _ns_arg(ns)]
 
 
-def navigation_commands(map_yaml, max_speed=0.15, max_turn=0.5, has=have_package):
+def navigation_commands(map_yaml, max_speed=0.15, max_turn=0.5, has=have_package, ns=''):
     if has('robot_bringup'):
         return [['ros2', 'launch', 'robot_bringup', 'navigation.launch.py', f'map:={map_yaml}',
-                 f'max_speed:={max_speed}', f'max_turn:={max_turn}']]
+                 f'max_speed:={max_speed}', f'max_turn:={max_turn}'] + _ns_arg(ns)]
     return [['ros2', 'launch', 'turtlebot4_navigation', 'localization.launch.py',
-             f'map:={map_yaml}'],
-            ['ros2', 'launch', 'turtlebot4_navigation', 'nav2.launch.py']]
+             f'map:={map_yaml}'] + _ns_arg(ns),
+            ['ros2', 'launch', 'turtlebot4_navigation', 'nav2.launch.py'] + _ns_arg(ns)]
 
 
 class Proc:
@@ -106,8 +111,10 @@ def _locked(method):
 
 class RobotModes:
     def __init__(self, log_dir='~/.ros/robot_bringup', max_speed=0.15, max_turn=0.5,
-                 popen=subprocess.Popen, killpg=None, has=have_package, clock=time.time):
+                 popen=subprocess.Popen, killpg=None, has=have_package, clock=time.time,
+                 ns=''):
         self.log_dir = os.path.expanduser(log_dir)
+        self.ns = ns                      # robot namespace, passed on as namespace:=/<ns>
         self.max_speed, self.max_turn = max_speed, max_turn
         self._popen, self._killpg, self._has, self.clock = popen, killpg, has, clock
         self.state = IDLE
@@ -134,7 +141,7 @@ class RobotModes:
     @_locked
     def start_mapping(self):
         self.stop()
-        self._start(mapping_commands(self._has), 'mapping')
+        self._start(mapping_commands(self._has, self.ns), 'mapping')
         self.state, self.detail = MAPPING, ''
         if not self._has('robot_bringup'):
             self.detail = 'không có robot_bringup: dùng SLAM gốc của TurtleBot 4'
@@ -144,7 +151,8 @@ class RobotModes:
         """initial_pose (x, y, yaw): where the robot stands on this map, sent to AMCL."""
         self.stop()
         self.map_yaml = map_yaml
-        self._start(navigation_commands(map_yaml, self.max_speed, self.max_turn, self._has),
+        self._start(navigation_commands(map_yaml, self.max_speed, self.max_turn, self._has,
+                                        self.ns),
                     'navigation')
         self.state = NAV_STARTING
         self.detail = '' if self._has('robot_bringup') else \

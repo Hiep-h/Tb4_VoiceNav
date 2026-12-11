@@ -147,3 +147,12 @@ def test_stop_clears_the_old_warning(tmp_path):
     m.detail = 'không có robot_bringup: ...'
     m.stop()
     assert m.detail == ''
+
+
+def test_commands_pass_the_robot_namespace():
+    assert rm.mapping_commands(lambda n: True, 'robot2')[0][-1] == 'namespace:=/robot2'
+    cmds = rm.navigation_commands('/m/lab.yaml', 0.15, 0.5, lambda n: True, 'robot2')
+    assert cmds[0][-1] == 'namespace:=/robot2'
+    fallback = rm.navigation_commands('/m/lab.yaml', has=lambda n: False, ns='robot2')
+    assert all(c[-1] == 'namespace:=/robot2' for c in fallback)
+    assert not any('namespace' in a for a in rm.mapping_commands(lambda n: True)[0])

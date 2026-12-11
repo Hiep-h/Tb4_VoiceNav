@@ -204,3 +204,20 @@ def test_grammar_has_the_new_commands():
     from voice_person_perception.vocab import vosk_grammar
     g = vosk_grammar({'destinations': [{'id': 'A', 'name': 'trạm A'}]})
     assert 'về sạc' in g and 'pin còn bao nhiêu' in g          # R6.12
+
+
+# vòng 18, F7: "giao tới C" heard as "giao tuyến C"; "giao cho C"
+def test_giao_cho_c_is_a_destination():
+    assert route('giao hàng cho C') == ('CREATE_DELIVERY', None, 'C', False)
+    assert route('giao cho C')[2] == 'C'           # no accents at all: asks, as always
+    assert route('giao hàng cho trạm C') == ('CREATE_DELIVERY', None, 'C', False)
+
+
+def test_giao_tuyen_c_reads_as_destination_but_asks():
+    assert route('giao tuyến C') == ('CREATE_DELIVERY', None, 'C', True)
+    assert route('giao tuyen c') == ('CREATE_DELIVERY', None, 'C', True)
+
+
+def test_cho_does_not_make_ordinary_words_stations():
+    # "cho ạ" (polite particle) is not station A
+    assert say('mang đến trạm B cho ạ').destination == 'B'

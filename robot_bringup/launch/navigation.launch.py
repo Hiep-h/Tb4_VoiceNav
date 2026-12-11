@@ -51,6 +51,9 @@ def setup(context):
         inflation_radius=nav.optional_float(get('inflation_radius')))
     sim = get('use_sim_time')
     loc_args = {'map': map_yaml, 'use_sim_time': sim}
+    nav_args = {'params_file': target, 'use_sim_time': sim}
+    if get('namespace').strip().lower() not in ('', '/', 'none'):
+        loc_args['namespace'] = nav_args['namespace'] = get('namespace')
     amcl_note = 'AMCL: localization.yaml của TB4'
     if get('localization_params') not in ('', 'default'):
         loc_args['params'] = os.path.expanduser(get('localization_params'))
@@ -69,8 +72,7 @@ def setup(context):
         include('turtlebot4_navigation', 'localization.launch.py', loc_args),
         # Nav2 a moment later, once the map server and AMCL are up
         TimerAction(period=3.0, actions=[include('turtlebot4_navigation', 'nav2.launch.py',
-                                                 {'params_file': target,
-                                                  'use_sim_time': sim})]),
+                                                 nav_args)]),
     ]
     if get('rviz').lower() == 'true':
         actions.append(include('turtlebot4_viz', 'view_robot.launch.py', {}))
@@ -104,6 +106,8 @@ def generate_launch_description():
         DeclareLaunchArgument('amcl_max_particles', default_value=str(nav.AMCL_MAX_PARTICLES),
                               description='Số hạt AMCL tối đa (TB4 gốc 2000)'),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
+        DeclareLaunchArgument('namespace', default_value='',
+                              description='Namespace của robot, vd. /robot2 (trống = không có)'),
         DeclareLaunchArgument('rviz', default_value='false', description='Mở RViz'),
         OpaqueFunction(function=setup),
     ])

@@ -235,8 +235,10 @@ class MissionCore:
         # > 0: after arriving, wait this long then go on by itself (demo without buttons)
         self.auto_confirm_s = auto_confirm_s
         self.keep_finished = keep_finished
-        # charging: station in front of the dock (None = call Dock where the robot is)
-        self.dock_station = _station(dock_station)
+        # charging: station in front of the dock (None = call Dock where the robot is);
+        # 'auto' = station S once it has a pose, else Dock where the robot is
+        self._dock_setting = AUTO_DOCK if str(dock_station or '').strip().lower() == 'auto' \
+            else _station(dock_station)
         self.low_battery_pct = low_battery_pct
         self.resume_battery_pct = resume_battery_pct
         self.dock_when_idle_s = dock_when_idle_s
@@ -268,7 +270,12 @@ class MissionCore:
                       'task_since': None, 'waiting_charge': False, 'undock_failed': False,
                       'paused': False,
                       # on the dock but not charging (unplugged dock, robot sitting askew)
-                      'docked_since': None, 'no_charge': False}
+                      'docked_since': None, 'no_charge': False,
+                      # /dock_status dock_visible: Create 3 sees the dock's infrared
+                      # (None = not known yet)
+                      'dock_visible': None,
+                      # the trip went to the dock station first (for the failure message)
+                      'via_station': None}
         self.charge = None          # current charging session {'start', 'start_pct'}
         self.charges = []           # finished sessions, popped by the bridge into the DB
         self.idle_since = self.clock()
@@ -594,19 +601,33 @@ class MissionCore:
         self._log(f'{actor.label} cho robot rời dock')
         return response(rid, ACCEPTED, 'Robot rời dock')
 
+    @property
+    def dock_station(self):
+        """Station in front of the dock, or None (call Dock where the robot is)."""
+        if self._dock_setting == AUTO_DOCK:
+            return DOCK_ID if self.stations.get(DOCK_ID) else None
+        return self._dock_setting
+
     def _dock_trip(self, why, now):
         self._log(why)
         self._say('Robot về trạm sạc.')
         self.power.update(task_since=now, paused=False)   # a new trip: person stop armed
-        if self.dock_station and self.stations.get(self.dock_station):
-            self.power['task'] = 'TO_DOCK'
-            self._nav_to(self.dock_station, now)
-        elif self.dock_station:
+        station = self.dock_station
+        if station and self.stations.get(station):
+            self.power.update(task='TO_DOCK', via_station=station)
+            self._nav_to(station, now)
+        elif station:
             # configured but not marked: docking here would try in the middle of the room
-            self._dock_failed(f'Trạm sạc {self.dock_station} chưa có vị trí: đánh dấu nó '
-                              'trong cửa sổ trạm')
+            self._dock_failed(f'Trạm sạc {station} chưa có vị trí: đánh dấu nó '
+                              'trong cửa sổ trạm (phím K khi robot ở trước dock)')
+        elif self.power['dock_visible'] is False:
+            # Create 3's Dock only searches the robot's surroundings: from the middle of
+            # the room it turns on the spot and gives up
+            self._dock_failed('Chưa đánh dấu trạm sạc S trên bản đồ và robot không thấy tia '
+                              'hồng ngoại của dock: đánh dấu trạm S (cửa sổ trạm, phím K '
+                              'khi robot ở trước dock) hoặc đưa robot tới trước dock')
         else:
-            self.power['task'] = 'DOCKING'
+            self.power.update(task='DOCKING', via_station=None)
             self.outbox.append({'action': 'DOCK'})
 
     def _undock(self, now):
@@ -815,7 +836,9 @@ class MissionCore:
         if self.charge is not None and self.charge['start_pct'] is None:
             self.charge['start_pct'] = self.power['percent']   # battery came after dock
 
-    def on_dock_status(self, docked):
+    def on_dock_status(self, docked, visible=None):
+        if visible is not None:
+            self.power['dock_visible'] = bool(visible)
         docked = bool(docked)
         was = self.power['docked']
         self.power['docked'] = docked
@@ -853,6 +876,14 @@ class MissionCore:
                 self.on_dock_status(True)            # starts the charging session too
                 self._log('Đã vào dock sạc')
                 self._say('Đã về trạm sạc.')
+            elif self.power.get('via_station'):
+                station = self.power['via_station']
+                seen = {True: 'robot thấy dock', False: 'robot KHÔNG thấy tia hồng ngoại '
+                        'của dock', None: 'không rõ robot có thấy dock không'}[
+                            self.power['dock_visible']]
+                self._dock_failed(f'Đã tới trạm {station} nhưng không vào được dock '
+                                  f'({seen}): kiểm tra dock có điện, và trạm {station} còn '
+                                  'ngay trước dock khoảng 0,5 m (dời dock thì đánh dấu lại)')
             else:
                 self._dock_failed('Không vào được dock')
         elif ok:
@@ -1148,13 +1179,17 @@ class MissionCore:
             'estop': self.estop,
             'power': {k: self.power[k] for k in ('percent', 'charging', 'docked', 'task',
                                                  'waiting_charge', 'undock_failed',
-                                                 'no_charge')},
+                                                 'no_charge', 'dock_visible')},
             'power_text': TASK_TEXT.get(self.power['task']) or
             ('trên dock nhưng KHÔNG sạc' if self.power['no_charge'] else None),
             'charge': dict(self.charge) if self.charge else None,
             'dock_station': self.dock_station,
             'spoken': [{'t': round(t, 3), 'text': text} for t, text in self.spoken[-10:]],
         }
+
+
+AUTO_DOCK = 'AUTO'
+DOCK_ID = 'S'
 
 
 def _station(value):

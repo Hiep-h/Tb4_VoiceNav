@@ -35,6 +35,7 @@ from std_msgs.msg import Bool, String
 
 from mission_manager.auth import LoginLimiter, Sessions, Store
 from mission_manager.bridge import Bridge
+from mission_manager import robot_ns
 from mission_manager.core import (BEEP_TUNES, LIGHT_RGB, ROLES, SYSTEM, VOICE_POLICIES,
                                   Actor, MissionCore, battery_beeps)
 
@@ -173,7 +174,7 @@ class MissionManagerNode(Node):
         p('initial_station', 'none')
         p('default_source', 'none')
         p('require_login', False)
-        p('dock_station', 'none')
+        p('dock_station', 'auto')
         p('low_battery_pct', 15.0)
         p('resume_battery_pct', 30.0)
         p('dock_when_idle_s', 0.0)
@@ -183,7 +184,13 @@ class MissionManagerNode(Node):
         # Humble TB4: Twist; Jazzy and later: TwistStamped. auto = from ROS_DISTRO
         p('cmd_vel_stamped', 'auto')
         p('open_browser', True)
+        # TurtleBot 4 started with namespace:=/robot2: '' = $ROBOT_NAMESPACE, 'none' = none
+        p('robot_ns', '')
         get = lambda name: self.get_parameter(name).value  # noqa: E731
+        self._ns = robot_ns.resolve(get('robot_ns'))
+        R = self._rn = lambda topic: robot_ns.name(self._ns, topic)  # noqa: E731
+        if self._ns:
+            self.get_logger().info(f'Robot namespace: /{self._ns}')
 
         policy = get('voice_policy')
         if policy not in VOICE_POLICIES:
@@ -251,7 +258,7 @@ class MissionManagerNode(Node):
         self._stamped = (os.environ.get('ROS_DISTRO', 'humble') not in ('humble', 'iron')
                          if stamped == 'auto' else _bool(stamped))
         self._cmd_vel_pub = self.create_publisher(TwistStamped if self._stamped else Twist,
-                                                  get('cmd_vel_topic'), 10)
+                                                  R(get('cmd_vel_topic')), 10)
         self._zero_until = 0.0
         self._setup_create3(_bool(get('beep')), _bool(get('lightring')))
 
@@ -273,10 +280,10 @@ class MissionManagerNode(Node):
             self._json(lambda m: self.bridge.feed_ros_request(m, self._ros_actor)), 10)
         map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
-        self.create_subscription(OccupancyGrid, get('map_topic'), self._on_map, map_qos)
+        self.create_subscription(OccupancyGrid, R(get('map_topic')), self._on_map, map_qos)
         self.create_subscription(String, '/asr_status', self._json(self.bridge.feed_asr_status),
                                  10)
-        self.create_subscription(BatteryState, '/battery_state', self._on_battery,
+        self.create_subscription(BatteryState, R('/battery_state'), self._on_battery,
                                  qos_profile_sensor_data)
         self._camera_period = 1.0 / max(float(get('camera_rate_hz')), 0.1)
         self._camera_last = 0.0
@@ -285,9 +292,9 @@ class MissionManagerNode(Node):
 
         self._tf = None
         try:
-            from tf2_ros import Buffer, TransformListener
+            from tf2_ros import Buffer
             self._tf = Buffer()
-            self._tf_listener = TransformListener(self._tf, self)
+            self._tf_listener = robot_ns.listen_tf(self._tf, self, self._ns)
         except ImportError:
             self.get_logger().warn('Không có tf2_ros: web không hiện vị trí robot')
 
@@ -301,7 +308,8 @@ class MissionManagerNode(Node):
         self.create_timer(0.1, self._zero_velocity)
 
         # where the robot stands at start: /initialpose instead of "2D Pose Estimate" in RViz
-        self._initial_pub = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
+        self._initial_pub = self.create_publisher(PoseWithCovarianceStamped, R('/initialpose'),
+                                                  10)
         self.bridge.on_initial_pose = self._send_initial_pose
         station = str(get('initial_station') or '').strip().upper()
         self._initial_station = None if station in ('', 'NONE') else station
@@ -393,7 +401,7 @@ class MissionManagerNode(Node):
             self.get_logger().warn(f'Không có tự dò vị trí trên web: {exc}')
             return
         self._localizer = LocalizeRunner(self, self._tf, self.bridge.set_localize,
-                                         map_frame=map_frame)
+                                         map_frame=map_frame, ns=self._ns)
         self.bridge.on_localize = self._localize_switch
         self.create_timer(0.25, self._localize_tick)
 
@@ -442,7 +450,7 @@ class MissionManagerNode(Node):
         except ImportError:
             return
         if getattr(self, '_nav2_cli', None) is None:
-            self._nav2_cli = self.create_client(GetState, '/bt_navigator/get_state')
+            self._nav2_cli = self.create_client(GetState, self._rn('/bt_navigator/get_state'))
         pending = getattr(self, '_nav2_pending', None)
         if not self._nav2_cli.service_is_ready():
             self._drop_nav2_question(pending)        # a restarted Nav2 gets a new question
@@ -464,8 +472,12 @@ class MissionManagerNode(Node):
             except Exception:  # noqa: BLE001
                 return
             if label != self.bridge.nav2:
-                log = self.get_logger().info if label == 'active' else self.get_logger().warn
-                log(f'Nav2 bt_navigator: {label}')
+                # two separate call sites: rclpy fixes the severity of a call site the first
+                # time and raises ValueError if the same line logs at another level later
+                if label == 'active':
+                    self.get_logger().info(f'Nav2 bt_navigator: {label}')
+                else:
+                    self.get_logger().warn(f'Nav2 bt_navigator: {label}')
             self.bridge.set_nav2(label)
         future = self._nav2_cli.call_async(GetState.Request())
         self._nav2_pending = (future, time.monotonic())
@@ -609,20 +621,30 @@ class MissionManagerNode(Node):
         except ImportError:
             self.get_logger().warn('Không có irobot_create_msgs: tắt dock/undock và tiếng bíp')
             return
-        self._dock_clients = {'DOCK': (ActionClient(self, Dock, '/dock'), Dock),
-                              'UNDOCK': (ActionClient(self, Undock, '/undock'), Undock)}
-        self.create_subscription(DockStatus, '/dock_status',
-                                 lambda m: self.bridge.feed_dock_status(m.is_docked),
+        R = self._rn
+        self._dock_clients = {'DOCK': (ActionClient(self, Dock, R('/dock')), Dock),
+                              'UNDOCK': (ActionClient(self, Undock, R('/undock')), Undock)}
+        try:   # wheels locked (EStop, lifted, fault): the MTR light is off, nothing moves
+            from irobot_create_msgs.msg import WheelStatus
+            self.create_subscription(
+                WheelStatus, R('/wheel_status'),
+                lambda m: self.bridge.set_wheels(bool(m.wheels_enabled)),
+                qos_profile_sensor_data)
+        except ImportError:
+            pass
+        self.create_subscription(DockStatus, R('/dock_status'),
+                                 lambda m: self.bridge.feed_dock_status(
+                                     m.is_docked, getattr(m, 'dock_visible', None)),
                                  qos_profile_sensor_data)
         if beep:
-            self._audio_pub = self.create_publisher(AudioNoteVector, '/cmd_audio', 10)
+            self._audio_pub = self.create_publisher(AudioNoteVector, R('/cmd_audio'), 10)
         if lightring:
             try:
                 from irobot_create_msgs.msg import LightringLeds
             except ImportError:            # old message package: keep dock and beeps
                 self.get_logger().warn('Không có LightringLeds: tắt vòng đèn')
                 return
-            self._light_pub = self.create_publisher(LightringLeds, '/cmd_lightring', 10)
+            self._light_pub = self.create_publisher(LightringLeds, R('/cmd_lightring'), 10)
             self.create_timer(0.5, self._update_light)   # also the blink rate
 
     def _send_light(self, rgb, override):

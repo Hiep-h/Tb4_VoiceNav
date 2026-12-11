@@ -359,8 +359,14 @@ ros2 launch mission_manager demo.launch.py map:=$HOME/maps/lab.yaml stations_fil
 
 Rồi rời dock: `ros2 action send_goal /undock irobot_create_msgs/action/Undock "{}"`
 
-- `dock_station:=S`: nút "Về sạc", lệnh "về sạc" và pin yếu đều dùng trạm S. **Thiếu tham số này
-  thì không về sạc được.**
+- `dock_station:=S`: nút "Về sạc", lệnh "về sạc" và pin yếu đều dùng trạm S. Từ vòng 18 mặc định
+  là `auto`: file trạm có S đã có vị trí thì tự dùng S, nên quên tham số này cũng không sao.
+  `dock_station:=none` mới là gọi Dock tại chỗ (chỉ khi robot đã ở ngay trước dock). Chưa có S mà
+  robot không thấy tia hồng ngoại của dock thì web từ chối, không cho robot xoay mò giữa phòng.
+- **Robot chạy có namespace** (TurtleBot 4 bật với `namespace:=/robot2`, `ros2 topic list` ra
+  `/robot2/scan`...): thêm `robot_ns:=robot2` vào lệnh demo, cửa sổ trạm (`-p robot_ns:=robot2`)
+  và `robot_check --ns robot2`. Đã `export ROBOT_NAMESPACE=/robot2` (setup.bash của TB4) thì
+  không cần, mọi node tự lấy biến đó.
 - `initial_station:=S`: báo AMCL robot bắt đầu ở S. Robot đứng ở trạm A thì đặt
   `initial_station:=A`.
 - Phòng ồn: thêm `vad:=silero denoise:=true`.
@@ -395,7 +401,7 @@ giao. Kiểm tra khay xem còn hàng không rồi bấm **"Đã kiểm tra khay"
 
 | Đang chạy gì | Cách |
 |---|---|
-| Hệ thống (`demo.launch.py` có `dock_station:=S`) | Bấm **Về sạc** trên web, hoặc nói "**về sạc**" / "về trạm sạc". Robot đi tới S rồi Create 3 tự vào dock. Pin dưới ngưỡng thì robot tự về |
+| Hệ thống (`demo.launch.py`, `dock_station` mặc định `auto` = trạm S) | Bấm **Về sạc** trên web, hoặc nói "**về sạc**" / "về trạm sạc". Robot đi tới S rồi Create 3 tự vào dock. Pin dưới ngưỡng thì robot tự về |
 | Chỉ cửa sổ trạm | Chọn **S**, bấm **G**. Tới nơi thì chạy `ros2 action send_goal /dock irobot_create_msgs/action/Dock "{}"` |
 | Không chạy gì, robot ở gần dock | `ros2 action send_goal /dock irobot_create_msgs/action/Dock "{}"` |
 
@@ -464,7 +470,10 @@ robot. Người tránh ra khoảng 2 giây thì robot đi tiếp.
 | "Robot đã rời dock nhưng chưa có vị trí trên map" | Đang ở chế độ Dừng [0], hoặc chưa có S. Bấm **1** (vẽ map) hoặc **2** rồi I/R/L, sau đó **K** |
 | **K** báo đỏ không lưu | Cửa sổ chưa biết vị trí robot. Bấm 1 hoặc 2 trước, báo vị trí bằng I/R/L |
 | "Khớp tường" cam, chấm đỏ lệch tường | Robot sai chỗ trên map. Dùng I / R / L ([mục 8](#8-robot-không-biết-mình-ở-đâu)) |
-| Lệnh "về sạc" bị từ chối | Thiếu `dock_station:=S` hoặc file trạm chưa có S |
+| Lệnh "về sạc" bị từ chối | File trạm chưa có S (đánh dấu bằng **K** khi robot ở trước dock), hoặc đặt `dock_station:=` trạm chưa có vị trí |
+| Bấm "Về sạc", robot **xoay tại chỗ rồi dừng** | Create 3 không tìm thấy dock quanh nó. Trước vòng 18: chạy thiếu `dock_station:=S` nên gọi Dock ngay tại trạm giao. Nay web báo rõ: "Đã tới trạm S nhưng không vào được dock (robot không thấy tia hồng ngoại...)". Kiểm tra dock có điện, và S còn ngay trước dock khoảng 0,5 m (dời dock thì đánh dấu lại S) |
+| Dải "Bánh xe bị khóa" trên web / đèn **MTR** tắt | Create 3 khóa bánh (EStop trên menu, robot bị nhấc, lỗi). Tắt EStop trên menu màn hình robot, đặt robot chạm sàn; vẫn khóa thì khởi động lại Create 3. `robot_check` cũng báo dòng "Bánh xe (MTR)" |
+| Mọi thứ "không thấy" (scan, Nav2, camera, dock) dù robot chạy | Robot có namespace (`ros2 topic list \| grep scan` ra `/robot2/scan`): thêm `robot_ns:=robot2` |
 | Trên dock mà báo **không sạc** | Dock chưa cắm điện, robot nằm lệch. Đẩy robot vào lại |
 | "Nav2 KHÔNG NHẬN lệnh đi" (cửa sổ trạm) / dải "NAV2 KHÔNG HOẠT ĐỘNG" (web) | `bt_navigator` đã tắt, **không phải trạm có vật cản**. Tắt hết Nav2 (cửa sổ: **0**; demo: Ctrl+C), kiểm tra `ros2 node list \| grep bt_navigator` không còn gì, rồi bật lại **một** Nav2. Hay gặp nhất: 2 Nav2 cùng chạy (cửa sổ trạm + script của Đức, hoặc 2 laptop). Không kích hoạt riêng `bt_navigator` bằng tay |
 | "Không tới được trạm (Nav2 báo lỗi 6)" | Đường bị chặn thật, hoặc trạm quá sát tường (cửa sổ báo đỏ): dời trạm ra ≥ 0,4 m. Robot vừa bị nhấc đi chỗ khác thì báo lại vị trí (I / R / L hoặc nút web) |

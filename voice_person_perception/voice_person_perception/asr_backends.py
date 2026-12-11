@@ -204,6 +204,11 @@ class FallbackBackend:
     def backup_ready(self):
         return self._backup is not None
 
+    @property
+    def backup_failed(self):
+        """The backup could not be loaded (it will not become ready)."""
+        return self._backup is None and self._backup_error is not None
+
     def wait_backup(self, timeout=None):
         if self._loader:
             self._loader.join(timeout)

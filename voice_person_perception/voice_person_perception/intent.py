@@ -76,9 +76,13 @@ _STATUS_PLAIN_RE = _words('trang thai', 'den dau', 'toi dau', 'bao gio', 'khi na
 
 # Word right before a station that says what the station is for.
 SOURCE_MARKERS = {'từ', 'ở', 'tại'}
-DEST_MARKERS = {'đến', 'tới', 'sang', 'về', 'ra', 'vào', 'qua'}
+DEST_MARKERS = {'đến', 'tới', 'sang', 'về', 'ra', 'vào', 'qua', 'cho'}
 SOURCE_MARKERS_PLAIN = {'tu', 'tai'}
-DEST_MARKERS_PLAIN = {'den', 'toi', 'sang', 've', 'vao', 'qua'}
+DEST_MARKERS_PLAIN = {'den', 'toi', 'sang', 've', 'vao', 'qua', 'cho'}
+# Words the recogniser puts where "tới" was said ("giao tuyến C" for "giao tới C"): read
+# as a destination marker too, but the order then always waits for a person to approve.
+WEAK_DEST_MARKERS = {'tuyến'}
+WEAK_DEST_MARKERS_PLAIN = {'tuyen'}
 
 # How a single-letter station id may be heard when said without "trạm":
 # "đến B" may come back as "đến b", "đến bê" or "đến bờ".
@@ -188,6 +192,7 @@ class StationMatch:
     score: float      # 0-1
     start: int        # token index where the match begins
     role: str | None  # 'source', 'dest' or None (no marker before it)
+    weak: bool = False  # the marker was a misheard word ("tuyến"): ask to confirm
 
 
 def _role(i, accented, plain, has_accents):
@@ -198,15 +203,24 @@ def _role(i, accented, plain, has_accents):
         return 'source'
     if before in (DEST_MARKERS if has_accents else DEST_MARKERS_PLAIN):
         return 'dest'
+    if before in (WEAK_DEST_MARKERS if has_accents else WEAK_DEST_MARKERS_PLAIN):
+        return 'dest'
     return None
+
+
+def _weak(i, accented, plain, has_accents):
+    if i is None or i == 0:
+        return False
+    before = accented[i - 1] if has_accents else plain[i - 1]
+    return before in (WEAK_DEST_MARKERS if has_accents else WEAK_DEST_MARKERS_PLAIN)
 
 
 def match_stations(text, destinations):
     """Best match of every destination in the text, best score first."""
     accented, plain = _tokens(text)
     has_accents = accented != plain
-    markers = (SOURCE_MARKERS | DEST_MARKERS) if has_accents else (
-        SOURCE_MARKERS_PLAIN | DEST_MARKERS_PLAIN)
+    markers = (SOURCE_MARKERS | DEST_MARKERS | WEAK_DEST_MARKERS) if has_accents else (
+        SOURCE_MARKERS_PLAIN | DEST_MARKERS_PLAIN | WEAK_DEST_MARKERS_PLAIN)
     words = accented if has_accents else plain
     out = []
     for dest in destinations:
@@ -225,7 +239,8 @@ def match_stations(text, destinations):
                     score, start = value, i
         # role: the word right before the match ("từ | trạm A", "đến | b")
         out.append(StationMatch(dest.id, score, start,
-                                _role(start, accented, plain, has_accents)))
+                                _role(start, accented, plain, has_accents),
+                                _weak(start, accented, plain, has_accents)))
     out.sort(key=lambda m: m.score, reverse=True)
     return out
 
@@ -336,6 +351,7 @@ def _station_result(intent, source, dest, found, matches, candidates, asr_conf,
     second = rivals[0] if rivals else 0.0
     needs_confirm = (
         dest is None                       # nobody said where to deliver
+        or dest.weak                       # "giao tuyến C": probably "tới C", ask
         or main.score < confident
         or (source is not None and source.score < confident)
         or main.score - second < margin

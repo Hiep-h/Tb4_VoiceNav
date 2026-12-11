@@ -567,3 +567,14 @@ def test_r12_no_scan_is_not_seen(setup):
     assert 'scan' not in bridge.seen
     bridge.set_scan([[0.0, 0.0]], 0.5)
     assert 'scan' in bridge.seen
+
+
+def test_wheels_locked_shows_in_the_snapshot(setup):
+    """vòng 18, F9: Create 3 wheels_enabled false (MTR off): web shows a banner."""
+    app, bridge, store, _ = setup
+    assert bridge.snapshot()['wheels'] is None
+    bridge.set_wheels(False)
+    assert bridge.snapshot()['wheels'] is False
+    assert any('bị khóa' in e['text'] for e in bridge.snapshot()['events'])
+    bridge.set_wheels(True)
+    assert bridge.snapshot()['wheels'] is True

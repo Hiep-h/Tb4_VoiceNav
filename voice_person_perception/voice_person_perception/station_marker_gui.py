@@ -64,6 +64,7 @@ from voice_person_perception.global_localize import (NEAR_SETTLE_S, NEAR_STD_XY,
                                                      GlobalLocalizer, near_covariance,
                                                      std_from_covariance)
 from voice_person_perception.localize_runner import amcl_listens
+from voice_person_perception import robot_ns
 
 WINDOW = 'TB4 - danh dau tram'
 
@@ -81,6 +82,8 @@ class StationMarkerGui(Node):
         self.declare_parameter('max_tf_age_s', 2.0)
         self.declare_parameter('max_speed', 0.15)     # Nav2 started from this window
         self.declare_parameter('max_turn', 0.5)
+        # TurtleBot 4 started with namespace:=/robot2: '' = $ROBOT_NAMESPACE, 'none' = none
+        self.declare_parameter('robot_ns', '')
         get = lambda name: self.get_parameter(name).value  # noqa: E731
         self.path = get('file')
         if not self.path:
@@ -89,6 +92,8 @@ class StationMarkerGui(Node):
         self.maps_dir = os.path.expanduser(get('maps_dir'))
         self.map_frame, self.base_frame = get('map_frame'), get('base_frame')
         self.max_age = float(get('max_tf_age_s'))
+        self.ns = robot_ns.resolve(get('robot_ns'))
+        R = self._rn = lambda topic: robot_ns.name(self.ns, topic)  # noqa: E731
 
         self.data = wp.load(self.path)
         if self.map_name:
@@ -110,16 +115,16 @@ class StationMarkerGui(Node):
         self._mapview = None
         self._mapview_version = -1
 
-        from tf2_ros import Buffer, TransformListener
+        from tf2_ros import Buffer
         self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
+        self.tf_listener = robot_ns.listen_tf(self.tf_buffer, self, self.ns)
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                          reliability=ReliabilityPolicy.RELIABLE)
-        self.create_subscription(OccupancyGrid, get('map_topic'), self._on_map, qos)
+        self.create_subscription(OccupancyGrid, R(get('map_topic')), self._on_map, qos)
         # Create 3 battery: shown in the header, warning before a long trip
         self.battery = None                  # (percent, charging, monotonic time)
         self._battery_warned = False
-        self.create_subscription(BatteryState, '/battery_state', self._on_battery,
+        self.create_subscription(BatteryState, R('/battery_state'), self._on_battery,
                                  qos_profile_sensor_data)
         # Create 3 dock: leaving it saves the charging station S / puts the robot there
         self.dock_watch = DockWatcher()
@@ -127,7 +132,7 @@ class StationMarkerGui(Node):
         self._go_home = False                # robot is at S: tell AMCL when Nav2 is up
         try:
             from irobot_create_msgs.msg import DockStatus
-            self.create_subscription(DockStatus, '/dock_status', self._on_dock_status,
+            self.create_subscription(DockStatus, R('/dock_status'), self._on_dock_status,
                                      qos_profile_sensor_data)
         except ImportError:                  # no irobot_create_msgs: no dock features
             self.get_logger().info('Không có irobot_create_msgs: bỏ qua theo dõi dock')
@@ -135,17 +140,18 @@ class StationMarkerGui(Node):
 
         # running SLAM / Nav2 from this window
         self.modes = rm.RobotModes(max_speed=float(get('max_speed')),
-                                   max_turn=float(get('max_turn')))
+                                   max_turn=float(get('max_turn')), ns=self.ns)
         self._shown_state = self.modes.state
         self._graph = set()
         self._graph_at = 0.0
-        self.initial_pub = self.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
+        self.initial_pub = self.create_publisher(PoseWithCovarianceStamped, R('/initialpose'),
+                                                 10)
         self.nav_client = None
         try:
             from nav2_msgs.action import NavigateToPose
             from rclpy.action import ActionClient
             self._NavigateToPose = NavigateToPose
-            self.nav_client = ActionClient(self, NavigateToPose, '/navigate_to_pose')
+            self.nav_client = ActionClient(self, NavigateToPose, R('/navigate_to_pose'))
         except ImportError:
             self.get_logger().warn('Không có nav2_msgs: tắt nút "Đi thử tới"')
         self.goal_handle = None
@@ -164,12 +170,12 @@ class StationMarkerGui(Node):
             from nav2_msgs.action import Spin
             from rclpy.action import ActionClient
             self._Spin = Spin
-            self._spin_client = ActionClient(self, Spin, '/spin')
+            self._spin_client = ActionClient(self, Spin, R('/spin'))
         except ImportError:
             pass
         # /scan drawn on the map + how well it fits the walls (checks L and remembered poses)
         self._scan = None
-        self.create_subscription(LaserScan, '/scan', self._on_scan, qos_profile_sensor_data)
+        self.create_subscription(LaserScan, R('/scan'), self._on_scan, qos_profile_sensor_data)
         self._field = self._field_view = None
         self._overlay = (None, None)             # (map points, match ratio)
         self._overlay_t = 0.0
@@ -177,8 +183,8 @@ class StationMarkerGui(Node):
         self.pose_check = smatch.PoseCheck()
         # AMCL services for L, made now so discovery is done before L needs them
         from std_srvs.srv import Empty
-        self._global_cli = self.create_client(Empty, '/reinitialize_global_localization')
-        self._nomotion_cli = self.create_client(Empty, '/request_nomotion_update')
+        self._global_cli = self.create_client(Empty, R('/reinitialize_global_localization'))
+        self._nomotion_cli = self.create_client(Empty, R('/request_nomotion_update'))
         # after the robot was placed again (I, R, L, S, last pose): forget the obstacles
         # marked while AMCL had it in the wrong place ("phantom obstacles")
         self._clear_clients, self._clear_due = [], None
@@ -186,12 +192,12 @@ class StationMarkerGui(Node):
         try:
             from nav2_msgs.srv import ClearEntireCostmap
             self._clear_clients = [
-                (self.create_client(ClearEntireCostmap, name), ClearEntireCostmap)
+                (self.create_client(ClearEntireCostmap, R(name)), ClearEntireCostmap)
                 for name in ('/global_costmap/clear_entirely_global_costmap',
                              '/local_costmap/clear_entirely_local_costmap')]
         except ImportError:
             pass
-        self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self._on_amcl_pose,
+        self.create_subscription(PoseWithCovarianceStamped, R('/amcl_pose'), self._on_amcl_pose,
                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                                             reliability=ReliabilityPolicy.RELIABLE))
 
@@ -917,7 +923,7 @@ class StationMarkerGui(Node):
         except ImportError:
             return
         if getattr(self, '_nav2_cli', None) is None:
-            self._nav2_cli = self.create_client(GetState, '/bt_navigator/get_state')
+            self._nav2_cli = self.create_client(GetState, self._rn('/bt_navigator/get_state'))
         pending = getattr(self, '_nav2_pending', None)
         if not self._nav2_cli.service_is_ready():
             self.forget_nav2()                       # not there: Nav2 not up (yet)

@@ -6,6 +6,8 @@
     ros2 run robot_bringup robot_check --stage demo --stations $DEST
         # + camera, microphone node, navigation_client, every station has a pose, battery
     ros2 run robot_bringup robot_check --json              # for scripts; exit code 0/1
+    ros2 run robot_bringup robot_check --ns robot2         # robot started with a namespace
+                                                           # (default: $ROBOT_NAMESPACE)
 
 Each line is ✓ or ✗ with what to do when it fails. It only listens; it never moves the
 robot.
@@ -61,11 +63,26 @@ HINTS = {
     'tf_map': 'SLAM chưa chạy, hoặc AMCL chưa có vị trí ban đầu (Robot ở trạm / '
               '2D Pose Estimate / initial_station:=)',
     CAMERA_TOPIC: 'camera OAK-D chưa chạy trên robot, hoặc topic khác: '
-                  'ros2 run voice_person_perception camera_check',
+                  'ros2 run voice_person_perception camera_check. Robot đang trên dock: '
+                  'cấu hình TB4 có power_saver: true thì OAK-D tự tắt ảnh khi sạc',
     '/asr_status': 'asr_node chưa chạy (perception.launch.py / demo.launch.py) hoặc micro lỗi',
     '/navigation/status': 'navigation_client chưa chạy (mission.launch.py / demo.launch.py)',
     'nav_action': 'Nav2 chưa chạy xong: ros2 launch robot_bringup navigation.launch.py map:=...',
+    'wheels': 'bánh Create 3 đang bị khóa (đèn MTR tắt): tắt EStop trên menu màn hình robot '
+              'hoặc ros2 service call <ns>/e_stop irobot_create_msgs/srv/EStop '
+              '"{e_stop_on: false}"; đặt robot chạm sàn; vẫn tắt thì khởi động lại Create 3',
+    'cmd_vel': 'không node nào nghe cmd_vel: Create 3 / republisher chưa nối (namespace đúng '
+               'chưa? --ns), lệnh chạy sẽ không tới bánh',
 }
+
+
+def wheels_check(msg):
+    """/wheel_status (irobot_create_msgs/WheelStatus): wheels_enabled."""
+    if msg is None:
+        return Check('Bánh xe (MTR)', True, 'không có tin /wheel_status', required=False)
+    on = bool(getattr(msg, 'wheels_enabled', True))
+    return Check('Bánh xe (MTR)', on, 'đang bật' if on else 'BỊ KHÓA (wheels_enabled: false)',
+                 HINTS['wheels'])
 
 
 def station_checks(path):
@@ -116,8 +133,12 @@ def summarize(checks):
     return '\n'.join(lines), 1 if failed else 0
 
 
-def ros_checks(stage, timeout, camera=CAMERA_TOPIC):
+def ros_checks(stage, timeout, camera=CAMERA_TOPIC, ns=''):
     import rclpy
+
+    from robot_bringup.robot_ns import listen_tf
+    from robot_bringup.robot_ns import name as ns_name
+    R = lambda topic: ns_name(ns, topic)  # noqa: E731
     from nav_msgs.msg import OccupancyGrid, Odometry
     from rclpy.qos import (DurabilityPolicy, QoSProfile, ReliabilityPolicy,
                            qos_profile_sensor_data)
@@ -144,24 +165,27 @@ def ros_checks(stage, timeout, camera=CAMERA_TOPIC):
         topics += [(camera, Image, qos_profile_sensor_data),
                    ('/asr_status', String, 10),
                    ('/navigation/status', String, 10)]
+    own = ('/asr_status', '/navigation/status')   # the project's own topics: no namespace
     for topic, kind, qos in topics:
-        node.create_subscription(kind, topic, keep(topic), qos)
+        node.create_subscription(kind, topic if topic in own else R(topic), keep(topic), qos)
     dock = None
     try:
-        from irobot_create_msgs.msg import DockStatus
-        node.create_subscription(DockStatus, '/dock_status', keep('/dock_status'),
+        from irobot_create_msgs.msg import DockStatus, WheelStatus
+        node.create_subscription(DockStatus, R('/dock_status'), keep('/dock_status'),
+                                 qos_profile_sensor_data)
+        node.create_subscription(WheelStatus, R('/wheel_status'), keep('/wheel_status'),
                                  qos_profile_sensor_data)
         dock = True
     except ImportError:
         pass
     tf_buffer = None
     if stage != 'base':                  # mapping, navigation, demo
-        from tf2_ros import Buffer, TransformListener
+        from tf2_ros import Buffer
         tf_buffer = Buffer()
-        TransformListener(tf_buffer, node)
+        listen_tf(tf_buffer, node, ns)
 
     end = time.time() + timeout
-    while time.time() < end and len(got) < len(topics) + (1 if dock else 0):
+    while time.time() < end and len(got) < len(topics) + (2 if dock else 0):
         rclpy.spin_once(node, timeout_sec=0.1)
 
     checks = []
@@ -179,13 +203,18 @@ def ros_checks(stage, timeout, camera=CAMERA_TOPIC):
             detail = f'{i.width}x{i.height} ô, {i.width * i.resolution:.1f} x ' \
                      f'{i.height * i.resolution:.1f} m'
         hint = HINTS.get(CAMERA_TOPIC if topic == camera else topic, '')
-        checks.append(Check(topic, msg is not None, detail, hint))
+        checks.append(Check(topic if topic in own else R(topic), msg is not None, detail, hint))
     if dock:
         msg = got.get('/dock_status')
         checks.append(Check('/dock_status', True,
                             'không có tin' if msg is None else
                             ('đang trên dock: rời dock trước khi đi' if msg.is_docked
                              else 'không trên dock'), required=False))
+        checks.append(wheels_check(got.get('/wheel_status')))
+    # someone (Create 3 / its republisher) must listen to cmd_vel, else Nav2 drives nothing
+    listeners = node.count_subscribers(R('/cmd_vel'))
+    checks.append(Check(R('/cmd_vel'), listeners > 0, f'{listeners} node nghe', HINTS['cmd_vel'],
+                        required=False))
 
     if tf_buffer is not None:
         from rclpy.time import Time
@@ -204,7 +233,7 @@ def ros_checks(stage, timeout, camera=CAMERA_TOPIC):
     if stage in ('navigation', 'demo'):
         from lifecycle_msgs.srv import GetState
         for name in NAV_NODES:
-            client = node.create_client(GetState, f'/{name}/get_state')
+            client = node.create_client(GetState, R(f'/{name}/get_state'))
             label, ok = 'không thấy node', False
             if client.wait_for_service(timeout_sec=1.0):
                 future = client.call_async(GetState.Request())
@@ -216,9 +245,9 @@ def ros_checks(stage, timeout, camera=CAMERA_TOPIC):
                                 'Nav2 chưa khởi động xong hoặc lỗi: xem terminal Nav2'))
         from nav2_msgs.action import NavigateToPose
         from rclpy.action import ActionClient
-        client = ActionClient(node, NavigateToPose, '/navigate_to_pose')
+        client = ActionClient(node, NavigateToPose, R('/navigate_to_pose'))
         ok = client.wait_for_server(timeout_sec=timeout)
-        checks.append(Check('/navigate_to_pose', ok, 'sẵn sàng' if ok else 'không có',
+        checks.append(Check(R('/navigate_to_pose'), ok, 'sẵn sàng' if ok else 'không có',
                             HINTS['nav_action']))
     node.destroy_node()
     rclpy.shutdown()
@@ -232,12 +261,18 @@ def main(argv=None):
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--camera', default=CAMERA_TOPIC,
                     help='topic ảnh màu (image_topic của demo.launch.py)')
+    ap.add_argument('--ns', default='',
+                    help='namespace của robot (vd. robot2); mặc định $ROBOT_NAMESPACE')
     ap.add_argument('--stations', default=None,
                     help='destinations.yaml: kiểm mọi trạm đã có vị trí (stage demo)')
     args = ap.parse_args(argv)
     checks = env_checks()
     if checks[0].ok:
-        checks += ros_checks(args.stage, args.timeout, args.camera)
+        from robot_bringup.robot_ns import resolve
+        ns = resolve(args.ns)
+        if ns:
+            checks.append(Check('Namespace robot', True, f'/{ns}', required=False))
+        checks += ros_checks(args.stage, args.timeout, args.camera, ns)
     if args.stations:
         checks += station_checks(args.stations)
     elif args.stage == 'demo':

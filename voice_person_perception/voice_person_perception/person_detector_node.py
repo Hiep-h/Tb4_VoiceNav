@@ -22,6 +22,7 @@ from voice_person_perception.person_math import (
     scale_bbox,
     size_distance_m,
 )
+from voice_person_perception import robot_ns
 from voice_person_perception.ros_image import image_to_numpy, numpy_to_image
 
 
@@ -54,6 +55,9 @@ class PersonDetectorNode(Node):
         # camera lens height above the floor (TB4 OAK-D, measure yours); 0 = off
         self.declare_parameter('camera_height_m', 0.24)
         self.declare_parameter('debug_image', False)
+        # TurtleBot 4 started with namespace:=/robot2: '' = $ROBOT_NAMESPACE, 'none' = none.
+        # Only the camera topics move under it; /person_detections stays where it is.
+        self.declare_parameter('robot_ns', '')
 
         get = lambda name: self.get_parameter(name).value  # noqa: E731
         try:
@@ -73,17 +77,20 @@ class PersonDetectorNode(Node):
         self._persons = []
         self._persons_rx = 0.0
 
-        self.create_subscription(Image, get('image_topic'), self._on_image,
+        ns = robot_ns.resolve(get('robot_ns'))
+        R = lambda topic: robot_ns.name(ns, topic)  # noqa: E731
+        self._fx_warned = False
+        self.create_subscription(Image, R(get('image_topic')), self._on_image,
                                  qos_profile_sensor_data)
         if get('depth_topic') not in ('', 'none'):
-            self.create_subscription(Image, get('depth_topic'), self._on_depth,
+            self.create_subscription(Image, R(get('depth_topic')), self._on_depth,
                                      qos_profile_sensor_data)
         else:
             self.get_logger().info('Không có depth: khoảng cách ước lượng theo kích thước '
                                    'khung người (chỉ để thử, sai số lớn)')
         self._debug_pub = (self.create_publisher(Image, contract.PERSON_TOPIC + '/image', 2)
                            if get('debug_image') else None)
-        self.create_subscription(CameraInfo, get('camera_info_topic'), self._on_info,
+        self.create_subscription(CameraInfo, R(get('camera_info_topic')), self._on_info,
                                  qos_profile_sensor_data)
         self._pub = self.create_publisher(String, contract.PERSON_TOPIC, 10)
         self.create_timer(1.0 / float(get('publish_rate_hz')), self._publish)
@@ -160,6 +167,14 @@ class PersonDetectorNode(Node):
                 source = 'depth' if distance is not None else None
             if distance is None and get('size_fallback'):
                 # no depth, or depth has no value on this person (too close, holes)
+                if self._fx is None and not self._fx_warned:
+                    # the TB4 preview is a square crop: the full-frame hfov_deg makes fx too
+                    # small and every distance from the box size too short
+                    self._fx_warned = True
+                    self.get_logger().warn(
+                        'Chưa nhận CameraInfo (camera_info_topic, robot_ns?): khoảng cách theo '
+                        f"khung người dùng fx đoán từ hfov_deg={get('hfov_deg')}, có thể ngắn "
+                        'hơn thật nhiều (người ở xa vẫn báo gần, robot dừng)')
                 distance, source = size_distance_m(
                     box, frame.shape, fx, person_height_m=float(get('person_height_m')),
                     camera_height_m=float(get('camera_height_m')))

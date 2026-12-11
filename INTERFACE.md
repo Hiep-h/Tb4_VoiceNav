@@ -118,8 +118,12 @@ không nghe lại chính robot.
 
 ```json
 {"v":1,"stamp":12.3,"state":"listening","level":180.5,"threshold":250.0,
- "backend":"google","fallback":"whisper","backup_ready":true,"push_to_talk":true}
+ "backend":"google","fallback":"whisper","backup_ready":true,"backup_failed":false,
+ "push_to_talk":true}
 ```
+
+`backup_ready`: bộ dự phòng đã nạp xong (`null` khi không có dự phòng). `backup_failed`
+(thêm ở vòng 18): bộ dự phòng nạp lỗi, sẽ không sẵn sàng (khác với "đang nạp").
 
 `state`: `idle` (bấm-để-nói, chờ nút), `calibrating` (đo tiếng ồn), `listening` (chờ người nói),
 `speech` (đang có người nói), `recognizing` (đang nhận dạng), `muted` (bị `/asr_mute` tắt).

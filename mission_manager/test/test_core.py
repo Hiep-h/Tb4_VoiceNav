@@ -917,3 +917,43 @@ def test_order_waits_while_the_robot_turns_to_find_itself(mm):
     mm.localizing = False
     mm.tick()
     assert mm.active is not None
+
+
+# ----- vòng 18: F2 về sạc -----
+
+def test_auto_dock_station_uses_s_once_it_has_a_pose(clock):
+    mm = MissionCore({'A': True, 'B': True, 'S': False}, clock=clock, session='t',
+                     dock_station='auto')
+    assert mm.dock_station is None                  # S not marked yet: Dock where it is
+    mm.on_dock_status(False, True)
+    mm.handle({'intent': 'GO_DOCK'}, AN)
+    assert mm.pop_outbox() == [{'action': 'DOCK'}]
+    mm.on_dock_result('DOCK', True)
+    mm.on_dock_status(False)
+    mm.stations['S'] = True                         # S marked in the station window
+    assert mm.dock_station == 'S' and mm.snapshot()['dock_station'] == 'S'
+    mm.handle({'intent': 'GO_DOCK'}, AN)
+    assert nav_last(mm)['station_id'] == 'S' and mm.power['task'] == 'TO_DOCK'
+
+
+def test_no_dock_station_and_dock_not_visible_does_not_dock_blind(mm):
+    """Dock from the middle of the room: Create 3 turns on the spot and gives up."""
+    mm.on_dock_status(False, False)
+    mm.handle({'intent': 'GO_DOCK'}, AN)
+    assert mm.pop_outbox() == [] and mm.power['task'] is None
+    assert 'không thấy tia' in mm.events[-1][1]
+    mm.on_dock_status(False, True)                  # in front of the dock: allowed
+    mm._dock_retry_at = 0.0
+    mm.handle({'intent': 'GO_DOCK'}, AN)
+    assert mm.pop_outbox() == [{'action': 'DOCK'}]
+
+
+def test_failed_dock_after_the_dock_station_says_what_to_check(clock):
+    mm = dock_mm(clock)
+    mm.on_dock_status(False, False)
+    mm.handle({'intent': 'GO_DOCK'}, AN)
+    nav_done(mm)
+    assert mm.pop_outbox()[-1] == {'action': 'DOCK'}     # at S: Create 3 searches itself
+    mm.on_dock_result('DOCK', False)
+    text = mm.events[-1][1]
+    assert 'Đã tới trạm S' in text and 'KHÔNG thấy' in text and 'đánh dấu lại' in text

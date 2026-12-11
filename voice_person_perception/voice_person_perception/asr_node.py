@@ -84,7 +84,13 @@ class AsrNode(Node):
 
         def on_backup_ready(error):
             if error:
-                log.error(f'Không nạp được {fallback} dự phòng: {error}. Chỉ dùng {backend}.')
+                hint = ''
+                if 'model.bin' in str(error) or 'Unable to open' in str(error):
+                    # a download cut halfway leaves a broken model in the cache
+                    hint = (' File mô hình hỏng (tải dở): xóa thư mục ~/.cache/huggingface/hub/'
+                            'models--Systran--faster-whisper-* rồi chạy lại để tải lại.')
+                log.error(f'Không nạp được {fallback} dự phòng: {error}. Chỉ dùng {backend}.'
+                          + hint)
             else:
                 log.info(f'{fallback} dự phòng đã sẵn sàng')
 
@@ -232,11 +238,12 @@ class AsrNode(Node):
     def _publish_status(self):
         fallback = self._names[1] if self._names[1] not in ('', 'none', self._names[0]) else ''
         ready = getattr(self._backend, 'backup_ready', None) if fallback else None
+        failed = bool(getattr(self._backend, 'backup_failed', False)) if fallback else False
         msg = String()
         msg.data = contract.dumps(contract.make_asr_status(
             self.get_clock().now().nanoseconds * 1e-9, self.state(),
             self._vad.last_level, self._vad.threshold, self._names[0], fallback,
-            ready, self._ptt))
+            ready, self._ptt, failed))
         self._status_pub.publish(msg)
 
     def _work(self):

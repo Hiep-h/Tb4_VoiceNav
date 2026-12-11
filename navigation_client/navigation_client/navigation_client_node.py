@@ -18,6 +18,7 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 from navigation_client import core, protocol
+from navigation_client import robot_ns
 from navigation_client.stations import default_stations_file, load_stations
 
 
@@ -100,6 +101,8 @@ class NavigationClientNode(Node):
         super().__init__('navigation_client')
         self.declare_parameter('stations_file', 'auto')
         self.declare_parameter('action_name', '/navigate_to_pose')
+        # TurtleBot 4 started with namespace:=/robot2: '' = $ROBOT_NAMESPACE, 'none' = none
+        self.declare_parameter('robot_ns', '')
         # dynamic typing: goal_timeout_s:=120 (an int from the command line) must not crash
         from rcl_interfaces.msg import ParameterDescriptor
         loose = ParameterDescriptor(dynamic_typing=True)
@@ -116,7 +119,8 @@ class NavigationClientNode(Node):
         self._mtime = os.path.getmtime(path)
         stations = load_stations(path)
 
-        self.backend = Nav2Backend(self, get('action_name'))
+        action = robot_ns.name(robot_ns.resolve(get('robot_ns')), get('action_name'))
+        self.backend = Nav2Backend(self, action)
         clock = lambda: self.get_clock().now().nanoseconds * 1e-9  # noqa: E731
         self.core = core.NavigationCore(stations, self.backend, clock,
                                         goal_timeout_s=float(get('goal_timeout_s')),
@@ -135,7 +139,7 @@ class NavigationClientNode(Node):
             + (f"; chưa đánh dấu: {', '.join(missing)}" if missing else '')
             + f' (file {path})')
         if not self.client_ready(timeout=2.0):
-            self.get_logger().warn(f"Chưa thấy Nav2 ({get('action_name')}); "
+            self.get_logger().warn(f"Chưa thấy Nav2 ({action}); "
                                    'lệnh đi sẽ báo NAV2_UNAVAILABLE cho đến khi Nav2 chạy')
 
     def client_ready(self, timeout):

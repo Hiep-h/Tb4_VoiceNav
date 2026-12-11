@@ -47,6 +47,11 @@
     <strong>Mất kết nối với robot</strong>
     <span id="offline-text">Trang không nhận được dữ liệu. Kiểm tra wifi và máy đang chạy demo.launch.py.</span>
   </div>
+  <div id="wheels-banner" class="offline-banner" role="alert" hidden>
+    <strong>Bánh xe bị khóa</strong>
+    <span>Create 3 báo wheels_enabled: false (đèn MTR tắt): robot không chạy dù có lệnh. Tắt
+      EStop trên menu màn hình robot, đặt robot chạm sàn; vẫn khóa thì khởi động lại Create 3.</span>
+  </div>
   <div id="nav2-banner" class="offline-banner" role="alert" hidden>
     <strong>Nav2 không hoạt động</strong>
     <span id="nav2-text"></span>
@@ -105,6 +110,7 @@
 
       <article class="card operator-only" id="card-create">
         <div class="card-head"><h2>Tạo đơn giao</h2></div>
+        <p id="match-warn" class="warn" hidden></p>
         <form id="create-form" class="create">
           <label>Lấy hàng ở<select id="sel-src" required></select></label>
           <span class="arrow" aria-hidden="true">→</span>

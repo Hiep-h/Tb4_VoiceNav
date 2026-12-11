@@ -3,7 +3,7 @@
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 
 
@@ -50,6 +50,10 @@ def generate_launch_description():
                               description='Phát ảnh có khung người (/person_detections/image)'),
     ]
     return LaunchDescription(args + [
+        DeclareLaunchArgument('robot_ns', default_value=EnvironmentVariable(
+            'ROBOT_NAMESPACE', default_value=''),
+            description='Namespace của robot (vd. robot2); mặc định lấy $ROBOT_NAMESPACE, '
+                        'none = không có'),
         Node(package='voice_person_perception', executable='asr_node', name='asr_node',
              output='screen', parameters=[{
                  'backend': LaunchConfiguration('backend'),
@@ -77,6 +81,7 @@ def generate_launch_description():
                  'depth_topic': LaunchConfiguration('depth_topic'),
                  'camera_info_topic': LaunchConfiguration('camera_info_topic'),
                  'debug_image': LaunchConfiguration('debug_image'),
+                 'robot_ns': LaunchConfiguration('robot_ns'),
              }]),
         Node(package='voice_person_perception', executable='voice_gui', name='voice_gui',
              output='screen', condition=IfCondition(LaunchConfiguration('gui')),

@@ -9,7 +9,7 @@
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 
 
@@ -47,8 +47,9 @@ def generate_launch_description():
         DeclareLaunchArgument('require_login', default_value='false',
                               description='true: phải đăng nhập (3 vai trò); false: ai mở '
                                           'web cũng điều khiển được'),
-        DeclareLaunchArgument('dock_station', default_value='none',
-                              description='Trạm đánh dấu ngay trước dock sạc (vd. S)'),
+        DeclareLaunchArgument('dock_station', default_value='auto',
+                              description='Trạm ngay trước dock sạc. auto: dùng S nếu S đã '
+                                          'có vị trí; none: gọi Dock tại chỗ'),
         DeclareLaunchArgument('low_battery_pct', default_value='15.0',
                               description='Pin dưới mức này: không nhận đơn mới, về sạc'),
         DeclareLaunchArgument('dock_when_idle_s', default_value='0.0',
@@ -60,6 +61,10 @@ def generate_launch_description():
         DeclareLaunchArgument('sim', default_value='false',
                               description='Nav2 giả (fake_nav2_server), không cần robot'),
         DeclareLaunchArgument('speed', default_value='0.4', description='Tốc độ robot giả (m/s)'),
+        DeclareLaunchArgument('robot_ns', default_value=EnvironmentVariable(
+            'ROBOT_NAMESPACE', default_value=''),
+            description='Namespace của robot (vd. robot2); mặc định lấy $ROBOT_NAMESPACE, '
+                        'none = không có'),
 
         Node(package='mission_manager', executable='mission_manager', name='mission_manager',
              output='screen', parameters=[{
@@ -81,11 +86,13 @@ def generate_launch_description():
                  'low_battery_pct': arg('low_battery_pct'),
                  'dock_when_idle_s': arg('dock_when_idle_s'),
                  'open_browser': arg('open_browser'),
+                 'robot_ns': arg('robot_ns'),
              }]),
         Node(package='navigation_client', executable='navigation_client',
              name='navigation_client', output='screen',
              condition=IfCondition(arg('nav_client')),
-             parameters=[{'stations_file': arg('stations_file')}]),
+             parameters=[{'stations_file': arg('stations_file'),
+                          'robot_ns': arg('robot_ns')}]),
         Node(package='navigation_client', executable='fake_nav2_server', name='fake_nav2_server',
              output='screen', condition=IfCondition(arg('sim')),
              parameters=[{'speed': arg('speed')}]),

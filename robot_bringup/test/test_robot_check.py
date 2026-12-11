@@ -46,3 +46,13 @@ def test_battery_low_is_a_warning_only_for_demo():
     assert rc.battery_check(25.0, 'base').ok
     assert rc.battery_check(80.0, 'demo').ok
     assert rc.battery_check(None, 'demo').ok
+
+
+def test_wheels_check_flags_locked_wheels():
+    class Msg:
+        wheels_enabled = False
+    c = rc.wheels_check(Msg())
+    assert not c.ok and 'KHÓA' in c.detail and 'EStop' in c.hint
+    Msg.wheels_enabled = True
+    assert rc.wheels_check(Msg()).ok
+    assert rc.wheels_check(None).ok and not rc.wheels_check(None).required

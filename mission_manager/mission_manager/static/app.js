@@ -398,7 +398,15 @@ function renderCreate() {
 
 $('#pose-form').addEventListener('submit', async ev => {
   ev.preventDefault();
-  if (!$('#sel-pose').value) return;
+  const sid = $('#sel-pose').value;
+  if (!sid) return;
+  // one click overwrote a good fix (laser on the walls) with an old station pose: ask first
+  const m = snap.match;
+  const good = typeof m === 'number' && m >= 0.5;
+  const warn = good ? `\n\nĐang khớp tường ${Math.round(m * 100)}%: vị trí hiện tại có vẻ ĐÚNG, ` +
+    'đặt lại sẽ ghi đè nó.' : '';
+  if (!window.confirm(`Báo robot đang đứng ĐÚNG ở trạm ${sid}, đúng hướng như lúc lưu trạm?` +
+                      warn)) return;
   try {
     const r = await api('POST', '/api/robot/initial_pose', { station: $('#sel-pose').value });
     toast(r.reason, 'ok');
@@ -502,6 +510,7 @@ function renderUrl() {
 
 function renderLocalize() {
   // Nav2 that takes no goal: say so, not "the station is blocked"
+  $('#wheels-banner').hidden = snap.wheels !== false;
   const bad = snap.nav2 && snap.nav2 !== 'active';
   $('#nav2-banner').hidden = !bad;
   if (bad) {
@@ -509,6 +518,13 @@ function renderLocalize() {
       'Tắt lệnh demo / Nav2 rồi chạy lại, kiểm tra không có 2 Nav2 cùng chạy.';
   }
   const m = snap.match;
+  // low match: the robot is probably not where the map says, an order would go wrong
+  const lost = typeof m === 'number' && m < 0.35;
+  $('#match-warn').hidden = !lost;
+  if (lost) {
+    $('#match-warn').textContent = `Khớp tường chỉ ${Math.round(m * 100)}%: robot có thể đang lệch ` +
+      'map. Đặt lại vị trí (dưới bản đồ) trước khi tạo đơn.';
+  }
   const chip = $('#match-chip');
   chip.hidden = m === null || m === undefined;
   if (!chip.hidden) {
@@ -621,7 +637,11 @@ function renderVoiceRobot() {
       btn.dataset.on = a.state === 'muted' ? 'true' : 'false';
     }
     btn.disabled = !snap.listen_available || a.state === 'recognizing';
-    $('#asr-info').textContent = `${a.backend}${a.fallback && a.fallback !== 'none' ? ` (dự phòng ${a.fallback})` : ''}` +
+    // backup engine: ready / still loading (Whisper downloads ~500 MB once) / failed
+    const backup = !a.fallback || a.fallback === 'none' ? ''
+      : a.backup_failed ? ` (dự phòng ${a.fallback} lỗi)`
+        : a.backup_ready === false ? ` (đang nạp ${a.fallback})` : ` (dự phòng ${a.fallback})`;
+    $('#asr-info').textContent = `${a.backend}${backup}` +
       `${a.push_to_talk ? ' · bấm-để-nói' : ' · luôn nghe'}`;
   } else {
     pill.textContent = 'Không có micro';

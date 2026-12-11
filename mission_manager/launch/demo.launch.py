@@ -45,7 +45,7 @@ def nav_actions(arg, condition):
                 include('turtlebot4_navigation', 'nav2.launch.py', {}, condition)]
     return [include('robot_bringup', 'navigation.launch.py',
                     {'map': arg('map'), 'max_speed': arg('max_speed'),
-                     'max_turn': arg('max_turn')}, condition)]
+                     'max_turn': arg('max_turn'), 'namespace': arg('robot_ns')}, condition)]
 
 
 def generate_launch_description():
@@ -56,6 +56,10 @@ def generate_launch_description():
             description='Map đã lưu (nút Lưu map), hoặc bản lab_clean.yaml của map_clean'),
         DeclareLaunchArgument('stations_file', default_value='auto',
                               description='destinations.yaml đã đánh dấu trạm trên map này'),
+        DeclareLaunchArgument('robot_ns', default_value=EnvironmentVariable(
+            'ROBOT_NAMESPACE', default_value=''),
+            description='Namespace của robot (vd. robot2); mặc định lấy $ROBOT_NAMESPACE, '
+                        'none = không có'),
         DeclareLaunchArgument('initial_station', default_value='none',
                               description='Robot bắt đầu đứng ở trạm này: tự đặt vị trí, '
                                           'không cần RViz'),
@@ -105,8 +109,9 @@ def generate_launch_description():
                               description='auto | gtts (cần mạng lần đầu) | espeak (offline)'),
         DeclareLaunchArgument('require_login', default_value='false',
                               description='true: phải đăng nhập web'),
-        DeclareLaunchArgument('dock_station', default_value='none',
-                              description='Trạm ngay trước dock sạc, để tự về sạc'),
+        DeclareLaunchArgument('dock_station', default_value='auto',
+                              description='Trạm ngay trước dock sạc. auto: dùng S nếu S đã '
+                                          'có vị trí; none: gọi Dock tại chỗ'),
         DeclareLaunchArgument('dock_when_idle_s', default_value='0.0',
                               description='> 0: rảnh ngần ấy giây thì tự về sạc'),
         DeclareLaunchArgument('max_speed', default_value='0.15',
@@ -145,6 +150,7 @@ def generate_launch_description():
             'depth_topic': arg('depth_topic'),
             'camera_info_topic': arg('camera_info_topic'),
             'debug_image': 'true',
+            'robot_ns': arg('robot_ns'),
         }, IfCondition(arg('perception'))),
         include('mission_manager', 'mission.launch.py', {
             'stations_file': arg('stations_file'),
@@ -158,6 +164,7 @@ def generate_launch_description():
             'dock_station': arg('dock_station'),
             'dock_when_idle_s': arg('dock_when_idle_s'),
             'open_browser': arg('open_browser'),
+            'robot_ns': arg('robot_ns'),
         }),
         Node(package='voice_person_perception', executable='tts_node', name='tts_node',
              output='screen', condition=IfCondition(arg('tts')),

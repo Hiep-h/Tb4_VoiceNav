@@ -76,6 +76,7 @@ class Bridge:
         self.scan = None              # [[x, y], ...] laser points on the map, a few hundred
         self.match = None             # share of them on a map wall (0..1)
         self.nav2 = None              # bt_navigator lifecycle state: 'active', 'inactive', ...
+        self.wheels = None            # Create 3 /wheel_status wheels_enabled (None = unknown)
         self.web_urls = {}            # {'local', 'lan'}: shown on the page for phones
         # orders left running when the program stopped: closed as FAILED, shown on the web
         # until an operator clears them (goods may still be on the tray)
@@ -186,10 +187,10 @@ class Bridge:
             self.seen['battery'] = self.clock()
             self.core.on_battery(percent, charging)
 
-    def feed_dock_status(self, docked):
+    def feed_dock_status(self, docked, visible=None):
         with self.lock:
             self.seen['dock'] = self.clock()
-            self.core.on_dock_status(docked)
+            self.core.on_dock_status(docked, visible)
 
     def feed_dock_result(self, action, ok):
         with self.lock:
@@ -322,6 +323,16 @@ class Bridge:
         with self.lock:
             self.nav2 = state
 
+    def set_wheels(self, enabled):
+        """Create 3 /wheel_status: False = wheels locked (MTR light off), Nav2 drives
+        nothing."""
+        with self.lock:
+            if enabled is False and self.wheels is not False:
+                self.core._log('Bánh Create 3 bị khóa (wheels_enabled: false): robot không chạy')
+            elif enabled and self.wheels is False:
+                self.core._log('Bánh Create 3 đã bật lại')
+            self.wheels = None if enabled is None else bool(enabled)
+
     def _localize_must_stop(self):
         core = self.core
         if core.estop:
@@ -402,6 +413,7 @@ class Bridge:
                 'scan': self.scan if now - self.seen.get('scan', -1e9) <= 2.0 else None,
                 'match': self.match if now - self.seen.get('scan', -1e9) <= 2.0 else None,
                 'nav2': self.nav2,
+                'wheels': self.wheels,
                 'time': now,
             })
             return snap

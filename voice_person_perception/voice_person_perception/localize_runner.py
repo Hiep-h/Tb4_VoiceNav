@@ -72,7 +72,10 @@ def amcl_listens(publisher):
 
 
 class LocalizeRunner:
-    def __init__(self, node, tf_buffer, report, map_frame='map', spins=2):
+    def __init__(self, node, tf_buffer, report, map_frame='map', spins=2, ns=''):
+        """ns: robot namespace ('robot2'), see robot_ns."""
+        from voice_person_perception.robot_ns import name as ns_name
+        R = lambda topic: ns_name(ns, topic)  # noqa: E731
         from geometry_msgs.msg import PoseWithCovarianceStamped
         from rclpy.qos import qos_profile_sensor_data
         from sensor_msgs.msg import LaserScan
@@ -89,29 +92,30 @@ class LocalizeRunner:
         self._overlay_msg = None
         self.overlay = (None, None)
         self._Empty = Empty
-        self._reinit = node.create_client(Empty, '/reinitialize_global_localization')
+        self._reinit = node.create_client(Empty, R('/reinitialize_global_localization'))
         self._PoseCov = PoseWithCovarianceStamped
-        self._initial_pub = node.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
+        self._initial_pub = node.create_publisher(PoseWithCovarianceStamped,
+                                                  R('/initialpose'), 10)
         self._near = None          # (x, y, yaw, station id) of the current search, or None
         self._near_due = None      # (time, reinit seq): when AMCL has taken /initialpose
-        self._nomotion = node.create_client(Empty, '/request_nomotion_update')
+        self._nomotion = node.create_client(Empty, R('/request_nomotion_update'))
         self._spin_client = self._Spin = None
         try:
             from nav2_msgs.action import Spin
             from rclpy.action import ActionClient
             self._Spin = Spin
-            self._spin_client = ActionClient(node, Spin, '/spin')
+            self._spin_client = ActionClient(node, Spin, R('/spin'))
         except ImportError:
             pass
         self._clear = []
         try:
             from nav2_msgs.srv import ClearEntireCostmap
             self._clear = [(node.create_client(ClearEntireCostmap, name), ClearEntireCostmap)
-                           for name in COSTMAP_SERVICES]
+                           for name in map(R, COSTMAP_SERVICES)]
         except ImportError:
             pass
-        node.create_subscription(PoseWithCovarianceStamped, '/amcl_pose', self._on_pose, 10)
-        node.create_subscription(LaserScan, '/scan', self._on_scan, qos_profile_sensor_data)
+        node.create_subscription(PoseWithCovarianceStamped, R('/amcl_pose'), self._on_pose, 10)
+        node.create_subscription(LaserScan, R('/scan'), self._on_scan, qos_profile_sensor_data)
 
     # ----- inputs -----
 

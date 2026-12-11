@@ -316,7 +316,9 @@ robot tự lùi ra trước dock) và dừng lại:
 - đã có S mà AMCL chưa biết robot ở đâu: robot được đặt ở S ("gốc") ngay khi Nav2 sẵn sàng,
   không cần I/R.
 Phím **K** lưu S bằng tay (vị trí robot hiện tại). Chạy cả hệ thống: rời dock rồi
-`demo.launch.py ... initial_station:=S dock_station:=S`. Nói "về sạc" (hoặc pin <
+`demo.launch.py ... initial_station:=S` (`dock_station` mặc định `auto`: dùng S khi S đã có vị
+trí; `dock_station:=none` = gọi Dock tại chỗ; chưa có S mà robot không thấy dock thì từ chối,
+không xoay mò giữa phòng). Nói "về sạc" (hoặc pin <
 `low_battery_pct`) thì robot đi tới S rồi Create 3 tự vào dock.
 
 **Chạy Nav2 [2]** → báo AMCL robot ở đâu: chọn trạm robot đang đứng bấm **Ở trạm [I]**, hoặc
@@ -675,6 +677,15 @@ thì xóa khỏi bảng.
 | Soi giao diện B9 (vòng 14) | Viền đen quanh bản đồ cửa sổ trạm quá dày, giảm còn 1–2 px | Không sửa | Đó không phải viền vẽ thêm mà là chính ô tường của map (dữ liệu `/map`), map mẫu có tường dày 1 ô = 0,1 m. Làm mỏng là sửa sai dữ liệu |
 | Soi giao diện A16 (vòng 14) | Dải vàng "Pin yếu, nên cho robot về sạc" trên web | Chờ nhóm quyết | Thêm chức năng, không phải sửa giao diện. Hiện pin dưới ngưỡng `low_battery_pct` thì mission_manager đã tự cho robot về sạc và không nhận đơn mới; chip pin đỏ và câu trong chip đã báo |
 | Thiết kế lại mission 1b (vòng 16) | Nhãn trạm đích trên bản đồ: nền xanh `#18a058`, chữ trắng | Đồng ý một phần: giữ nền xanh, chữ đổi sang `#0b1220` | Chữ trắng trên `#18a058` chỉ đạt 3,4:1, dưới mức 4,5:1 mà chính bản đề xuất yêu cầu cho chữ 12 px; chữ đậm tối đạt 5,5:1 ở cả hai chế độ. Không đổi màu nền vì `#18a058` là màu an toàn "đích hiện tại" dùng chung với chú giải và đường đi. |
+| F2 ý 3 (vòng 18) | Khi về sạc, cho Nav2 đỗ ở S quay mặt **vào** dock (`yaw_S + π`) | Không sửa | Theo tài liệu Create 3, `/undock` lùi ra rồi tự xoay 180°, và `/dock` **tự tìm dock quanh robot** trước khi vào. Đỗ quay lưng vào dock là đúng cách iRobot thiết kế. Muốn đỗ hướng khác thì phải gửi hướng riêng cho Nav2, tức đổi giao diện `/navigation/command` (chỉ có `station_id`), mà file giao diện của nhóm không được sửa. Nguyên nhân "xoay tại chỗ rồi dừng" đã sửa ở ý 1 (`dock_station` mặc định `auto`) và ý 2 (chưa có S mà không thấy dock thì từ chối; tới S mà không vào được thì báo rõ cần kiểm tra gì) |
+| F2 ý 4 (vòng 18) | Tới S mà không thấy dock thì xoay chậm tìm `dock_visible` rồi mới gọi `/dock` | Không sửa | `/dock` của Create 3 đã tự tìm quanh nó. Tự xoay thêm trước đó là lặp việc, lại thêm một lần robot quay không có Nav2 kiểm vật cản |
+| F3 (vòng 18) | Tự phát hiện namespace bằng cách dò ROS graph (`/<ns>/scan`) | Làm cách khác: tham số `robot_ns`, trống thì lấy `$ROBOT_NAMESPACE` | Dò graph lúc vừa bật dễ sai qua wifi/Discovery Server (robot chưa hiện kịp thì chọn "không namespace"). `ROBOT_NAMESPACE` do chính setup.bash của TB4 đặt, nên vẫn tự động mà không đoán |
+| F3 (vòng 18) | Namespace cho `voice_gui`, `waypoint_marker` | Để sau | Hai công cụ cũ, demo không dùng (đã có web và cửa sổ trạm) |
+| F4 ý b (vòng 18) | Chỉ phanh khi khoảng cách đo bằng depth (bỏ ước lượng theo khung người khi thiếu depth) | Không sửa | Robot chở hàng phải dừng khi có người; tắt ước lượng thì mất depth là robot **không dừng vì người**, nguy hiểm hơn dừng nhầm. Nhánh trả 0,3 m chỉ chạy khi mất cả đầu lẫn chân: camera cao 0,24 m, nhìn dọc khoảng ±27°, nên chân còn trong khung tới khi người cách dưới khoảng 0,5 m (người cách 1,5–2,5 m rơi vào nhánh "theo chân", không phải 0,3 m). Lỗi thật là thiếu CameraInfo nên fx đoán theo `hfov_deg` của khung rộng trong khi ảnh preview là khung vuông cắt giữa, làm mọi khoảng cách ngắn đi. Đã sửa: topic camera theo namespace, và log cảnh báo khi phải đoán fx |
+| F5 (vòng 18) | `local_costmap` `origin_z: -0.3`, `z_voxels: 22` | Không sửa | Nav2 ghi rõ `z_voxels` tối đa 16 (mỗi cột voxel là một số 32 bit). Điểm thấp hơn `origin_z` thì Nav2 đã tự đặt vào lớp thấp nhất (mã `voxel_layer.cpp`), không bị bỏ |
+| F5 (vòng 18) | `bond_timeout: 20.0` cho `lifecycle_manager` trong `nav2_limited.yaml` | Không sửa | `navigation_launch.py` của nav2_bringup (Humble) chỉ truyền `use_sim_time`, `autostart`, `node_names` cho lifecycle manager, không đọc file params, nên sửa yaml không có tác dụng. Chưa có log sự cố #04 để biết có đúng do bond hết hạn không |
+| F9 (vòng 18) | `robot_check` kiểm trùng `/tf_static` | Để sau | Cần log thật để biết trùng kiểu nào (hai `robot_state_publisher`?). Bánh khóa (`wheels_enabled`) và có node nghe `cmd_vel` đã thêm |
+| F10 (vòng 18) | Ghi chú `power_saver` trên thẻ Camera của web | Chỉ ghi ở `robot_check` và HUONG_DAN | Web không biết robot bật `power_saver` hay không; ghi trên thẻ khi đang ở dock dễ đổ nhầm nguyên nhân mất ảnh |
 
 ## Phát triển và cập nhật lên repo nhóm
 
