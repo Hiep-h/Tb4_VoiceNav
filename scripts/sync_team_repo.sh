@@ -52,10 +52,10 @@ done
 # trong repo nhóm; hướng dẫn cho người mới ở thư mục gốc repo nhóm
 voice_dir=$(printf '%s\n' "${ci_args[@]}" | sed -n 's/^voice_person_perception=//p')
 for pair in "README.md:$voice_dir/README.md" "requirements.txt:$voice_dir/requirements.txt" \
-            "HUONG_DAN_CHAY.md:HUONG_DAN_CHAY.md"; do
+            "HUONG_DAN_CHAY.md:HUONG_DAN_CHAY.md" "docs/HRI_DANH_GIA.md:docs/HRI_DANH_GIA.md"; do
   from=${pair%%:*}; to=${pair#*:}
   echo "== $from -> $to"
-  [ -n "${DRY:-}" ] || cp "$SRC/$from" "$to"
+  [ -n "${DRY:-}" ] || { mkdir -p "$(dirname "$to")"; cp "$SRC/$from" "$to"; }
 done
 
 echo "== CI: .github/workflows/ci.yml (đường dẫn theo repo nhóm)"
