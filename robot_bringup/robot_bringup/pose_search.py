@@ -86,7 +86,7 @@ class DistanceField:
             gy[inside] = -ddv / self.res            # rows grow downwards
         return d, gx, gy, inside
 
-    def free_at(self, x, y, clearance=0.12):
+    def free_at(self, x, y, clearance=0.08):
         """The robot's centre is on a known free cell, not touching a wall."""
         col = int(math.floor((x - self.ox) / self.res))
         row = int(math.floor(self.h - (y - self.oy) / self.res))
@@ -172,13 +172,18 @@ def search(field, pts, center, xy=0.6, yaw=0.5, xy_step=0.05, yaw_step=math.radi
     fx, fy = _grid(coarse[0], 2 * xy_step, xy_step / 5), _grid(coarse[1], 2 * xy_step, xy_step / 5)
     fyaw = _grid(coarse[2], 2 * yaw_step, yaw_step / 4)
     fine = _costs(field, pts, fx, fy, fyaw)
+    for j, y in enumerate(fy):                # same rule as the coarse grid (R22.4)
+        for i, x in enumerate(fx):
+            if not field.free_at(x, y):
+                fine[:, j, i] += CAP_M
     k2, j2, i2 = np.unravel_index(int(np.argmin(fine)), fine.shape)
     best = (float(fx[i2]), float(fy[j2]), math.atan2(math.sin(fyaw[k2]), math.cos(fyaw[k2])))
     best_cost = float(fine[k2, j2, i2])
     if refine_fit:
         sharp, rms = refine(field, pts, best)
         # keep the sharper pose only if it stays close (a bad start can run off)
-        if rms is not None and math.hypot(sharp[0] - best[0], sharp[1] - best[1]) < 0.1 and \
+        if rms is not None and field.free_at(sharp[0], sharp[1]) and \
+                math.hypot(sharp[0] - best[0], sharp[1] - best[1]) < 0.1 and \
                 abs(math.atan2(math.sin(sharp[2] - best[2]), math.cos(sharp[2] - best[2]))) < 0.1:
             best = sharp
             best_cost = cost_at(field, pts, sharp)
@@ -228,6 +233,34 @@ def refine(field, pts, pose, iterations=20, near_m=0.25):
     return (x, y, math.atan2(math.sin(yaw), math.cos(yaw))), rms
 
 
+def through_wall_ratio(field, pts, pose, margin=0.25, samples=8):
+    """Share of laser rays that pass THROUGH a wall of the map on their way to the point
+    (sampled from margin after the robot to margin before the hit). The distance field
+    only checks where a ray ends: a map that shares the outer walls with the real room
+    still "fits" (74 % in a test); its rays then cross walls that the real room does not
+    have. A right pose gives ~0; a wrong map many."""
+    x, y, yaw = pose
+    c, s = math.cos(yaw), math.sin(yaw)
+    px = x + c * pts[:, 0] - s * pts[:, 1]
+    py = y + s * pts[:, 0] + c * pts[:, 1]
+    r = np.hypot(pts[:, 0], pts[:, 1])
+    ok = r > 2 * margin + field.res
+    if not ok.any():
+        return 0.0
+    t = np.linspace(0.0, 1.0, samples)[None, :]
+    frac0 = (margin / r[ok])[:, None]
+    frac1 = (1.0 - margin / r[ok])[:, None]
+    f = frac0 + (frac1 - frac0) * t                       # (n, samples)
+    sx = x + (px[ok, None] - x) * f
+    sy = y + (py[ok, None] - y) * f
+    col = np.floor((sx - field.ox) / field.res).astype(np.int64)
+    row = np.floor(field.h - (sy - field.oy) / field.res).astype(np.int64)
+    inside = (col >= 0) & (col < field.w) & (row >= 0) & (row < field.h)
+    wall = np.zeros(sx.shape, bool)
+    wall[inside] = field.grey[row[inside], col[inside]] <= WALL_MAX_GREY
+    return float(wall.any(axis=1).mean())
+
+
 def dock_guess_from_station(sx, sy, syaw, back_m=0.35):
     """Docked pose from station S (S faces away from the dock, the docked robot faces
     the dock, back_m behind S)."""
@@ -240,10 +273,15 @@ def dock_guess_from_station(sx, sy, syaw, back_m=0.35):
 SAVE_FILE = '~/.tb4_mission/dock_pose.json'
 
 
-def map_key(info):
-    """Same map = same size, resolution and origin."""
+def map_key(info, data=None):
+    """Same map = same size, resolution, origin and (with data) same cells: a map drawn
+    again with the same frame is another map (R22.4)."""
     o = info.origin.position
-    return f'{info.width}x{info.height}@{info.resolution:.3f}({o.x:.2f},{o.y:.2f})'
+    key = f'{info.width}x{info.height}@{info.resolution:.3f}({o.x:.2f},{o.y:.2f})'
+    if data is not None:
+        import zlib
+        key += f'#{zlib.crc32(np.asarray(data, dtype=np.int8).tobytes()):08x}'
+    return key
 
 
 def load_saved(key, path=SAVE_FILE):
@@ -268,6 +306,45 @@ def save(key, pose, path=SAVE_FILE):
     tmp = path + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(data, f, indent=1)
+    os.replace(tmp, path)
+
+
+def stations_dock_pose(stations_file):
+    """dock_pose: {x, y, yaw} at the top of the stations file (shared by the team through
+    the file), or None."""
+    import yaml
+    try:
+        with open(os.path.expanduser(stations_file), encoding='utf-8') as f:
+            p = (yaml.safe_load(f) or {}).get('dock_pose')
+        return (float(p['x']), float(p['y']), float(p['yaw'])) if p else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def save_to_stations(stations_file, pose):
+    """Write dock_pose at the top of the stations file, keeping everything else (and a
+    .bak of the first version)."""
+    import shutil
+
+    import yaml
+    path = os.path.expanduser(stations_file)
+    with open(path, encoding='utf-8') as f:
+        text = f.read()
+    data = yaml.safe_load(text) or {}
+    data['dock_pose'] = {'x': round(pose[0], 3), 'y': round(pose[1], 3),
+                         'yaw': round(pose[2], 4)}
+    if not os.path.isfile(path + '.bak'):
+        shutil.copyfile(path, path + '.bak')
+    header = ''
+    for line in text.splitlines():               # the comment block at the top only
+        if not line.startswith('#'):
+            break
+        header += line + '\n'
+    body = yaml.safe_dump(data, allow_unicode=True, sort_keys=False,
+                          default_flow_style=None, width=100)
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write(header + body)
     os.replace(tmp, path)
 
 

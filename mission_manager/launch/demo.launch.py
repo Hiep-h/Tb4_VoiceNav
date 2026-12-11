@@ -204,6 +204,9 @@ def generate_launch_description():
             'use_sim_time': arg('use_sim_time'),
             'faces_dir': arg('faces_dir'),
             'face_verify': arg('face'),
+            'dock_localize': PythonExpression(["'true' if '", arg('localize_on_dock'),
+                                               "'.lower() == 'true' and '", arg('sim'),
+                                               "'.lower() != 'true' else 'false'"]),
         }),
         # on the dock at start: the pose from the laser (replaces dinh_vi_tren_dock.sh)
         Node(package='robot_bringup', executable='dock_localize', name='dock_localize',

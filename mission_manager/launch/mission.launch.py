@@ -64,6 +64,9 @@ def generate_launch_description():
         DeclareLaunchArgument('speed', default_value='0.4', description='Tốc độ robot giả (m/s)'),
         DeclareLaunchArgument('use_sim_time', default_value='false',
                               description='true: chạy với Gazebo (đồng hồ mô phỏng)'),
+        DeclareLaunchArgument('dock_localize', default_value='false',
+                              description='true: dock_localize chạy, trên dock thì bỏ qua '
+                                          'initial_station'),
         DeclareLaunchArgument('faces_dir', default_value='~/.tb4_mission/faces',
                               description='Ảnh khuôn mặt người nhận, mỗi người một thư mục'),
         DeclareLaunchArgument('face_verify', default_value='false',
@@ -82,6 +85,7 @@ def generate_launch_description():
                  'voice_policy': arg('voice_policy'),
                  'db_path': arg('db_path'),
                  'faces_dir': arg('faces_dir'),
+                 'dock_localize': ParameterValue(arg('dock_localize'), value_type=bool),
                  'face_verify': ParameterValue(arg('face_verify'), value_type=bool),
                  'stop_distance_m': arg('stop_distance_m'),
                  'approach_stop_distance_m': arg('approach_stop_distance_m'),

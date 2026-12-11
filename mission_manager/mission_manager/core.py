@@ -571,6 +571,11 @@ class MissionCore:
         if order is None or order.delivery_id != self.active:
             return response(rid, REJECTED, error or 'Đơn này không phải đơn đang chạy',
                             req.get('delivery_id'))
+        if order.state == PAUSED and order.resume_state == waiting:
+            # paused at the station (button 4 / ✋ / web) while loading: "done" goes on
+            # directly, no need to un-pause first (H4)
+            order.state, order.resume_state = waiting, None
+            self._event(order, f'{actor.label} xác nhận xong lúc đang tạm dừng ở trạm')
         if order.state != waiting:
             return response(rid, REJECTED, f'Robot chưa chờ {what} '
                             f'(đang: {STATE_TEXT[order.state]})', order.delivery_id)
@@ -1025,6 +1030,8 @@ class MissionCore:
         order.resume_state = order.state
         order.state = BLOCKED
         order.navigation_state = NAV_IDLE
+        self.person['blocked_at'] = self.clock()
+        self.person['asked'] = 1
         self._event(order, f"Có người cách {person['distance_m']:.1f} m phía trước, dừng lại")
         self._say('Xin nhường đường cho robot.')
 
@@ -1041,6 +1048,9 @@ class MissionCore:
         if self.active and self.orders[self.active].state == BLOCKED:
             order = self.orders[self.active]
             self._event(order, 'Hết người cản, đi tiếp')
+            if now - self.person.get('thanked_at', -1e9) >= THANK_EVERY_S:   # H5
+                self.person['thanked_at'] = now
+                self._say('Cảm ơn bạn.')
             self._continue(order, order.resume_state, now)
 
     def on_battery(self, percent, charging=False):
@@ -1151,6 +1161,16 @@ class MissionCore:
             self.nav['request_id'] = None
             self._finish(order, FAILED, 'Navigation Client không trả lời (chưa chạy?)')
             return
+        if order.state == BLOCKED and self.person.get('blocked_at') is not None:
+            # still in the way: ask once more, then tell the staff (H6)
+            waited = now - self.person['blocked_at']
+            if waited >= BLOCK_ASK_AGAIN_S and self.person.get('asked', 0) < 2:
+                self.person['asked'] = 2
+                self._say('Xin lỗi, cho robot đi qua nhé.')
+            elif waited >= BLOCK_TELL_STAFF_S and self.person.get('asked', 0) < 3:
+                self.person['asked'] = 3
+                self._event(order, f'Bị chắn đường {waited:.0f} s: cần người hỗ trợ')
+                self._say('Robot bị chắn đường lâu. Đã báo nhân viên.')
         if self.auto_confirm_s > 0 and order.state in (WAIT_LOADING, WAIT_UNLOADING) and \
                 order.wait_since is not None and self.person['blocked']:
             # someone right at the tray (hands on the goods?): the timer waits until they
@@ -1433,6 +1453,9 @@ class MissionCore:
 
 
 AUTO_HOLD_S = 3.0      # auto-confirm: seconds after the person at the tray stepped back
+THANK_EVERY_S = 15.0   # "Cảm ơn bạn" when people make way: at most this often
+BLOCK_ASK_AGAIN_S = 8.0     # still blocked: ask once more
+BLOCK_TELL_STAFF_S = 30.0   # still blocked: event on the web for the staff
 AUTO_DOCK = 'AUTO'
 DOCK_ID = 'S'
 

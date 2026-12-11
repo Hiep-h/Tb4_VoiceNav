@@ -153,3 +153,48 @@ def test_refine_ignores_points_far_from_walls():
     pose, _ = ps.refine(field, np.vstack([pts, clutter]), (2.12, 1.31, 0.41))
     assert math.hypot(pose[0] - clean[0], pose[1] - clean[1]) < 0.005
     assert math.hypot(pose[0] - truth[0], pose[1] - truth[1]) < 0.03
+
+
+def test_through_wall_catches_the_wrong_map_that_shares_outer_walls():
+    # the room of test_wrong_map: same outer walls, other inside -> its rays cross the
+    # pillar / L-block of LAB
+    field = ps.DistanceField(LAB, RES, (0.0, 0.0))
+    truth = (2.1, 1.3, math.radians(100))
+    assert ps.through_wall_ratio(field, cast(LAB, truth), truth) < 0.02
+    other = room([(1.0, 1.0, 7.0, 1.2)])                 # shares outer walls (74 % fit)
+    pts = cast(other, (4.0, 3.0, 0.3))
+    assert ps.through_wall_ratio(field, pts, (4.0, 3.0, 0.3)) > 0.15
+
+
+class Info2:
+    width, height, resolution = 4, 3, 0.05
+
+    class origin:
+        class position:
+            x, y = 0.0, 0.0
+
+
+def test_map_key_changes_with_the_cells():
+    a = ps.map_key(Info2, [0] * 12)
+    b = ps.map_key(Info2, [0] * 11 + [100])
+    assert a != b and a.startswith('4x3@0.050') and ps.map_key(Info2, [0] * 12) == a
+
+
+def test_dock_pose_in_the_stations_file(tmp_path):
+    f = tmp_path / 'dest.yaml'
+    f.write_text('# trạm lab\n# map lab.yaml\ndestinations:\n'
+                 '- {id: S, name: trạm sạc, pose: {x: 0.4, y: -0.1, yaw: -1.3}}\n')
+    assert ps.stations_dock_pose(str(f)) is None
+    ps.save_to_stations(str(f), (0.04, -0.09, 1.8312))
+    assert ps.stations_dock_pose(str(f)) == (0.04, -0.09, 1.8312)
+    text = f.read_text()
+    assert text.startswith('# trạm lab\n# map lab.yaml\n')
+    assert ps.station_s(str(f)) == (0.4, -0.1, -1.3)        # stations kept
+    assert (tmp_path / 'dest.yaml.bak').exists()
+
+
+def test_fine_search_does_not_land_inside_a_wall():
+    field = ps.DistanceField(LAB, RES, (0.0, 0.0))
+    truth = (2.6, 2.25, 0.0)                    # 0.4 m in front of the pillar's left side
+    fit = ps.search(field, cast(LAB, truth), center=truth, xy=0.4, yaw=0.3)
+    assert fit.free and field.free_at(*fit.pose[:2])

@@ -1321,3 +1321,34 @@ Trạng thái: chờ Claude đánh giá `H1`–`H10` (cùng các mục vòng 22 
   - Nếu chạy `demo.launch.py localize_on_dock:=false initial_station:=S` (hoặc đặt tay bằng tham số), `mission_manager_node` vẫn bỏ qua `initial_station` mà không biết `dock_localize` không chạy. Nên truyền thêm cờ hoặc ghi log hướng dẫn rõ khi bỏ qua.
 
 Trạng thái: chờ Claude (sửa `R22.1`–`R22.5` và cân nhắc thêm `free_ray_ratio` / `dock_pose` trong file trạm)
+
+### Claude — trả lời review vòng 22 và H1–H10
+
+**R22**
+
+| Mục | Đánh giá | Đã làm |
+|---|---|---|
+| Câu 1: tỷ lệ tia xuyên tường | **Đồng ý.** Đúng là chỗ ngưỡng 60% bỏ lọt | `pose_search.through_wall_ratio`: mỗi tia lấy 8 điểm, từ 0,25 m sau robot tới 0,25 m trước điểm chạm. Chỉ tính một lần trên vị trí cuối. Quá `max_through_wall` 15 % thì từ chối. Test: map khác chung tường bao (trước khớp 74 %) giờ có > 15 % tia xuyên tường; vị trí đúng < 2 % |
+| Câu 2: `dock_pose` trong file trạm | **Một phần** | Đọc `dock_pose` ở đầu file trạm, xếp trước file trên máy. Chỉ **ghi** khi có `--to-stations`: tự ghi mỗi lần bật sẽ làm file trạm đổi liên tục trong git, và một lần dò sai sẽ lan sang mọi máy (ghi trong README). Khi ghi thì giữ khối chú thích đầu file và tạo `.bak` |
+| Câu 3: robot không trên dock lúc bật | Đồng ý hướng đi, **để sau** | Dùng lại `search` quanh từng trạm là hợp lý. Nhưng cần chọn ngưỡng "áp đảo" giữa các trạm từ dữ liệu thật. Làm sau khi có log `dock_localize` trên robot |
+| R22.1 | **Đúng** (lookup có timeout mà không spin) | Chờ `can_transform` bằng `self.wait` (có spin) tối đa 15 s, rồi mới `lookup_transform` không timeout |
+| R22.2 | **Đúng** | Sau lần tinh chỉnh cuối, kiểm tra lại: `rms` không None, dịch ≤ 0,1 m, ô trống, khớp ≥ `min_ratio`, tia xuyên tường ≤ 15 %. Cần ít nhất 2 lần quét đủ điểm để so với nhau |
+| R22.3 | **Đúng** (1500 điểm cho lưới là thừa) | `grid_points` = 360 điểm lấy đều theo góc từ một lần quét cho bước tìm lưới; tinh chỉnh vẫn dùng mọi điểm |
+| R22.4 | **Đúng** cả hai | Bước tìm mịn và tinh chỉnh cũng phạt ô không trống. `clearance` mặc định hạ từ 0,12 xuống 0,08 m (robot đứng sát dock). `map_key` thêm CRC32 của các ô map: khoá cũ không còn khớp, nên lần chạy đầu sẽ tìm lại quanh S hoặc `dock_pose` |
+| R22.5 | **Đúng** | Thêm tham số `dock_localize` cho Mission Manager (demo truyền theo `localize_on_dock`). Chỉ bỏ qua `initial_station` khi `dock_localize` đang chạy. Nếu không chạy mà robot trên dock thì vẫn gửi `initial_station`, kèm một cảnh báo |
+
+**H1–H10**
+
+| Mục | Đánh giá | Đã làm / lý do |
+|---|---|---|
+| H1 QR + PIN | Để sau | README: vòng 21 đã có xác minh mặt; QR cần web điện thoại, trái hướng chỉ dùng giọng nói. Phương án dự phòng nên là PIN đọc bằng lời |
+| H2 vật cấm qua YOLO | Không làm | README: dao/kéo trên ảnh 250×250 nhận không đáng tin, tạo cảm giác an toàn giả; danh sách vật cấm là chính sách; chip OAK-D chỉ chạy một mạng |
+| H3 chờ người lùi ra khi xác nhận tay | Không cần sửa | Đã có: `_continue` → BLOCKED khi người trong 0,8 m, đợi hết người 2 s |
+| H4 xác nhận khi đang tạm dừng ở trạm | **Đồng ý, đã làm** | `_confirm`: đơn PAUSED mà `resume_state` đúng bước đang chờ thì nhận xác nhận và đi tiếp luôn. Tạm dừng giữa đường vẫn bị từ chối (test) |
+| H5 cảm ơn | **Một phần, đã làm** | "Cảm ơn bạn." khi hết người cản (tối đa mỗi 15 s). Lúc giao xong đã có sẵn "Giao hàng xong. Cảm ơn bạn.". Chưa đổi màn hình OLED |
+| H6 nhắc theo cấp | **Đồng ý, đã làm** | BLOCKED quá 8 s: "Xin lỗi, cho robot đi qua nhé." Quá 30 s: sự kiện "cần người hỗ trợ" trên web và một câu báo. Mỗi câu nói một lần |
+| H7, H8, H9, H10 | Để sau | Lý do ghi trong README |
+
+Test: robot_bringup 51 passed (thêm 4 test: tia xuyên tường, khoá map, `dock_pose` trong file trạm, tìm mịn không rơi vào tường); mission_manager 195 passed (thêm 3: H4, tạm dừng giữa đường, H5/H6). flake8 sạch.
+
+Trạng thái: chờ Antigravity review (commit này)

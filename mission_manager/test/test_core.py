@@ -1024,3 +1024,45 @@ def test_dock_refusal_names_the_stations_file(clock):
     mm.on_dock_status(False, False)
     r = mm.handle({'intent': 'GO_DOCK'}, AN)
     assert 'chưa có vị trí' in r['reason'] and 'lab_tram.yaml' in r['reason']
+
+
+# ----- review H4, H5, H6 -----
+
+def test_done_while_paused_at_the_station_goes_on(mm):
+    create(mm)
+    nav_done(mm)
+    assert active(mm).state == c.WAIT_LOADING
+    mm.handle({'intent': 'PAUSE'}, AN)
+    assert active(mm).state == c.PAUSED
+    r = mm.handle({'intent': 'CONFIRM_LOADED'}, Actor('nút 3', c.SYSTEM, 'HMI'))
+    assert r['decision'] == c.ACCEPTED and active(mm).state == c.TO_DROPOFF
+    assert active(mm).resume_state is None
+
+
+def test_paused_on_the_way_is_not_a_confirm(mm):
+    create(mm)
+    mm.handle({'intent': 'PAUSE'}, AN)
+    assert mm.handle({'intent': 'CONFIRM_LOADED'}, AN)['decision'] == c.REJECTED
+
+
+def test_blocked_asks_again_tells_staff_and_thanks(mm, clock):
+    create(mm)
+    mm.speech.clear()
+    mm.on_persons(persons((0.6, 5.0)))
+    assert mm.speech == ['Xin nhường đường cho robot.']
+    clock.t += 9
+    mm.on_persons(persons((0.6, 5.0)))
+    mm.tick()
+    assert mm.speech[-1] == 'Xin lỗi, cho robot đi qua nhé.'
+    clock.t += 25
+    mm.on_persons(persons((0.6, 5.0)))
+    mm.tick()
+    assert 'Đã báo nhân viên' in mm.speech[-1]
+    assert any('cần người hỗ trợ' in t for _, t in active(mm).history)
+    n = len(mm.speech)
+    mm.tick()
+    assert len(mm.speech) == n                       # each said once
+    mm.on_persons(persons())
+    clock.t += 2.5
+    mm.on_persons(persons())
+    assert active(mm).state == c.TO_PICKUP and mm.speech[-1] == 'Cảm ơn bạn.'

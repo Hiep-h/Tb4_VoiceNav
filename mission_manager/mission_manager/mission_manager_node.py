@@ -176,6 +176,8 @@ class MissionManagerNode(Node):
         p('ros_request_role', 'operator')
         p('auto_confirm_s', 0.0)
         p('initial_station', 'none')
+        # dock_localize runs (demo localize_on_dock): on the dock it sets the pose itself
+        p('dock_localize', False)
         p('default_source', 'none')
         p('require_login', False)
         p('dock_station', 'auto')
@@ -588,13 +590,17 @@ class MissionManagerNode(Node):
         docked = self.bridge.core.power.get('docked')
         if docked is None and self._initial_tries <= 3:
             return                         # wait a moment for /dock_status
-        if docked:
+        if docked and _bool(self.get_parameter('dock_localize').value):
             # on the dock the pose is not S (0.35 m off, facing the other way):
             # dock_localize finds it from the laser
             self.get_logger().info(f'Robot đang trên dock: bỏ initial_station '
                                    f'{self._initial_station}, dock_localize sẽ dò vị trí')
             self._initial_station = None
             return
+        if docked and self._initial_tries == 4:          # R22.5: said once, still sent
+            self.get_logger().warn(
+                f'Robot đang trên dock mà initial_station={self._initial_station}: vị trí '
+                'trên dock lệch ~0,35 m và ngược hướng so với S. Nên bật localize_on_dock')
         if self.bridge.robot is not None and self.bridge.seen.get('tf') is not None or \
                 self._initial_tries > 30:
             if self.bridge.robot is None:
