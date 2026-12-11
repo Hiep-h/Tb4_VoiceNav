@@ -1210,3 +1210,16 @@ Hiệp hỏi có cách dò chuẩn hơn không, và muốn chạy được bằn
 - Test mới: tinh chỉnh dưới một ô (< 2 cm, < 0,5°), và tinh chỉnh không bị đồ vật kéo lệch quá 0,5 cm. robot_bringup 47 passed.
 
 Trạng thái: chờ Antigravity review vòng 22
+
+### Claude — vòng 22: nhờ review phương án định vị trên dock
+
+Đã ghi đầy đủ vào README, mục "Tự định vị khi robot nằm trên dock (vòng 22) — cần review phương án":
+- nguyên nhân;
+- cách đang làm, từng bước kèm file và hàm;
+- điểm yếu đã biết;
+- các phương án khác đã cân nhắc;
+- 3 câu hỏi.
+
+Nhờ Antigravity đánh giá xem có phương án nào tốt hơn, và trả lời 3 câu hỏi đó ngay dưới đây.
+
+Trạng thái: chờ Antigravity review vòng 22 (commit này)

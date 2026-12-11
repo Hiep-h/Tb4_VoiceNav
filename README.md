@@ -634,22 +634,95 @@ nếu không hai nguồn cùng publish một topic. Thu một bag cho từng tì
 (đi bình thường, người chắn đường, nói sai/không hiểu, mất camera) để người kia kiểm tra
 từng trường hợp.
 
-## Tự định vị khi robot nằm trên dock (vòng 22)
+## Tự định vị khi robot nằm trên dock (vòng 22) — cần review phương án
 
-`robot_bringup/dock_localize.py` + `pose_search.py` thay cho `scripts/dinh_vi_tren_dock.sh`
-của workspace nhóm (dò vị trí bằng một vòng quét laser khi robot đang trên dock). Bản cũ
-gắn cứng nhiều thứ; bản mới lấy tự động như sau:
+> Antigravity: phần này viết để review. Xem nguyên nhân, cách đang làm và code, rồi trả lời
+> các câu hỏi ở cuối mục trong `docs/REVIEW_LOG.md` (mục "Vòng 22").
 
-| Thứ cần | Bản cũ (gắn cứng) | Bản mới |
+### 1. Hiện tượng
+
+Bật hệ thống khi robot nằm trên dock thì AMCL đặt robot sai chỗ: tia laser lệch khỏi tường,
+Nav2 đi sai. Nhóm phải chạy tay mỗi lần bật:
+
+```
+bash /home/le/tb4_delivery_ws_20261211/scripts/dinh_vi_tren_dock.sh 10.11.99.238 --same-dock-orientation
+```
+
+### 2. Nguyên nhân
+
+1. **Vị trí trên dock không phải trạm S.** Trạm S được đánh dấu khi robot đã rời dock:
+   cách dock khoảng 0,35 m và quay lưng lại dock. Robot nằm trên dock thì quay mặt vào dock.
+   Nên `initial_station:=S` (hoặc "Đặt vị trí: S" trên web) báo cho AMCL một vị trí lệch
+   khoảng 0,35 m và ngược 180°. AMCL với hiệp phương sai nhỏ không tự sửa được lỗi lớn như vậy.
+2. **AMCL không tự tìm lại được khi robot đứng yên.** AMCL chỉ cập nhật khi robot di chuyển
+   (`update_min_d` / `update_min_a`). Robot nằm trên dock thì không được cho chạy để AMCL
+   hội tụ. Rải hạt toàn map rồi quay tại chỗ (phím L) không làm được khi đang cắm sạc.
+3. **Script cũ của nhóm** (`dinh_vi_tren_dock.py`) giải đúng bài toán: khớp một vòng quét
+   laser với tường map bằng differential evolution, 6 lần chạy, nhận khi khớp ≥ 60% và
+   ≥ 4/6 lần đồng nhất. Nhưng script gắn cứng:
+   - đường dẫn map `maps/lab_20261208.yaml` và file trạm `maps/lab_20261208_tram.yaml`;
+   - vị trí lắp laser đo tay `(-0.04, 0, yaw +90°)`;
+   - khung tìm `--same-dock-orientation = (0.04 ± 0.8, -0.09 ± 0.8, 1.83 ± 0.35 rad)`, số đo
+     của một ngày;
+   - kiểm tra robot trên dock qua web API `localhost:8080`;
+   - mạng FastDDS discovery server trong file `.sh`.
+
+   Đổi map, dời dock hay đổi máy là hỏng; quên chạy thì robot định vị sai.
+
+### 3. Hướng giải quyết đang làm
+
+Giữ ý tưởng của script cũ (khớp laser với tường, không cho robot chạy), bỏ hết phần gắn cứng,
+tăng độ chính xác, và tự chạy khi khởi động.
+
+| Bước | Cách làm | Code |
 |---|---|---|
-| Map | `maps/lab_20261208.yaml` | topic `/map` của AMCL |
-| Trạm S | `maps/lab_20261208_tram.yaml` | file trạm truyền vào (`stations_file`) |
-| Vị trí lắp laser | số đo tay | đọc từ TF |
-| Vị trí trên dock | số (0.04, −0.09, 1.83°) với `--same-dock-orientation` | vị trí đã lưu, tự lưu sau mỗi lần dò được |
-| Robot có nằm trên dock không | gọi web API | `/dock_status` của Create 3 |
-| Mạng (discovery server…) | gắn trong script | dùng môi trường hiện có |
+| Chạy lúc nào | `demo.launch.py` chạy `dock_localize` (`localize_on_dock:=true`, tắt khi mô phỏng). Robot không trên dock (`/dock_status`) thì bỏ qua. Mission Manager bỏ qua `initial_station` khi robot trên dock | `mission_manager/launch/demo.launch.py`, `mission_manager_node._initial_pose_at_start` |
+| Map | `/map` của AMCL (transient local) → trường khoảng cách tới tường (`cv2.distanceTransform`) | `pose_search.DistanceField.from_occupancy` |
+| Laser | TF `base_link →` frame của `/scan` (biết cả laser lắp ngược); bỏ tia < 0,35 m (thân robot, dock) và > 6 m | `dock_localize.laser_mount`, `pose_search.scan_to_base` |
+| Dữ liệu | 5 vòng quét liền nhau, gộp lại | `dock_localize.run` (`scans`) |
+| Tìm ở đâu | Thử lần lượt: (1) vị trí trên dock đã lưu lần trước cho map này (`~/.tb4_mission/dock_pose.json`, khoá theo kích thước, độ phân giải, gốc map); (2) điểm 0,35 m sau S, quay về phía dock. Mỗi chỗ thử khung ±0,6 m / ±30° rồi ±1,6 m / mọi hướng | `pose_search.load_saved`, `dock_guess_from_station` |
+| Tìm thô | Lưới x, y (5 cm; khung rộng 10 cm) × hướng (2°; khung rộng 4°). Chi phí = trung bình khoảng cách tia tới tường, chặn ở 0,5 m; cộng phạt nếu tâm robot không nằm trên ô trống | `pose_search.search`, `_costs` |
+| Tìm mịn | Lưới 1 cm × 0,5° quanh điểm tốt nhất | `pose_search.search` |
+| Tinh chỉnh | Gauss-Newton trên trường khoảng cách nội suy song tuyến (kiểu ICP với tường map); ngưỡng nhận tia siết dần 0,25 → 0,08 m để loại người, ghế, cửa mở | `pose_search.refine` |
+| Điều kiện nhận | (a) khớp ≥ 60% (tia cách tường ≤ 0,15 m); (b) **duy nhất**: không có vị trí nào xa > 0,35 m hoặc lệch > 0,2 rad có chi phí kém hơn dưới 0,02 m; (c) tâm robot trên ô trống; (d) từng vòng quét tinh chỉnh riêng phải lệch ≤ 4 cm và ≤ 1,5° so với kết quả chung; (e) robot vẫn trên dock lúc gửi | `dock_localize.run` |
+| Gửi | Chờ AMCL nghe rồi gửi `/initialpose` 3 lần, hiệp phương sai 5 cm / 3°. Lưu vị trí để lần sau tìm quanh đó | `dock_localize.run`, `pose_search.save` |
+| Lưu tay | Robot trên dock và AMCL đang đúng (ví dụ ngay sau khi tự về sạc): `--save` lưu vị trí AMCL | `dock_localize` (`save_current`) |
+| Chạy tay | `bash scripts/dinh_vi_tren_dock.sh [--save] [--stations FILE] [--ns NS] [--scans N] [--discovery IP]` | `scripts/dinh_vi_tren_dock.sh` |
 
-`demo.launch.py` tự chạy nó (`localize_on_dock:=true`). Xem HUONG_DAN_CHAY mục 8.
+Kết quả trên map giả lập (12 vị trí, nhiễu laser 1%): chỉ tìm lưới cho sai số trung bình
+1,33 cm / 0,24°; có tinh chỉnh còn 0,85 cm / 0,12°. Test: `robot_bringup/test/test_pose_search.py`
+(11 test). **Chưa chạy trên robot thật.**
+
+### 4. Điểm yếu đã biết
+
+1. **Ngưỡng khớp 60% có thể lọt.** Một map khác có chung tường bao vẫn cho khớp 74% trong
+   test. Rủi ro được giảm nhờ khung tìm nhỏ quanh vị trí đã lưu và điều kiện "duy nhất",
+   nhưng không hết.
+2. **Lần đầu dựa vào S + 0,35 m.** Nếu S được đánh dấu xa dock hơn thì phải nhờ đến khung
+   rộng ±1,6 m, chậm hơn và dễ nhầm hơn.
+3. **Hành lang trơn** (không có điểm nhận dạng dọc theo hành lang) thì "không duy nhất" là
+   đúng, và robot sẽ không tự định vị được: phải đặt tay.
+4. **Vị trí đã lưu sai thì lần sau tìm quanh chỗ sai.** Vẫn bị chặn bởi điều kiện khớp ≥ 60% và
+   "duy nhất", rồi chuyển sang tìm quanh S.
+5. Chạy trên laptop, không phải trên robot. Khung rộng mất vài giây (chưa đo trên laptop thật).
+
+### 5. Phương án khác đã cân nhắc (để review)
+
+| Phương án | Vì sao chưa chọn |
+|---|---|
+| Lưu cứng vị trí dock trong file trạm (thêm trạm "D") | Đơn giản nhất và rất chính xác nếu dock không dời (Create 3 vào dock lặp lại được trong vài cm). Nhưng dời dock là sai, và không có kiểm tra. Hiện vị trí đã lưu đóng vai trò này, còn laser để kiểm tra |
+| AMCL global localization + quay tại chỗ | Không được cho robot chạy khi đang trên dock; Undock xong mới quay thì lại thêm một bước chạy |
+| `slam_toolbox` chế độ localization | Thay hẳn AMCL, đổi cả ngăn Nav2 của TB4; nặng hơn |
+| Marker trên dock (AprilTag) để OAK-D nhìn thấy | Rất chính xác và không nhầm map, nhưng phải dán marker và đo vị trí marker trên map; camera hiện dùng cho nhận diện người |
+| Nhận dạng dock bằng hồng ngoại của Create 3 | Create 3 chỉ cho biết "thấy dock", không cho toạ độ |
+| Differential evolution như script cũ (`scipy`) | Kết quả tương đương lưới + tinh chỉnh; lưới cho kết quả lặp lại được, dễ kiểm tra "duy nhất", không cần scipy |
+
+**Câu hỏi cho Antigravity:**
+1. Bộ điều kiện nhận (60%, duy nhất 0,02 m, các vòng quét lệch nhau ≤ 4 cm / 1,5°) có hợp lý
+   không, hay nên thêm điều kiện khác (ví dụ tỷ lệ tia nằm trong ô trống của map, ray-casting)?
+2. Có nên ghi vị trí dock vào file trạm (trạm "D") để cả nhóm dùng chung, thay vì file riêng
+   `~/.tb4_mission/dock_pose.json`?
+3. Có phương án nào tốt hơn cho trường hợp robot **không** trên dock lúc bật (đặt giữa hành lang)?
 
 ## Đặt đơn bằng giọng nói, xác minh khuôn mặt, nhận diện người trên OAK-D (vòng 21)
 
