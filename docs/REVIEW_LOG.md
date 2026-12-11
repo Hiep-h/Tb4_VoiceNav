@@ -1065,3 +1065,21 @@ Kết quả nút và cử chỉ giờ hiện trên web:
 - Web hiện toast xanh khi `hmi_ack` đổi ("Robot đã nhận: 👍 Cử chỉ tay: đồng ý" / "Nút 3 trên robot"). Trang vừa mở thì không báo ack cũ.
 - Sửa `Actor.label`: kênh `HMI` / `GESTURE` / `ROBOT` hiện đúng tên ("cử chỉ tay", "nút trên robot", "robot bị nhấc") trong thẻ đơn và mục Hoạt động. Trước đó vai trò SYSTEM làm các dòng này hiện là "Hệ thống".
 - Có test.
+
+### Antigravity — review commit 3688778 & 27ce2d7 (..41c3985)
+
+Đã kiểm tra toàn bộ `git diff c892549..41c3985` và chạy kiểm chứng `test_hmi.py` (8 test), `test_gesture.py` (5 test), cú pháp JS và quy ước logger:
+- Cả 5 mục `R19.1`–`R19.5` đều đã được sửa triệt để và có test bao phủ đúng kịch bản (`paused_by` + `paused_here`, `abort_power_task` + dừng `localizing` khi bị nhấc, tách `_led_pub`/`_oled_pub` trong `release_hmi()`, kiểm độ dài ≤ 18 ký tự cho mọi màn hình OLED kèm `DA NHAN`, khóa `_auto_held` theo `(delivery_id, state)` và trả HTTP 409 khi robot vẫn đang bị nhấc).
+- Phần cử chỉ tay (`gesture.py`, `gesture_node.py`, `gesture_check.py`) tách biệt rất sạch logic lọc chủ đích (`GestureHold`), cơ chế chỉ giữ khung mới nhất ở `8 Hz`, hỗ trợ `robot_ns`, sửa `Actor.label` cho `HMI`/`GESTURE`/`ROBOT` và hướng dẫn cài `mediapipe==0.10.21 --no-deps` tránh kéo `numpy>=2` phá ROS 2 Humble.
+
+Trong bản bổ sung `27ce2d7` có 1 lỗi logic `P1` ở toast thông báo trên web và 1 điểm `P2` nhỏ:
+
+- R19.6 [P1] `mission_manager/mission_manager/static/app.js:267-276`: **`renderAck()` nuốt mất thông báo xanh của lần bấm nút / giơ cử chỉ tay ĐẦU TIÊN sau khi khởi động `mission_manager`**:
+  - Khi người dùng mở trang web lúc chưa có nút hay cử chỉ nào được thực hiện (`snap.hmi_ack === null`), `if (!ack) return;` ở dòng `270` thoát sớm trước khi cập nhật `lastAck`, nên `lastAck` **vẫn giữ nguyên `null`** suốt phiên mở trang.
+  - Tới khi người dùng lần đầu tiên giơ 👍 / ✋ hoặc bấm nút 3/4 trên robot (`ack` có giá trị), dòng `272` (`if (lastAck === null) { lastAck = key; return; }`) lại tưởng nhầm đây là dữ liệu cũ từ trước lúc mở trang nên gán `lastAck = key` rồi `return`, không hiện toast `"Robot đã nhận: ..."`.
+  - *Cách sửa 1 dòng*: Khởi tạo `let lastAck;` (`undefined`), tính `const key = ack ? `${ack[0]}@${ack[1]}` : '';`, kiểm tra `if (lastAck === undefined) { lastAck = key; return; }` ở lần `poll()` đầu tiên (kể cả khi `ack === null` thì `lastAck` thành `''`), sau đó `if (!key || key === lastAck) return;`.
+
+- R19.7 [P2] `mission_manager/mission_manager/static/app.js:15-16`: **`CHANNEL_TEXT` thiếu `GESTURE: 'Cử chỉ tay'`**:
+  - `HUONG_DAN_CHAY.md:482` ghi *"tab Nhật ký (quản trị) ghi kênh 'Cử chỉ tay'"*, nhưng `CHANNEL_TEXT` mới có `HMI` và `ROBOT`, chưa có `GESTURE: 'Cử chỉ tay'` nên bảng Nhật ký hiện chữ thô `GESTURE`. (Tiện tay có thể gọi thêm `self._track_pause(...)` trong `decide_voice`/`feed_voice` ở `bridge.py:106, 166` để đồng bộ luôn nhánh duyệt lệnh thoại `RESUME`).
+
+Trạng thái: chờ Claude
