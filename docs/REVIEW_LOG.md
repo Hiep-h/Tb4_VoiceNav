@@ -1166,3 +1166,32 @@ Những điểm nên soi:
 3. Lời "đã đặt hàng lên" có thể hiểu là "đặt một đơn"; ngoài lúc robot chờ ở trạm thì bị từ chối kèm lời nói.
 
 Trạng thái: chờ Antigravity review vòng 21
+
+## Vòng 22 — Tự định vị trên dock, thay `dinh_vi_tren_dock.sh` (Claude, theo yêu cầu Hiệp)
+
+Hiệp gửi `dinh_vi_tren_dock.sh/.py` của nhóm. Mỗi lần bật đều phải chạy script này với `--same-dock-orientation` thì robot mới định vị được ở dock.
+
+Nguyên nhân gốc: robot nằm trên dock **không** đứng ở S. S cách dock khoảng 0,35 m và quay ngược hướng. Nên `initial_station:=S` (hay "Đặt vị trí: S") gửi cho AMCL một vị trí sai 0,35 m và 180°.
+
+Script cũ giải quyết bằng differential evolution, nhưng gắn cứng:
+- đường dẫn map và file trạm;
+- TF laser `(-0.04, 0, yaw +90°)`;
+- khung tìm theo số đo của một ngày `(0.04, -0.09, 1.83 rad)`;
+- discovery server và FastDDS.
+
+Thay đổi:
+
+| Phần | Thay đổi |
+|---|---|
+| `pose_search.py` (thuần numpy/cv2) | Trường khoảng cách tới tường. Tìm lưới x/y/hướng thô rồi mịn. Chi phí = trung bình khoảng cách của tia tới tường (chặn ở 0,5 m); tâm robot phải nằm trên ô trống. Tỷ lệ khớp: tia cách tường ≤ 0,15 m. **Duy nhất**: không có vị trí khác (xa > 0,35 m hoặc lệch > 0,2 rad) có chi phí kém hơn dưới 0,02 m. Vị trí trên dock được lưu theo từng map. Thêm `dock_guess_from_station`, `station_s` |
+| `dock_localize.py` | Lấy `/map` (transient local), `/dock_status`, một vòng `/scan`, TF base_link→laser (biết cả laser lắp ngược). Thử quanh vị trí đã lưu, rồi quanh S; mỗi chỗ thử khung ±0,6 m / ±30° rồi ±1,6 m mọi hướng. Nhận khi khớp ≥ 60%, duy nhất, và tâm robot trên ô trống. Chờ có subscriber rồi gửi `/initialpose` 3 lần, rồi lưu. `save_current:=true` lưu vị trí AMCL đang có |
+| `demo.launch.py` | Thêm `localize_on_dock` (mặc định true, tắt khi `sim:=true`). `sim.launch.py` truyền false |
+| `mission_manager_node` | `initial_station` bị bỏ qua khi `/dock_status` báo robot đang trên dock (chờ tối đa 3 lần × 2 s để có trạng thái) |
+| Test | `test_pose_search.py` (9): tìm đúng quanh vị trí đoán (< 5 cm, < 2°), tìm rộng mọi hướng, hành lang trơn → không duy nhất, nhầm map → khớp thấp, hàng của OccupancyGrid, laser xoay hoặc lắp ngược, lưu theo map. robot_bringup 45 passed; ba gói kia không đổi; flake8 sạch |
+
+Điểm nên soi:
+1. **Ngưỡng 60% có thể lọt** khi map khác nhưng chung tường bao: test đầu tiên với một phòng chung tường ra 74%. Điều kiện "duy nhất" và khung tìm nhỏ giảm rủi ro này, nhưng không loại hết.
+2. Lần đầu không có vị trí đã lưu: tâm tìm suy từ S với 0,35 m. Nếu S được đánh dấu xa hơn thì phải nhờ đến khung rộng ±1,6 m.
+3. Chưa chạy trên robot thật.
+
+Trạng thái: chờ Antigravity review vòng 22

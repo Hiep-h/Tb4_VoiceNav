@@ -634,6 +634,23 @@ nếu không hai nguồn cùng publish một topic. Thu một bag cho từng tì
 (đi bình thường, người chắn đường, nói sai/không hiểu, mất camera) để người kia kiểm tra
 từng trường hợp.
 
+## Tự định vị khi robot nằm trên dock (vòng 22)
+
+`robot_bringup/dock_localize.py` + `pose_search.py` thay cho `scripts/dinh_vi_tren_dock.sh`
+của workspace nhóm (dò vị trí bằng một vòng quét laser khi robot đang trên dock). Bản cũ
+gắn cứng nhiều thứ; bản mới lấy tự động như sau:
+
+| Thứ cần | Bản cũ (gắn cứng) | Bản mới |
+|---|---|---|
+| Map | `maps/lab_20261208.yaml` | topic `/map` của AMCL |
+| Trạm S | `maps/lab_20261208_tram.yaml` | file trạm truyền vào (`stations_file`) |
+| Vị trí lắp laser | số đo tay | đọc từ TF |
+| Vị trí trên dock | số (0.04, −0.09, 1.83°) với `--same-dock-orientation` | vị trí đã lưu, tự lưu sau mỗi lần dò được |
+| Robot có nằm trên dock không | gọi web API | `/dock_status` của Create 3 |
+| Mạng (discovery server…) | gắn trong script | dùng môi trường hiện có |
+
+`demo.launch.py` tự chạy nó (`localize_on_dock:=true`). Xem HUONG_DAN_CHAY mục 8.
+
 ## Đặt đơn bằng giọng nói, xác minh khuôn mặt, nhận diện người trên OAK-D (vòng 21)
 
 | Phần | File | Việc |
@@ -677,6 +694,7 @@ message. Các node ROS được kiểm tra bằng bản giả (stub) của `rclp
 
 ## Chưa kiểm chứng (cần làm trên robot thật)
 
+- **Vòng 22**: `dock_localize` trên robot. Cần xem: ngưỡng khớp 60% và khung ±0,6 m có hợp với dock thật không; dò rộng ±1,6 m mất bao lâu trên laptop; S có đúng là 0,35 m trước dock không.
 - **Vòng 21**: `oakd_person_node` với NN trên OAK-D (dấu của `bearing_deg`, `distance_m`, driver có phát mảng rỗng khi không có ai), `face_node` với ảnh 250×250 của robot (mặt đủ lớn không), `face_enroll --capture`, hội thoại hỏi lại bằng giọng nói với micro thật.
 - **Mô phỏng Gazebo, lớp proxemics trong Nav2, `proxemics_node`, `sim_people`, `hri_metrics`**:
   chưa chạy trên máy có ROS. Mới có test logic thuần: hàm chi phí, lưới, map → SDF, kịch bản

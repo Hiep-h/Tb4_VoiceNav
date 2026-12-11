@@ -71,6 +71,9 @@ def generate_launch_description():
         DeclareLaunchArgument('initial_station', default_value='none',
                               description='Robot bắt đầu đứng ở trạm này: tự đặt vị trí, '
                                           'không cần RViz'),
+        DeclareLaunchArgument('localize_on_dock', default_value='true',
+                              description='Robot nằm trên dock lúc bật: tự dò vị trí bằng laser '
+                                          '(dock_localize), không cần đặt tay / script'),
         DeclareLaunchArgument('auto_confirm_s', default_value='0.0',
                               description='> 0: tới trạm chờ ngần ấy giây rồi tự đi tiếp'),
         DeclareLaunchArgument('voice_policy', default_value='voice',
@@ -202,6 +205,15 @@ def generate_launch_description():
             'faces_dir': arg('faces_dir'),
             'face_verify': arg('face'),
         }),
+        # on the dock at start: the pose from the laser (replaces dinh_vi_tren_dock.sh)
+        Node(package='robot_bringup', executable='dock_localize', name='dock_localize',
+             output='screen',
+             condition=IfCondition(PythonExpression(["'", arg('localize_on_dock'),
+                                                     "'.lower() == 'true' and '", arg('sim'),
+                                                     "'.lower() != 'true'"])),
+             parameters=[{'robot_ns': arg('robot_ns'), 'stations_file': arg('stations_file'),
+                          'use_sim_time': ParameterValue(arg('use_sim_time'),
+                                                         value_type=bool)}]),
         Node(package='voice_person_perception', executable='proxemics_node',
              name='proxemics_node', output='screen', condition=IfCondition(arg('proxemics')),
              parameters=[{'robot_ns': arg('robot_ns'),

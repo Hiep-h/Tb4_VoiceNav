@@ -290,6 +290,29 @@ Cách 2 cho S đúng chỗ Create 3 tự lùi ra. Đây cũng là chỗ dễ và
 
 ## 8. Robot không biết mình ở đâu
 
+**Robot nằm trên dock lúc bật: tự định vị, không cần chạy `dinh_vi_tren_dock.sh` nữa.**
+`demo.launch.py` chạy sẵn `dock_localize` (tắt bằng `localize_on_dock:=false`):
+
+1. Chờ AMCL có map. Nếu Create 3 báo **không** nằm trên dock thì bỏ qua.
+2. Lấy một vòng quét laser, tìm vị trí khớp tường nhất trong khung ±0,6 m / ±30°, quanh
+   vị trí trên dock đã lưu lần trước. Lần đầu chưa có vị trí đã lưu thì tìm quanh điểm
+   0,35 m sau trạm S. Không ra thì mở rộng ±1,6 m, mọi hướng.
+3. Chỉ gửi `/initialpose` khi đủ hai điều kiện: tia laser khớp tường từ 60% trở lên, và
+   không có chỗ nào khác khớp gần bằng. Gửi xong thì lưu lại vị trí để lần sau dò nhanh
+   hơn. Không chắc thì không gửi, log báo lý do; khi đó đặt vị trí trên web hoặc RViz.
+4. Không bao giờ cho robot chạy.
+
+Robot nằm trên dock thì đừng cho `initial_station:=S`: S cách dock 0,35 m và quay ngược
+hướng (Mission Manager giờ tự bỏ qua `initial_station` khi thấy robot trên dock).
+
+| Chạy riêng | Lệnh |
+|---|---|
+| Dò lại vị trí | `ros2 run robot_bringup dock_localize --ros-args -p stations_file:=$DEST` |
+| Lưu vị trí trên dock theo AMCL lúc đang đúng (ví dụ ngay sau khi robot tự về sạc) | `ros2 run robot_bringup dock_localize --ros-args -p save_current:=true` |
+
+Vị trí đã lưu nằm ở `~/.tb4_mission/dock_pose.json`, mỗi map một dòng. Dời dock sang chỗ
+khác thì xoá dòng của map đó trong file, để robot dò lại từ trạm S.
+
 Dấu hiệu:
 
 - Robot trên map nằm sai chỗ.

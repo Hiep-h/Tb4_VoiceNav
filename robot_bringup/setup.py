@@ -27,6 +27,7 @@ setup(
             'sim_people = robot_bringup.sim_people:main',
             'hri_metrics = robot_bringup.hri_metrics:main',
             'hri_eval = robot_bringup.hri_eval:main',
+            'dock_localize = robot_bringup.dock_localize:main',
         ],
     },
 )

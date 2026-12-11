@@ -585,6 +585,16 @@ class MissionManagerNode(Node):
         if self._initial_station is None:
             return
         self._initial_tries += 1
+        docked = self.bridge.core.power.get('docked')
+        if docked is None and self._initial_tries <= 3:
+            return                         # wait a moment for /dock_status
+        if docked:
+            # on the dock the pose is not S (0.35 m off, facing the other way):
+            # dock_localize finds it from the laser
+            self.get_logger().info(f'Robot đang trên dock: bỏ initial_station '
+                                   f'{self._initial_station}, dock_localize sẽ dò vị trí')
+            self._initial_station = None
+            return
         if self.bridge.robot is not None and self.bridge.seen.get('tf') is not None or \
                 self._initial_tries > 30:
             if self.bridge.robot is None:

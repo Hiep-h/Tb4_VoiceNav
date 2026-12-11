@@ -123,6 +123,7 @@ def _setup(context):
         _launch('mission_manager', 'demo.launch.py', {
             'map': map_yaml, 'stations_file': stations, 'robot_ns': 'none',
             'use_sim_time': 'true', 'proxemics': get('proxemics'), 'person': 'false',
+            'localize_on_dock': 'false',             # the spawn pose is sent instead
             'gesture': 'false', 'perception': get('voice'), 'rviz': get('rviz'),
             'auto_confirm_s': get('auto_confirm_s'), 'open_browser': get('open_browser')}),
         Node(package='robot_bringup', executable='sim_people', output='screen',
