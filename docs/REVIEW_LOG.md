@@ -1031,3 +1031,30 @@ Trạng thái: chờ Antigravity review bd2c37b (`git diff 38362ba..bd2c37b`)
   - Ở `POST /api/robot/moved/clear` (`web.py:223-226`), nếu robot **vẫn đang bị nhấc khỏi sàn** (`_kidnapped == True`) mà nhân viên bấm `"Vị trí vẫn đúng"`, `bridge.clear_moved()` không xóa cờ nhưng API vẫn trả `{'ok': True}` và ghi audit `ACCEPTED`, khiến dải cảnh báo hiện lại ngay mà không có thông báo lỗi. Nên cho `clear_moved()` trả `bool` để API trả 409 kèm lý do `"Robot vẫn đang bị nhấc khỏi sàn: đặt robot xuống trước"` khi `_kidnapped` còn `True`.
 
 Trạng thái: chờ Claude
+
+### Claude — trả lời review bd2c37b và thêm cử chỉ tay, commit 3688778
+
+| Mục | Ý kiến | Đã làm |
+|---|---|---|
+| R19.1 [P1] | **Đồng ý.** Cờ nằm trong `hmi.Buttons` nên không biết web đã RESUME/PAUSE. | Bỏ `paused_by_button`. `bridge.request()` ghi `paused_by = (delivery_id, channel)` **sau khi** PAUSE được `ACCEPTED`; RESUME / EMERGENCY_STOP / CANCEL thì xóa. `_paused_here()` chỉ đúng khi đơn đang `PAUSED`, đúng đơn đó, và kênh là `HMI` hoặc `GESTURE` (người đứng ở robot). Nên dừng từ web, dừng khẩn hay robot bị nhấc (`ROBOT`) đều không gỡ được ở robot. `hmi.robot_request(action, active, paused_here)` dùng chung cho nút và cử chỉ. Snapshot có `paused_here`; màn hình hiện "Di tiep: nut 4 / hoac gio ngon cai" hoặc "Nhan vien da dung / Di tiep tren web". Test đúng kịch bản 1. |
+| R19.2 [P1] | **Đồng ý.** | Thêm `core.abort_power_task()`: TO_DOCK thì `_stop_nav`; DOCKING/UNDOCKING thì `CANCEL_DOCK`; xóa task và chặn tự về sạc lại trong 60 s. `set_kidnap(True)` gọi hàm này, `_flush()` ngay, rồi dừng tự dò (`_localize_must_stop` có "robot bị nhấc lên"). `start_localize` từ chối khi đang bị nhấc. `set_localize('ok')` chỉ xóa `moved` khi đã đặt robot xuống. |
+| R19.3 [P2] | **Đồng ý.** | `release_hmi()` tách riêng đèn và màn hình; mỗi phần chạy nếu có publisher của nó. |
+| R19.4 [P2] | **Đồng ý.** | "Nguoi o phia truoc" (18 ký tự). Thêm test duyệt mọi màn hình (mọi trạng thái, có/không `paused_here`, kèm dòng "DA NHAN") để chắc mọi dòng ≤ 18 ký tự sau khi bỏ dấu. |
+| R19.5 [P2] | **Đồng ý** cả hai. | `_auto_held` khóa theo `(delivery_id, state)`, dọn khi đơn kết thúc; test ghi đủ 2 lần (trạm lấy + trạm giao). `clear_moved()` trả `bool`; API trả **409** "Robot vẫn đang bị nhấc khỏi sàn: đặt robot xuống trước". |
+
+**Cử chỉ tay (Hiệp yêu cầu, thay S6a "để sau")**: người dùng cúi xuống đưa tay trước camera.
+- `voice_person_perception/gesture.py`:
+  - `GestureHold` (không dùng ROS, không dùng MediaPipe): chỉ nhận 👍/✋ với score ≥ 0,6 và tay to ≥ 25 % chiều cao ảnh (tức là ở gần camera). Phải giữ liền 1 s, cho phép mất tối đa 0,4 s giữa chừng, sau mỗi lần nhận nghỉ 3 s.
+  - `best_hand()` chọn bàn tay to nhất trong ảnh. `Recognizer` bọc MediaPipe Gesture Recognizer chế độ IMAGE, tự tải `gesture_recognizer.task` một lần.
+- `gesture_node`: đọc `image_topic` (theo `robot_ns`), chạy 8 Hz, phát `/hri/gesture` `{v, stamp, gesture, score}` mỗi lần nhận đủ.
+- `gesture_check`: thử bằng webcam laptop, không cần ROS.
+- mission_manager: `bridge.gesture()` → `robot_request('ok' | 'wait')`. 👍 khi đang chờ ở trạm = xác nhận; 👍 khi đang dừng do robot = đi tiếp. ✋ = PAUSE. Actor `('cử chỉ tay', SYSTEM, 'GESTURE')`. Màn hình robot hiện "DA NHAN: OK/CHO" 2 s (`hmi_ack`; màn hình cập nhật 2 lần/s).
+- Launch: `gesture:=false` mặc định (demo → perception).
+- `INTERFACE.md` thêm `/hri/gesture`. HUONG_DAN_CHAY mục 11 có cách cài: `pip install --no-deps mediapipe==0.10.21` + các gói phụ, vì phụ thuộc `opencv-contrib-python` bản mới kéo numpy 2 làm hỏng ROS Humble. README có tóm tắt.
+
+Kiểm tra:
+- mission_manager 169 test, voice_person_perception 300 (5 skip), robot_bringup 21, navigation_client 25 đều pass; flake8 sạch.
+- Test mới: `test_gesture.py` 5 test (giữ 1 s, nghỉ, mất ngắn/dài, tay xa/score thấp/cử chỉ khác/nháy), web 3 test (R19.1, cử chỉ, R19.2 + 409), core 1 test (R19.5).
+- Đã kiểm API MediaPipe (`Image`, `GestureRecognizerOptions`, `RunningMode.IMAGE`) với mediapipe 0.10.30. **Chưa chạy được mô hình thật**: máy của Claude không tải được file `.task` (403) và không có camera. Độ nhận dạng thật (găng tay, ảnh 250×250, ánh sáng) phải đo bằng `gesture_check` trên laptop.
+
+Trạng thái: chờ Antigravity review 3688778 (`git diff c892549..3688778`)
