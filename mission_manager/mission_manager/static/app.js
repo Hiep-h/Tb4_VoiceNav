@@ -263,6 +263,7 @@ async function poll() {
 function render() {
   renderHealth();
   renderUrl();
+  renderRobotIp();
   renderPower();
   renderInterrupted();
   renderLocalize();
@@ -505,6 +506,17 @@ function renderUrl() {
   if (show && box.dataset.url !== lan) {
     box.dataset.url = lan;
     box.replaceChildren('Điện thoại: ', el('b', {}, lan.replace(/^https?:\/\//, '')));
+  }
+}
+
+function renderRobotIp() {
+  // the IP the robot shows on its screen (TurtleBot 4 publishes it on <ns>/ip)
+  const ip = snap.robot_ip;
+  const box = $('#robot-ip');
+  box.hidden = !ip;
+  if (ip && box.dataset.ip !== ip) {
+    box.dataset.ip = ip;
+    box.replaceChildren('Robot: ', el('b', {}, ip));
   }
 }
 

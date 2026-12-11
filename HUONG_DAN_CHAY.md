@@ -412,6 +412,7 @@ Kiểm tra robot có đang sạc không:
 
 - Cửa sổ trạm ghi "Sạc X%".
 - Web có chip pin.
+- Thanh trên cùng của web hiện **IP của robot** ("Robot: 10.11.62.202", giống số trên màn hình robot, lấy từ topic `<ns>/ip` của TurtleBot 4): dùng để `ssh ubuntu@<IP>` mà không phải cúi xem màn hình. Không thấy dòng này là laptop chưa nhận được topic `ip` (kiểm tra `ros2 topic echo /ip` hoặc `/<ns>/ip`).
 - Thẻ **Sạc pin** trong tab Thống kê, có nút **Tải CSV**.
 
 Robot nằm trên dock **1 phút** mà không sạc (dock chưa cắm điện, robot nằm lệch): cửa sổ và web

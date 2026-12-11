@@ -283,6 +283,10 @@ class MissionManagerNode(Node):
         self.create_subscription(OccupancyGrid, R(get('map_topic')), self._on_map, map_qos)
         self.create_subscription(String, '/asr_status', self._json(self.bridge.feed_asr_status),
                                  10)
+        # the robot's wifi IP, as on its screen (TurtleBot 4 publishes <ns>/ip)
+        self.create_subscription(String, R('/ip'),
+                                 lambda m: self.bridge.set_robot_ip(m.data),
+                                 qos_profile_sensor_data)   # matches any publisher QoS
         self.create_subscription(BatteryState, R('/battery_state'), self._on_battery,
                                  qos_profile_sensor_data)
         self._camera_period = 1.0 / max(float(get('camera_rate_hz')), 0.1)

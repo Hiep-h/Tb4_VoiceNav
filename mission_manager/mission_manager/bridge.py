@@ -77,6 +77,7 @@ class Bridge:
         self.match = None             # share of them on a map wall (0..1)
         self.nav2 = None              # bt_navigator lifecycle state: 'active', 'inactive', ...
         self.wheels = None            # Create 3 /wheel_status wheels_enabled (None = unknown)
+        self.robot_ip = None          # TurtleBot 4 <ns>/ip: the IP on the robot's screen
         self.web_urls = {}            # {'local', 'lan'}: shown on the page for phones
         # orders left running when the program stopped: closed as FAILED, shown on the web
         # until an operator clears them (goods may still be on the tray)
@@ -325,6 +326,12 @@ class Bridge:
         with self.lock:
             self.nav2 = state
 
+    def set_robot_ip(self, text):
+        """TurtleBot 4 publishes its wifi IP (std_msgs/String on <ns>/ip)."""
+        text = str(text or '').strip()
+        with self.lock:
+            self.robot_ip = text[:64] or None
+
     def set_wheels(self, enabled):
         """Create 3 /wheel_status: False = wheels locked (MTR light off), Nav2 drives
         nothing."""
@@ -416,6 +423,7 @@ class Bridge:
                 'match': self.match if now - self.seen.get('scan', -1e9) <= 2.0 else None,
                 'nav2': self.nav2,
                 'wheels': self.wheels,
+                'robot_ip': self.robot_ip,
                 'time': now,
             })
             return snap

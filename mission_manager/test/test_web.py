@@ -588,3 +588,12 @@ def test_localize_refused_while_wheels_are_locked(setup):
     r = client(app, 'an').post('/api/robot/localize', json={'on': True}, headers=H)
     assert r.status_code == 400 and 'Bánh xe' in r.json()['detail']
     assert not bridge.core.localizing
+
+
+def test_robot_ip_in_the_snapshot(setup):
+    app, bridge, store, _ = setup
+    assert bridge.snapshot()['robot_ip'] is None
+    bridge.set_robot_ip(' 10.11.62.202 ')
+    assert bridge.snapshot()['robot_ip'] == '10.11.62.202'
+    bridge.set_robot_ip('')
+    assert bridge.snapshot()['robot_ip'] is None
