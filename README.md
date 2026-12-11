@@ -645,6 +645,25 @@ từng trường hợp.
 `demo.launch.py` bật cả ba mặc định; `mission.launch.py` để tắt. HUONG_DAN_CHAY mục 16. Test:
 `mission_manager/test/test_camera_on_demand.py`.
 
+**Nhận diện người tự chọn OAK-D** (`person_backend:=auto`, mặc định trong `perception.launch.py`
+và `demo.launch.py`):
+
+| Tình huống | Ai nhận diện |
+|---|---|
+| Camera robot đang chạy NN (đã bật một lần bằng `scripts/oakd_nn_robot.sh <IP> on`) | Chip OAK-D (`oakd_person_node`); YOLO trên laptop nghỉ |
+| Camera không gửi detection trong 2 s (chưa bật NN, đã tắt, mất kết nối) | YOLO trên laptop (`person_detector_node`) tự làm thay |
+| Camera gửi lại | Tự chuyển về OAK-D |
+
+- Cách làm: `person_detector_node` (`defer_to_oakd`) nghe `/oakd/nn/spatial_detections`. Có
+  tin gần đây thì không chạy YOLO, không phát gì. `oakd_person_node` (`quiet_when_stale`) im
+  khi camera không gửi. Như vậy chỉ một node phát `/person_detections` tại một thời điểm.
+  Mỗi lần chuyển có log.
+- Ép một bên: `person_backend:=oakd` hoặc `person_backend:=yolo`.
+- Lúc chuyển có tối đa ~2 s không có kết quả. Mission Manager coi là "bộ nhận diện chậm",
+  không phải "không có người".
+- Cử chỉ tay (MediaPipe) và đọc mã QR (OpenCV) luôn chạy trên laptop, chỉ khi đã bấm nút 4 ở
+  trạm. Bật NN trên camera là việc trên robot, không tự làm từ laptop được.
+
 ## Tự định vị khi robot nằm trên dock (vòng 22) — cần review phương án
 
 > Antigravity: phần này viết để review. Xem nguyên nhân, cách đang làm và code, rồi trả lời
@@ -742,7 +761,7 @@ Kết quả trên map giả lập (12 vị trí, nhiễu laser 1%): chỉ tìm l
 | Chỉ dùng giọng nói | `mission_manager/core.py` (`voice_policy: voice`, mặc định trong demo), `intent.py` | Đơn chạy luôn; nghe không rõ hoặc thiếu trạm lấy thì robot hỏi lại và chờ "đúng / không" / tên trạm; xác nhận hàng bằng lời ("đã bỏ hàng lên", "đã nhận hàng", "xong rồi") |
 | Người nhận | `intent.find_recipient`, `core` | "… cho anh Hùng": tên người nhận trong đơn, hiện trên web |
 | Xác thực người nhận (vòng 23, thay nhận diện khuôn mặt) | `core.py` (`verify_recipient`, `on_qr`, `verify_pin`), `qrcode_svg.py` (tự vẽ QR), `qr_node.py` (`cv2.QRCodeDetector`), `intent.find_pin`, web `/api/order/<id>/qr.svg` + `/verify` | Mỗi đơn có PIN 4 số + mã QR. Ở trạm giao, chỉ cho nhận hàng sau khi camera đọc đúng QR, hoặc PIN đúng (nhập web / đọc bằng lời). Quản trị web xác nhận thay được |
-| OAK-D NN | `oakd_persons.py`, `oakd_person_node.py`, `robot_bringup/config/oakd_pro_spatial.yaml`, `scripts/oakd_nn_robot.sh` | Nhận diện người chạy trên chip của camera (`person_backend:=oakd`), cùng định dạng `/person_detections` |
+| OAK-D NN | `oakd_persons.py`, `oakd_person_node.py`, `robot_bringup/config/oakd_pro_spatial.yaml`, `scripts/oakd_nn_robot.sh` | Nhận diện người chạy trên chip của camera, cùng định dạng `/person_detections`. Mặc định `person_backend:=auto` (xem mục vòng 24) |
 
 Cách dùng: HUONG_DAN_CHAY mục 15 và 16. **Chưa chạy trên robot/laptop có ROS**: mới có test logic
 (hỏi lại, trả lời, người nhận, chặn xác nhận khi chưa xác thực, QR tự vẽ được OpenCV đọc lại,
