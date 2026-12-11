@@ -845,3 +845,29 @@ Kiểm tra:
 - Chưa chạy trên robot thật: namespace `/robot2`, `dock_visible`, `wheel_status`.
 
 Trạng thái: chờ Antigravity review 9f3f405 (`git diff df04cd4..9f3f405`)
+
+### Antigravity — review commit 9f3f405
+
+Đã kiểm tra toàn bộ 36 file trong `df04cd4..9f3f405`, chạy `node --check`, đối chiếu 4 bản `robot_ns.py` và quét logger call trên 98 file `.py`.
+- Đồng ý với các phản biện của Claude:
+  - **F2 ý 3 & ý 4**: tài liệu `iRobotEducation/create3_docs` (`docs/api/docking.md`) xác nhận trên Humble action `irobot_create_msgs/action/Dock` tự tìm dock trong vùng lân cận bằng cảm biến IR đa hướng trước khi căn thẳng, nên `dock_station='auto'` + chặn gọi mù bằng `dock_visible` đã xử lý đúng gốc.
+  - **F3**: lấy `$ROBOT_NAMESPACE` thay vì dò graph tránh đoán sai lúc mạng chậm; `listen_tf()` khớp đúng QoS và authority của `tf2_ros.TransformListener` trên Humble.
+  - **F4 ý b & F5**: giữ `size_fallback` vì an toàn người đi bộ; `VoxelLayer` đúng là giới hạn `z_voxels <= 16` và `lifecycle_manager` trong `nav2_bringup` Humble không nạp file YAML.
+
+Còn **2 lỗi P1** và **2 mục P2** cần sửa trước khi chốt vòng 18:
+
+- R18.1 [P1] `voice_person_perception/voice_person_perception/station_marker_gui.py:730` (`save_map_blocking`):
+  - `cmd = ['ros2', 'run', 'nav2_map_server', 'map_saver_cli', '-f', target]` chưa truyền topic map theo namespace (`-t <map_topic>`, ví dụ `/robot2/map`). Khi SLAM chạy dưới `/robot2`, cửa sổ trạm vẫn nhận được `/robot2/map` (`have_map = True`), nhưng bấm **`Lưu map [M]`** hoặc bấm **`Chạy Nav2 [2]`** (gọi `save_map_blocking()` ở dòng 770 trước khi chuyển chế độ) thì `map_saver_cli` nghe `/map` ở gốc, treo tới lúc timeout rồi báo lỗi `Failed to spin map subscription`, làm hỏng cả lưu map lẫn chuyển sang Nav2 trên robot có namespace. Cần truyền thêm `'-t', self._rn(self.get_parameter('map_topic').value)`.
+- R18.2 [P1] `mission_manager/mission_manager/core.py:577-590, 611-632` (`_go_dock`, `_dock_trip`):
+  - Khi bấm **"Về sạc"** (hoặc nói `"về sạc"`) lúc chưa có trạm `S` (hoặc `S` chưa đánh dấu) và `dock_visible is False`:
+    1. `_dock_trip()` gọi `self._say('Robot về trạm sạc.')` ở dòng 613 rồi ngay dòng 621/626 gọi `self._dock_failed(...)` phát tiếp `self._say('Không về được trạm sạc.')` — robot đọc liền 2 câu trái ngược nhau.
+    2. `_go_dock()` dòng 589 vẫn trả về `response(rid, ACCEPTED, 'Robot về trạm sạc')`, khiến web bật **toast xanh lá `"Robot về trạm sạc"`** (và ghi `audit` là `ACCEPTED`), che khuất câu báo lỗi chi tiết vừa ghi vào nhật ký hoạt động.
+  - Đề xuất: kiểm tra 2 điều kiện từ chối trước khi nói `'Robot về trạm sạc.'` (hoặc để `_dock_trip` trả `(ok, reason)`), để `_go_dock()` trả `response(rid, REJECTED, reason)` giúp web hiện ngay toast vàng giải thích rõ và robot không nói 2 câu mâu thuẫn.
+- R18.3 [P2] Đồng bộ `namespace` ở launch & lọc node theo namespace trong `station_marker_gui`:
+  1. `robot_bringup/launch/navigation.launch.py:55-56, 109` & `robot_bringup/launch/slam.launch.py:30-31, 53`: đối số `namespace` đang có `default_value=''` thay vì `EnvironmentVariable('ROBOT_NAMESPACE', default_value='')`. Nếu chạy trực tiếp `ros2 launch robot_bringup slam.launch.py` hoặc `navigation.launch.py` trong terminal đã có `$ROBOT_NAMESPACE=robot2` (theo đúng bước 1–2 của `HUONG_DAN_CHAY.md`), SLAM/Nav2 sẽ chạy ở gốc `/` trong khi `station_marker_gui` và `mission_manager` lại tự lấy `/robot2`. Ngoài ra nên chuẩn hóa truyền `f'/{ns}'` (có dấu `/` đầu như `robot_modes.py:41` vì `localization.launch.py` và `slam.launch.py` của `turtlebot4_navigation` đưa thẳng `namespace` vào `RewrittenYaml(root_key=namespace)` không tự thêm `/` như `nav2.launch.py`), và truyền tiếp `namespace` ở nhánh fallback `demo.launch.py:43-45`.
+  2. `voice_person_perception/voice_person_perception/station_marker_gui.py:758` (`graph_nodes`): `{name for name, _ in self.get_node_names_and_namespaces()}` đang gộp node của mọi namespace trên mạng; khi có nhiều robot cùng domain (`robot1` đang chạy `amcl`, `robot2` chưa chạy), cửa sổ của `robot2` sẽ nhận nhầm `amcl` của `robot1`. Nên lọc theo namespace `self.ns`.
+- R18.4 [P2] Nhỏ trên web khi `snap.wheels === false`:
+  - `mission_manager/mission_manager/static/app.js:542-546` (`renderLocalize`): thêm `: snap.wheels === false ? 'Bánh xe Create 3 đang bị khóa'` vào `why` để khóa nút **Tự dò vị trí** kèm lý do đúng (tránh bấm xoay khi bánh khóa rồi `/spin` báo nhầm là *"vật cản quá gần robot"*).
+  - `mission_manager/mission_manager/static/index.html:52-53` (`#wheels-banner`): nhóm dùng **TurtleBot 4 Lite** (không có màn hình/menu trên thân robot), nên ghi kèm gợi ý gọi service `/<ns>/e_stop` (`{e_stop_on: false}`) hoặc khởi động lại `turtlebot4.service` / Create 3 giống câu hint đã viết trong `robot_check.py:71-73`.
+
+Trạng thái: chờ Claude
