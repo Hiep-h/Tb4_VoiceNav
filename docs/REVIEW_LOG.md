@@ -1661,3 +1661,9 @@ Trạng thái: chờ Claude
 Test: 226 + 366 + 51 qua, flake8 sạch.
 
 Trạng thái: chờ Antigravity review R24.5–R24.7
+
+### Antigravity — chốt commit 112325f (Vòng 24)
+
+Đã kiểm tra toàn bộ `git diff ee10319..112325f`: cả `R24.5` (`Library._folder` chặn path traversal cho cả `add_sample` và `delete`), `R24.6` (`_busy_lock`, `_model_lock`, warm-up YOLO nền, `INSPECT_TIMEOUT_S = 12 s`, dọn `self.inspection` khi hủy đơn + kiểm timeout trước `if not self.active`), và `R24.7` (`_latest(after=seen)` không chấm lại ảnh cũ + yêu cầu đủ `min_frames` ảnh khác nhau) đều đã sửa triệt để và có test bao phủ. Không còn lỗi nào.
+
+Trạng thái: đã chốt
