@@ -89,6 +89,25 @@ async function api(method, path, body, signal) {
   return data;
 }
 
+// recipient check: the order's QR (drawn by the server, no CDN) and PIN; at the drop-off
+// the recipient holds the QR in front of the robot camera, or types / says the PIN
+let verifyShown = null;
+function renderVerify(o) {
+  const box = $('#verify-box');
+  box.hidden = !o.verify_required;
+  if (!o.verify_required) return;
+  if (verifyShown !== o.delivery_id) {
+    verifyShown = o.delivery_id;
+    $('#verify-qr').src = `/api/order/${encodeURIComponent(o.delivery_id)}/qr.svg`;
+  }
+  $('#verify-pin').textContent = o.pin || '';
+  const waiting = o.state === 'WAIT_UNLOADING' && !o.verified;
+  $('#verify-text').textContent = o.verified ? 'Đã xác thực người nhận ✓'
+    : waiting ? 'Chờ người nhận: đưa mã QR này trước camera robot, hoặc nhập / đọc mã PIN'
+      : 'Gửi mã QR / PIN này cho người nhận; robot chỉ giao khi có mã';
+  $('#verify-form').hidden = !waiting;
+}
+
 function toast(text, kind = '') {
   const t = el('div', { class: `toast ${kind}` }, text);
   $('#toasts').append(t);
@@ -323,12 +342,8 @@ function renderActive() {
   if (!o) return;
   const rec = $('#active-recipient');
   rec.hidden = !o.recipient;
-  if (o.recipient) {
-    const face = !o.face_required ? ' (không có ảnh mặt, không kiểm tra)'
-      : o.face_ok ? ' — đã xác minh khuôn mặt ✓'
-        : o.state === 'WAIT_UNLOADING' ? ' — chờ camera nhận ra mặt' : ' — sẽ kiểm tra khuôn mặt khi giao';
-    rec.textContent = `Người nhận: ${o.recipient}${face}`;
-  }
+  if (o.recipient) rec.textContent = `Người nhận: ${o.recipient}`;
+  renderVerify(o);
   const st = $('#active-state');
   st.className = `state ${STATE_CLASS[o.state] || ''}`;
   st.textContent = STATE_TEXT[o.state] || o.state;
@@ -1154,3 +1169,18 @@ document.addEventListener('visibilitychange', () => snap && renderCamera());
 /* ---------- start ---------- */
 
 api('GET', '/api/me').then(showApp).catch(() => showLogin());
+
+
+$('#verify-form')?.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const o = snap && snap.active;
+  const input = $('#verify-input');
+  if (!o) return;
+  try {
+    await api('POST', `/api/order/${encodeURIComponent(o.delivery_id)}/verify`, { pin: input.value });
+    toast('Đúng mã PIN: mời nhận hàng', 'ok');
+    input.value = '';
+  } catch (e) {
+    toast(e.message, 'warn');
+  }
+});

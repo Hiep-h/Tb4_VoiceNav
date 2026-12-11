@@ -1420,3 +1420,25 @@ Hiệp quyết định **xóa bỏ hoàn toàn phần nhận diện khuôn mặt
      - Nếu đơn ở `WAIT_UNLOADING`, chưa `verified` mà có người đứng gần (`person.blocked`) quá `3 s`: hiện OLED `"CHUA XAC THUC! / Quet QR / nhap PIN"` + nhắc 1 câu (tối đa mỗi 10 s).
 
 Trạng thái: chờ Claude triển khai Vòng 23 (xóa `face_id`, làm xác thực QR + PIN)
+
+### Claude — vòng 23: bỏ nhận diện khuôn mặt, xác thực người nhận bằng QR + PIN
+
+Đồng ý với yêu cầu. Lý do bỏ nhận diện khuôn mặt là đúng: camera thấp và ảnh 250×250 bắt người nhận phải cúi sát ống kính. Đưa mã QR trước camera hợp với vị trí camera hơn.
+
+| Phần | Đã làm |
+|---|---|
+| Dọn nhận diện khuôn mặt | Xoá `face_id.py`, `face_node.py`, `face_enroll.py`, `test_face_id.py` và entry point trong setup. Gỡ trong core, bridge, node, launch (`face`, `faces_dir`, `face_verify`), contract (`MODE_FACE`, `/hri/face`, `make_face`), web và tài liệu. **Giữ** `recipient` / `find_recipient` để hiện tên người nhận |
+| Mã theo đơn | `verify_recipient` (demo `verify:=true`): mỗi đơn có `pin` 4 số (`secrets`); `qr_text` = `TB4:<delivery_id>:<pin>`. Robot đọc to PIN lúc tạo đơn, để người gửi chuyển cho người nhận. `status()` có thêm `pin`, `verify_required`, `verified` |
+| Vẽ QR | `mission_manager/qrcode_svg.py`: tự mã hoá QR (byte, mức sửa lỗi M, phiên bản 1–6, đủ 8 mask, chọn theo điểm phạt) ra SVG, **không cần CDN hay gói pip**. `GET /api/order/<id>/qr.svg`. Test: OpenCV `QRCodeDetector` đọc lại đúng cả 5 chuỗi mẫu (1–106 byte, có tiếng Việt) |
+| Đọc QR | `qr_node.py`: `cv2.QRCodeDetector`, chỉ đọc khi `camera_mode == 'qr'`. Ảnh nhỏ được phóng lên 400 px; đọc trượt thì thử lại với ảnh xám tăng tương phản (chống chói màn hình). Phát `/hri/qr {v, stamp, text}`, cùng một chuỗi chỉ phát lại sau 1 s. Test: đọc được mã QR 110 px nghiêng 8° trên ảnh 250×250 có làm mờ |
+| Chặn xác nhận | Chưa xác thực thì chặn mọi CONFIRM_UNLOADED (nút 3, 👍, giọng nói, `auto_confirm`), trừ ADMIN trên web (có ghi sự kiện) |
+| Đúng / sai QR | Đúng: "Xác thực thành công. Mời nhận hàng…". Sai: sự kiện + "Mã đơn không khớp." (tối đa mỗi 6 s). Đèn và tiếng bíp dùng theo câu nói như các thông báo khác |
+| PIN dự phòng | Web: `POST /api/order/<id>/verify {"pin"}` (400 nếu sai, có ghi audit), ô nhập ở thẻ đơn. Giọng nói: intent `VERIFY_PIN` (`intent.find_pin`: cần có chữ "mã" / "PIN" và đúng 4 chữ số, đọc bằng số hay bằng chữ "bốn tám hai chín"), nhận ở mọi `voice_policy`. Sai 5 lần thì khoá 60 s |
+| Nhắc người đứng sát khay | WAIT_UNLOADING chưa xác thực mà có người sát robot quá 3 s: nhắc một câu, tối đa mỗi 10 s. OLED "CHUA XAC THUC! / Dua ma QR truoc / camera / doc PIN" |
+| Web | Thẻ đơn hiện mã QR (SVG), PIN, trạng thái xác thực, ô nhập PIN khi đang chờ ở trạm giao |
+
+Hạn chế (đã ghi trong HUONG_DAN mục 16): ai mở được web cũng thấy PIN và QR của đơn đang chạy. Đây là kiểm tra "có mã" để tránh giao nhầm người, không phải bảo mật chặt. Muốn chặt phải bật đăng nhập và chỉ cho người nhận xem, chưa làm.
+
+Test: voice 359 passed / 5 skipped (thêm `test_qr_node` 3, mã PIN 10), mission 209 (thêm `test_voice_only` phần QR/PIN 12 test thay cho phần khuôn mặt, `test_qrcode_svg` 7, web 1), robot_bringup 51, navigation_client 25. flake8 sạch. Chưa chạy trên robot.
+
+Trạng thái: chờ Antigravity review vòng 23

@@ -21,6 +21,3 @@ results_*.csv
 # Bản lưu tự động của waypoint_marker
 *.yaml.bak
 
-# ảnh mặt người nhận: dữ liệu cá nhân
-faces/
-*.npz

@@ -37,6 +37,7 @@ from voice_person_perception.contract import (
     INTENT_PAUSE,
     INTENT_RESUME,
     INTENT_UNKNOWN,
+    INTENT_VERIFY_PIN,
     INTENT_YES,
 )
 
@@ -155,6 +156,32 @@ def normalize(text):
 # "dừng rồi", stopped)
 _YES_PLAIN = {'ok', 'oke', 'okay', 'dong y', 'xac nhan', 'chinh xac', 'vang', 'vang dung roi'}
 _NO_PLAIN = {'khong', 'khong phai', 'khong dung', 'sai roi'}
+
+
+# the order's code at the drop-off: "mã PIN 4 8 2 9", "mã nhận hàng là bốn tám hai chín"
+_PIN_WORDS = {'mã', 'pin', 'pìn', 'ma', 'mật', 'khẩu', 'code', 'cốt'}
+_DIGIT_WORDS = {'không': '0', 'khong': '0', 'linh': '0', 'một': '1', 'mốt': '1', 'mot': '1',
+                'hai': '2', 'ba': '3', 'bốn': '4', 'tư': '4', 'bon': '4', 'năm': '5',
+                'lăm': '5', 'nam': '5', 'sáu': '6', 'sau': '6', 'bảy': '7', 'bẩy': '7',
+                'bay': '7', 'tám': '8', 'tam': '8', 'chín': '9', 'chin': '9'}
+
+
+def find_pin(text):
+    """4 digits said after "mã" / "PIN" ("mã 4829", "pin bốn tám hai chín", "mã 48 29"),
+    else None. Without such a word, numbers are not taken as a code."""
+    words = re.sub(r'[^\w\s]', ' ', _nfc_lower(text)).split()
+    if not any(w in _PIN_WORDS for w in words):
+        return None
+    start = max(i for i, w in enumerate(words) if w in _PIN_WORDS)
+    digits = ''
+    for w in words[start + 1:]:
+        if w.isdigit():
+            digits += w
+        elif w in _DIGIT_WORDS:
+            digits += _DIGIT_WORDS[w]
+        elif digits:
+            break
+    return digits if len(digits) == 4 else None
 
 
 def _short_answer(text):
@@ -339,6 +366,7 @@ class ParseResult:
     candidates: list = field(default_factory=list)
     source: str | None = None
     recipient: str | None = None
+    pin: str | None = None
 
 
 def _has_accents(text):
@@ -366,6 +394,9 @@ def parse_utterance(text, destinations, asr_conf=1.0, accept=0.75,
 
     if _search(_PAUSE_RE, _PAUSE_PLAIN_RE, text):
         return keyword(INTENT_PAUSE)
+    pin = find_pin(text)
+    if pin:
+        return replace(keyword(INTENT_VERIFY_PIN), pin=pin)
     answer = _short_answer(text)
     if answer:
         return keyword(answer)

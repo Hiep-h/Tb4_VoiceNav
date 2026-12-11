@@ -319,3 +319,12 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .events time { font-size: 12px; }
 
 @media (prefers-color-scheme: dark) { .steps li.done .node { color: #0b1220; } }
+
+/* recipient check: QR + PIN on the order card */
+.verify { display: flex; gap: 12px; align-items: center; margin: 8px 0; padding: 8px;
+  border: 1px solid var(--line, #ddd); border-radius: 8px; }
+.verify img { background: #fff; border-radius: 4px; image-rendering: pixelated; flex: none; }
+.verify-pin { margin: 4px 0; }
+.verify-pin b { font-size: 1.3em; letter-spacing: .15em; }
+.verify-form { display: flex; gap: 6px; }
+.verify-form input { width: 7em; }

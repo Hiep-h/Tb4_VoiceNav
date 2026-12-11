@@ -93,6 +93,18 @@
           <ol id="active-steps" class="steps"></ol>
           <div id="active-nav" class="nav-line muted"></div>
           <div id="active-recipient" class="nav-line" hidden></div>
+          <div id="verify-box" class="verify" hidden>
+            <img id="verify-qr" alt="Mã QR của đơn" width="132" height="132">
+            <div>
+              <div id="verify-text" class="nav-line"></div>
+              <div class="verify-pin">Mã PIN: <b id="verify-pin" class="mono"></b></div>
+              <form id="verify-form" class="verify-form">
+                <input id="verify-input" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"
+                       placeholder="Nhập PIN" aria-label="Nhập mã PIN 4 số" autocomplete="off">
+                <button type="submit">Xác thực</button>
+              </form>
+            </div>
+          </div>
           <div id="person-warn" class="warn" hidden></div>
           <div id="active-event" class="event"></div>
           <div class="actions operator-only">

@@ -751,7 +751,7 @@ sửa `nn.i_nn_config_path` trong `robot_bringup/config/oakd_pro_spatial.yaml` t
 
 ---
 
-## 16. Đặt đơn hoàn toàn bằng giọng nói, xác minh khuôn mặt người nhận
+## 16. Đặt đơn hoàn toàn bằng giọng nói, xác thực người nhận bằng mã QR / PIN
 
 `demo.launch.py` giờ mặc định `voice_policy:=voice`: không có bước duyệt trên web.
 
@@ -767,28 +767,36 @@ sửa `nn.i_nn_config_path` trong `robot_bringup/config/oakd_pro_spatial.yaml` t
 Web vẫn xem được mọi thứ; câu robot đang hỏi hiện ở đầu thẻ "Đơn đang chạy". Muốn quay lại
 cách cũ: `voice_policy:=trust` (nghe không rõ thì chờ duyệt web) hoặc `confirm`.
 
-**Xác minh khuôn mặt người nhận** (`face:=true`). Đơn có tên người nhận ("cho anh Hùng") và
-người đó có ảnh mặt thì ở trạm giao robot nói "Mời Hùng cúi xuống nhìn vào camera…"; chỉ
-khi camera nhận ra đúng Hùng (2 lần liên tiếp) mới cho xác nhận nhận hàng (lời nói, 👍, nút 3
-đều bị từ chối trước đó). Người khác đứng vào thì robot nói "Đơn này giao cho Hùng, không phải
-Lan". Quản trị đăng nhập web vẫn xác nhận thay được (ghi vào lịch sử đơn).
+**Xác thực người nhận bằng mã QR / PIN** (`verify:=true`, thay cho nhận diện khuôn mặt từ vòng 23).
 
-1. Thêm ảnh: mỗi người một thư mục, tên thư mục là tên sẽ nói trong lệnh:
-   ```
-   ~/.tb4_mission/faces/Hùng/1.jpg 2.jpg 3.jpg ...   (3–10 ảnh: thẳng, hơi trái, hơi phải, đủ sáng)
-   ~/.tb4_mission/faces/Lan/...
-   ```
-   Hoặc chụp bằng chính camera robot (giống lúc dùng thật nhất):
-   `ros2 run voice_person_perception face_enroll --capture "Hùng" --shots 6`
-2. Tạo dữ liệu và kiểm tra: `ros2 run voice_person_perception face_enroll` rồi
-   `ros2 run voice_person_perception face_enroll --check` (ảnh nào bị nhận nhầm thì chụp lại).
-   Lần đầu tự tải 2 model OpenCV (YuNet + SFace, ~38 MB) vào `~/.tb4_mission/models`.
-3. Chạy: `ros2 launch mission_manager demo.launch.py stations_file:=$DEST gesture:=true face:=true`
+Khi tạo đơn, hệ thống sinh cho đơn một **mã PIN 4 số** và một **mã QR**. Robot đọc to mã PIN,
+ví dụ "Mã nhận hàng là 4 8 2 9". Thẻ "Đơn đang chạy" trên web hiện cả mã QR lẫn PIN. Người
+gửi chuyển mã cho người nhận: đọc PIN, hoặc gửi ảnh chụp mã QR.
+
+Tới trạm giao, robot nói "Mời người nhận đưa mã QR của đơn trước camera robot, hoặc đọc mã
+PIN", màn hình hiện "CHUA XAC THUC". Người nhận chọn một trong ba cách:
+
+| Cách | Làm gì |
+|---|---|
+| Mã QR | Đưa điện thoại (hoặc giấy in) trước camera robot, cách 25–50 cm, ngang ống kính |
+| PIN trên web | Nhập 4 số vào ô "Nhập PIN" ở thẻ đơn |
+| PIN bằng lời | Nói "mã PIN 4 8 2 9" (hoặc "mã bốn tám hai chín") |
+
+- Đúng mã: robot nói "Xác thực thành công…". Từ lúc đó mới xác nhận nhận hàng được, bằng lời,
+  nút 3 hay 👍.
+- Chưa xác thực thì mọi xác nhận đều bị từ chối, trừ quản trị trên web (ghi vào lịch sử đơn).
+  `auto_confirm_s` cũng chờ.
+- Sai QR: robot nói "Mã đơn không khớp" (tối đa 6 giây một lần).
+- Sai PIN 5 lần: khoá 60 giây.
+- Có người đứng sát khay quá 3 giây mà chưa xác thực: robot nhắc cách quét QR / đọc PIN
+  (tối đa 10 giây một lần).
+
+Chạy: `ros2 launch mission_manager demo.launch.py stations_file:=$DEST gesture:=true verify:=true`
 
 Ghi chú:
-- Camera robot đặt thấp (~0,3 m) và ảnh xem trước chỉ 250×250: người nhận phải **cúi xuống
-  ngang ống kính, cách khoảng 0,5 m**. Đứng thẳng thì camera không thấy mặt.
-- Tên không có ảnh mặt ("cho Minh") vẫn tạo đơn, robot báo "Chưa có dữ liệu khuôn mặt của Minh"
-  và giao không kiểm tra.
-- Ảnh mặt là dữ liệu cá nhân: chỉ chụp người đã đồng ý, không đưa thư mục `faces` lên git.
-- `auto_confirm_s` cũng chờ xác minh xong mới tự đi.
+- Mã QR được vẽ ngay trên laptop (không cần Internet). Camera đọc bằng OpenCV, không phải tải
+  model nào.
+- Ai mở được web cũng thấy mã của đơn đang chạy, nên đây là kiểm tra "có mã" để tránh giao
+  nhầm, không phải bảo mật chặt. Muốn chặt hơn phải bật đăng nhập và chỉ cho người nhận xem.
+- Thử camera đọc QR riêng: `ros2 run voice_person_perception qr_node --ros-args -p follow_mode:=false`
+  rồi đưa mã trước camera, log in ra "Mã QR: …"

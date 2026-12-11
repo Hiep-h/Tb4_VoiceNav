@@ -257,3 +257,17 @@ def test_recipient(text, source, dest, who):
     r = say(text)
     assert (r.intent, r.source, r.destination, r.recipient) == \
         ('CREATE_DELIVERY', source, dest, who)
+
+
+@pytest.mark.parametrize('text, pin', [
+    ('mã pin 4829', '4829'), ('mã 4 8 2 9', '4829'), ('mã nhận hàng là bốn tám hai chín', '4829'),
+    ('pin là 48 29', '4829'), ('ma pin bon tam hai chin', '4829'), ('mã PIN 0 7 1 5', '0715'),
+])
+def test_pin_read_out_at_the_drop_off(text, pin):
+    r = say(text)
+    assert (r.intent, r.pin) == ('VERIFY_PIN', pin)
+
+
+@pytest.mark.parametrize('text', ['mã 123', 'giao tới trạm B', '4829', 'mã 12345'])
+def test_not_a_pin(text):
+    assert say(text).intent != 'VERIFY_PIN'

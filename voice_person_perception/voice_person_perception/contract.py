@@ -14,8 +14,8 @@ GESTURE_TOPIC = '/hri/gesture'  # gesture_node -> mission_manager: 👍 / ✋ he
 CAMERA_MODE_TOPIC = '/hri/camera_mode'
 MODE_PERSON = 'person'    # driving / idle: person detection at full rate, gestures off
 MODE_GESTURE = 'gesture'  # waiting at a station: gestures on, person detection slowed
-MODE_FACE = 'face'        # at the drop-off, recipient not checked yet: faces + gestures on
-FACE_TOPIC = '/hri/face'  # face_node -> mission_manager: whose face the camera sees
+MODE_QR = 'qr'            # at the drop-off, recipient's code not shown yet: QR + gestures on
+QR_TOPIC = '/hri/qr'      # qr_node -> mission_manager: text of a QR code at the camera
 ASR_LISTEN_TOPIC = '/asr_listen'  # push-to-talk: True = listen for one sentence, False = cancel
 
 # asr_node states shown by voice_gui
@@ -43,6 +43,7 @@ INTENT_CONFIRM_LOADED = 'CONFIRM_LOADED'      # "đã bỏ hàng lên"
 INTENT_CONFIRM_UNLOADED = 'CONFIRM_UNLOADED'  # "đã nhận hàng"
 INTENT_YES = 'YES'   # "đúng rồi": answer to the robot's question, or "done" at a station
 INTENT_NO = 'NO'     # "không", "sai rồi": answer to the robot's question
+INTENT_VERIFY_PIN = 'VERIFY_PIN'   # "mã PIN 4 8 2 9": the order's code at the drop-off
 STATION_INTENTS = (INTENT_CREATE_DELIVERY, INTENT_CHANGE_DESTINATION)
 INPUT_CHANNEL_VOICE = 'VOICE'
 
@@ -67,7 +68,7 @@ def make_speech_text(stamp, text, asr_conf, latency_s, engine=None, audio_s=None
 
 
 def make_voice_intent(request_id, stamp, text, intent, source_station, destination_station,
-                      confidence, needs_confirm, candidates, recipient=None):
+                      confidence, needs_confirm, candidates, recipient=None, pin=None):
     """Message on /voice/intent. The first six keys are the team contract
     (docs/interfaces.md section 2); the rest are extra information."""
     return {
@@ -82,8 +83,10 @@ def make_voice_intent(request_id, stamp, text, intent, source_station, destinati
         'needs_confirm': bool(needs_confirm),
         'candidates': candidates,
         'stamp': round(stamp, 3),
-        # extra: who the goods are for ("giao tới B cho anh Hùng"), checked by face
+        # extra: who the goods are for ("giao tới B cho anh Hùng"), shown on the order
         'recipient': recipient,
+        # extra: the order's 4-digit code read out at the drop-off (intent VERIFY_PIN)
+        'pin': pin,
     }
 
 
@@ -132,7 +135,5 @@ def make_asr_status(stamp, state, level, threshold, backend, fallback, backup_re
     }
 
 
-def make_face(stamp, name, score, face_px):
-    """name: registered person or None (a face nobody registered / too unsure)."""
-    return {'v': SCHEMA_VERSION, 'stamp': round(stamp, 3), 'name': name,
-            'score': round(float(score), 3), 'face_px': int(face_px)}
+def make_qr(stamp, text):
+    return {'v': SCHEMA_VERSION, 'stamp': round(stamp, 3), 'text': str(text)}

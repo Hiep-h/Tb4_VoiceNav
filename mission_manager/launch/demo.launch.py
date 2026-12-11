@@ -91,10 +91,9 @@ def generate_launch_description():
         DeclareLaunchArgument('person_backend', default_value='yolo',
                               description='yolo: YOLO trên laptop; oakd: nhận diện chạy trên '
                                           'chip OAK-D (bật bằng scripts/oakd_nn_robot.sh)'),
-        DeclareLaunchArgument('face', default_value='false',
-                              description='Xác minh khuôn mặt người nhận ở điểm trả '
-                                          '(face_enroll trước)'),
-        DeclareLaunchArgument('faces_dir', default_value='~/.tb4_mission/faces'),
+        DeclareLaunchArgument('verify', default_value='false',
+                              description='Xác thực người nhận: mỗi đơn có mã PIN + QR, ở trạm '
+                                          'giao đưa QR trước camera robot hoặc đọc / nhập PIN'),
         DeclareLaunchArgument('gesture', default_value='false',
                               description='Cử chỉ tay trước camera: 👍 = xong, ✋ = chờ '
                                           '(cần mediapipe, thử trước bằng gesture_check)'),
@@ -178,8 +177,7 @@ def generate_launch_description():
             'gui': arg('gui'),
             'person': arg('person'),
             'person_backend': arg('person_backend'),
-            'face': arg('face'),
-            'faces_dir': arg('faces_dir'),
+            'qr': arg('verify'),
             'gesture': arg('gesture'),
             'gesture_camera': arg('gesture_camera'),
             'image_topic': arg('image_topic'),
@@ -202,8 +200,7 @@ def generate_launch_description():
             'open_browser': arg('open_browser'),
             'robot_ns': arg('robot_ns'),
             'use_sim_time': arg('use_sim_time'),
-            'faces_dir': arg('faces_dir'),
-            'face_verify': arg('face'),
+            'verify_recipient': arg('verify'),
             'dock_localize': PythonExpression(["'true' if '", arg('localize_on_dock'),
                                                "'.lower() == 'true' and '", arg('sim'),
                                                "'.lower() != 'true' else 'false'"]),

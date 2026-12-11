@@ -26,7 +26,7 @@ def clock():
 @pytest.fixture
 def mm(clock):
     m = MissionCore({'A': True, 'B': True, 'C': True}, clock=clock, session='t',
-                    voice_policy=c.VOICE_ONLY, people=['Hùng', 'Lan', 'Đức Anh'])
+                    voice_policy=c.VOICE_ONLY)
     return m
 
 
@@ -124,15 +124,7 @@ def test_unknown_sentence_is_answered(mm):
     assert r['decision'] == c.INVALID and 'chưa hiểu' in said(mm)
 
 
-# ----- recipient and face -----
-
-def test_person_names_match_without_accents_or_honorific(mm):
-    assert mm.match_person('anh Hùng') == 'Hùng'
-    assert mm.match_person('hung') == 'Hùng'
-    assert mm.match_person('Đức Anh') == 'Đức Anh'
-    assert mm.match_person('chị lan') == 'Lan'
-    assert mm.match_person('Minh') is None
-
+# ----- recipient and the order's code (QR / PIN) -----
 
 def to_dropoff(mm, recipient='Hùng'):
     voice(mm, 'CREATE_DELIVERY', 'A', 'B', recipient=recipient)
@@ -142,75 +134,114 @@ def to_dropoff(mm, recipient='Hùng'):
     return active(mm)
 
 
-def test_recipient_must_show_their_face_before_taking_the_goods(mm, clock):
-    o = to_dropoff(mm)
-    assert o.recipient == 'Hùng' and o.face_required and not o.face_ok
-    assert 'Mời Hùng cúi xuống nhìn vào camera' in said(mm)
-    assert hmi.camera_mode(mm.snapshot()) == 'face'
-    r = voice(mm, 'CONFIRM_UNLOADED')
-    assert r['decision'] == c.REJECTED and 'Chưa xác minh' in r['reason']
-    assert o.state == c.WAIT_UNLOADING
-    said(mm)
-    mm.on_face({'name': 'Hùng', 'score': 0.6})
-    assert not o.face_ok                                  # twice in a row
-    mm.on_face({'name': 'Hùng', 'score': 0.62})
-    assert o.face_ok and 'Xin chào Hùng' in said(mm)
-    assert hmi.camera_mode(mm.snapshot()) == 'gesture'
-    assert voice(mm, 'CONFIRM_UNLOADED')['decision'] == c.ACCEPTED
+@pytest.fixture
+def vm(clock):
+    return MissionCore({'A': True, 'B': True, 'C': True}, clock=clock, session='t',
+                       voice_policy=c.VOICE_ONLY, verify_recipient=True)
+
+
+def test_every_order_gets_a_pin_and_a_qr(vm):
+    voice(vm, 'CREATE_DELIVERY', 'A', 'B', recipient='Hùng')
+    o = active(vm)
+    assert o.verify_required and not o.verified
+    assert len(o.pin) == 4 and o.pin.isdigit()
+    assert o.qr_text == f'TB4:{o.delivery_id}:{o.pin}'
+    assert f'Mã nhận hàng là {" ".join(o.pin)}.' in said(vm)
+    assert o.status()['recipient'] == 'Hùng'
+
+
+def test_goods_only_after_the_right_qr(vm):
+    o = to_dropoff(vm)
+    assert 'đưa mã QR' in said(vm)
+    assert hmi.camera_mode(vm.snapshot()) == 'qr'
+    r = voice(vm, 'CONFIRM_UNLOADED')
+    assert r['decision'] == c.REJECTED and 'Chưa xác thực' in r['reason']
+    vm.on_qr({'text': 'TB4:order-other-001:1111'})
+    assert not o.verified and said(vm).endswith('Mã đơn không khớp.')
+    vm.on_qr({'text': o.qr_text})
+    assert o.verified and 'Xác thực thành công' in said(vm)
+    assert hmi.camera_mode(vm.snapshot()) == 'gesture'
+    assert voice(vm, 'CONFIRM_UNLOADED')['decision'] == c.ACCEPTED
     assert o.state == c.COMPLETED
 
 
-def test_someone_else_is_told_and_cannot_confirm(mm, clock):
-    o = to_dropoff(mm)
-    said(mm)
+def test_wrong_qr_said_at_most_every_few_seconds(vm, clock):
+    to_dropoff(vm)
+    said(vm)
     for _ in range(3):
-        mm.on_face({'name': 'Lan', 'score': 0.7})
-    assert said(mm) == ''                                 # just arrived: a moment first
-    clock.t += 3
-    for _ in range(3):
-        mm.on_face({'name': 'Lan', 'score': 0.7})
-    assert 'giao cho Hùng, không phải Lan' in said(mm)
-    mm.on_face({'name': 'Hùng', 'score': 0.6})
-    mm.on_face({'name': None, 'score': 0.1})              # broken streak
-    mm.on_face({'name': 'Hùng', 'score': 0.6})
-    assert not o.face_ok
-    r = mm.handle({'intent': 'CONFIRM_UNLOADED'}, Actor('cử chỉ tay', c.SYSTEM, 'GESTURE'))
-    assert r['decision'] == c.REJECTED
+        vm.on_qr({'text': 'xyz'})
+    assert said(vm) == 'Mã đơn không khớp.'
+    clock.t += 7
+    vm.on_qr({'text': 'xyz'})
+    assert said(vm) == 'Mã đơn không khớp.'
 
 
-def test_admin_on_the_web_can_hand_over_without_the_face(mm):
-    o = to_dropoff(mm)
-    assert mm.handle({'intent': 'CONFIRM_UNLOADED'}, AN)['decision'] == c.REJECTED
-    assert mm.handle({'intent': 'CONFIRM_UNLOADED'}, ADMIN)['decision'] == c.ACCEPTED
-    assert o.state == c.COMPLETED
+def test_pin_by_voice_and_web(vm):
+    o = to_dropoff(vm)
+    r = vm.handle_voice({'request_id': 'p1', 'intent': 'VERIFY_PIN', 'pin': '0000'
+                         if o.pin != '0000' else '1111'})
+    assert r['decision'] == c.REJECTED and not o.verified
+    r = vm.verify_pin(o.delivery_id, o.pin, Actor('lan', c.VIEWER, 'WEB'))
+    assert r['decision'] == c.ACCEPTED and o.verified
+
+
+def test_too_many_wrong_pins_lock(vm, clock):
+    o = to_dropoff(vm)
+    wrong = '0000' if o.pin != '0000' else '1111'
+    for _ in range(5):
+        vm.verify_pin(o.delivery_id, wrong, AN)
+    r = vm.verify_pin(o.delivery_id, o.pin, AN)
+    assert r['decision'] == c.REJECTED and 'quá nhiều' in r['reason']
+    clock.t += 61
+    assert vm.verify_pin(o.delivery_id, o.pin, AN)['decision'] == c.ACCEPTED
+
+
+def test_pin_only_at_the_drop_off(vm):
+    voice(vm, 'CREATE_DELIVERY', 'A', 'B')
+    o = active(vm)
+    assert vm.verify_pin(o.delivery_id, o.pin, AN)['decision'] == c.REJECTED
+    assert not o.verified
+
+
+def test_admin_on_the_web_can_hand_over_without_the_code(vm):
+    o = to_dropoff(vm)
+    assert vm.handle({'intent': 'CONFIRM_UNLOADED'}, AN)['decision'] == c.REJECTED
+    assert vm.handle({'intent': 'CONFIRM_UNLOADED'}, ADMIN)['decision'] == c.ACCEPTED
     assert any('xác nhận thay' in text for _, text in o.history)
 
 
-def test_auto_confirm_waits_for_the_face(clock):
+def test_auto_confirm_waits_for_the_code(clock):
     mm = MissionCore({'A': True, 'B': True}, clock=clock, session='t',
-                     voice_policy=c.VOICE_ONLY, people=['Hùng'], auto_confirm_s=5)
+                     voice_policy=c.VOICE_ONLY, verify_recipient=True, auto_confirm_s=5)
     o = to_dropoff(mm)
     clock.t += 30
     mm.tick()
     assert o.state == c.WAIT_UNLOADING
-    mm.on_face({'name': 'Hùng', 'score': 0.6})
-    mm.on_face({'name': 'Hùng', 'score': 0.6})
+    mm.on_qr({'text': o.qr_text})
     clock.t += 6
     mm.tick()
     assert o.state == c.COMPLETED
 
 
-def test_recipient_without_face_data_is_not_checked(mm):
-    o = to_dropoff(mm, recipient='Minh')
-    assert o.recipient == 'Minh' and not o.face_required
-    assert voice(mm, 'CONFIRM_UNLOADED')['decision'] == c.ACCEPTED
+def test_someone_at_the_tray_without_the_code_is_reminded(vm, clock):
+    to_dropoff(vm)
+    said(vm)
+    near = {'healthy': True, 'persons': [{'distance_m': 0.5, 'bearing_deg': 0.0,
+                                          'approaching': False}]}
+    vm.on_persons(near)
+    vm.tick()
+    clock.t += 11
+    vm.on_persons(near)
+    vm.tick()
+    clock.t += 3.5
+    vm.on_persons(near)
+    vm.tick()
+    assert 'Chưa xác thực' in said(vm)
 
 
-def test_face_check_off(clock):
-    mm = MissionCore({'A': True, 'B': True}, clock=clock, session='t',
-                     voice_policy=c.VOICE_ONLY, people=['Hùng'], face_verify=False)
+def test_without_verify_nothing_changes(mm):
     o = to_dropoff(mm)
-    assert not o.face_required
+    assert not o.verify_required and o.pin is None and o.qr_text is None
     assert voice(mm, 'CONFIRM_UNLOADED')['decision'] == c.ACCEPTED
 
 

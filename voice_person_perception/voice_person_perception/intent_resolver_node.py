@@ -107,7 +107,8 @@ class IntentResolverNode(Node):
         out = String()
         out.data = contract.dumps(contract.make_voice_intent(
             request_id, now, text, result.intent, result.source, result.destination,
-            result.confidence, result.needs_confirm, result.candidates, result.recipient))
+            result.confidence, result.needs_confirm, result.candidates, result.recipient,
+            result.pin))
         self._pub.publish(out)
         route = ''
         if result.source or result.destination:

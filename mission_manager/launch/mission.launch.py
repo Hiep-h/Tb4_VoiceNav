@@ -67,11 +67,9 @@ def generate_launch_description():
         DeclareLaunchArgument('dock_localize', default_value='false',
                               description='true: dock_localize chạy, trên dock thì bỏ qua '
                                           'initial_station'),
-        DeclareLaunchArgument('faces_dir', default_value='~/.tb4_mission/faces',
-                              description='Ảnh khuôn mặt người nhận, mỗi người một thư mục'),
-        DeclareLaunchArgument('face_verify', default_value='false',
-                              description='true: người nhận có ảnh mặt thì phải được camera '
-                                          'nhận ra mới cho lấy hàng (cần face_node)'),
+        DeclareLaunchArgument('verify_recipient', default_value='false',
+                              description='true: mỗi đơn có mã PIN + QR; chỉ giao hàng sau khi '
+                                          'camera đọc được QR (cần qr_node) hoặc nhập / đọc PIN'),
         DeclareLaunchArgument('robot_ns', default_value=EnvironmentVariable(
             'ROBOT_NAMESPACE', default_value=''),
             description='Namespace của robot (vd. robot2); mặc định lấy $ROBOT_NAMESPACE, '
@@ -84,9 +82,8 @@ def generate_launch_description():
                  'port': arg('port'),
                  'voice_policy': arg('voice_policy'),
                  'db_path': arg('db_path'),
-                 'faces_dir': arg('faces_dir'),
                  'dock_localize': ParameterValue(arg('dock_localize'), value_type=bool),
-                 'face_verify': ParameterValue(arg('face_verify'), value_type=bool),
+                 'verify_recipient': ParameterValue(arg('verify_recipient'), value_type=bool),
                  'stop_distance_m': arg('stop_distance_m'),
                  'approach_stop_distance_m': arg('approach_stop_distance_m'),
                  'lightring': arg('lightring'),

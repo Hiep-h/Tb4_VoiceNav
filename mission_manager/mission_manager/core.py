@@ -17,6 +17,7 @@ Not thread safe: the caller holds one lock around every call.
 
 from __future__ import annotations
 
+import secrets
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -98,6 +99,7 @@ VOICE_TRUST = 'trust'      # voice acts like an operator (demo only)
 VOICE_ONLY = 'voice'
 VOICE_POLICIES = (VOICE_CONFIRM, VOICE_TRUST, VOICE_ONLY)
 YES, NO = 'YES', 'NO'      # spoken answers (voice_person_perception intent extras)
+VERIFY_PIN = 'VERIFY_PIN'  # "mã PIN 4 8 2 9" at the drop-off (any voice policy)
 VOICE_NEEDS_APPROVAL = (CREATE_DELIVERY, CHANGE_DESTINATION, CANCEL, RESUME, GO_DOCK)
 # what a voice message may ask for: the contract's six, plus "về sạc"
 VOICE_INTENTS = INTENTS[:6] + (GO_DOCK, GET_BATTERY)
@@ -163,8 +165,15 @@ class Order:
     updated_at: float = 0.0
     history: list = field(default_factory=list)
     recipient: str | None = None      # who the goods are for (said with the order)
-    face_required: bool = False       # recipient has face data: check before handing over
-    face_ok: bool = False             # the recipient's face was seen at the drop-off
+    # handing over only to whoever has the order's code (QR on the web, or the PIN)
+    pin: str | None = None            # 4 digits
+    verify_required: bool = False
+    verified: bool = False
+
+    @property
+    def qr_text(self):
+        """What the order's QR code says (qr_node reads it from the camera)."""
+        return f'TB4:{self.delivery_id}:{self.pin}' if self.pin else None
 
     def status(self):
         """Message on /delivery/status: the contract keys first, then extras."""
@@ -185,8 +194,8 @@ class Order:
             'created_at': round(self.created_at, 3),
             'updated_at': round(self.updated_at, 3),
             'recipient': self.recipient,
-            'face_required': self.face_required,
-            'face_ok': self.face_ok,
+            'verify_required': self.verify_required,
+            'verified': self.verified,
             'history': [{'t': round(t, 3), 'text': text} for t, text in self.history[-30:]],
         }
 
@@ -230,7 +239,7 @@ class MissionCore:
                  voice_ttl_s=120.0, keep_finished=50, auto_confirm_s=0.0,
                  dock_station=None, low_battery_pct=15.0, resume_battery_pct=30.0,
                  dock_when_idle_s=0.0, task_timeout_s=90.0, approach_stop_distance_m=1.2,
-                 people=(), face_verify=True):
+                 verify_recipient=False):
         if voice_policy not in VOICE_POLICIES:
             raise ValueError(f'voice_policy phải là {VOICE_POLICIES}')
         self.clock = clock
@@ -299,30 +308,15 @@ class MissionCore:
         self.idle_since = self.clock()
         self._dock_retry_at = 0.0
         self._auto_held = set()      # orders whose auto-confirm waited for a person
-        # recipients with face data (folder names in faces_dir); face_verify: check them
-        self.people = {}
-        self.set_people(people)
-        self.face_verify = face_verify
-        self.face = {'hits': 0, 'misses': 0, 'warned_at': -1e9, 'since': -1e9, 'last': None}
+        # verify_recipient: every order gets a PIN + QR code; the goods are handed over
+        # only after the robot camera read the QR (qr_node) or someone gave the PIN
+        self.verify_recipient = verify_recipient
+        self.verify = {'warned_at': -1e9, 'reminded_at': -1e9, 'near_since': None,
+                       'wrong': 0, 'locked_until': -1e9, 'last': None}
         # voice_policy 'voice': the order the robot asked back about, waiting for an answer
         self.voice_question = None
 
     # ---------- configuration ----------
-
-    def set_people(self, names):
-        """Recipients that have face data; a spoken name matches without accents/case."""
-        self.people = {_plain(n): str(n) for n in names if str(n).strip()}
-
-    def match_person(self, name):
-        """Registered name for a spoken one ("hung" / "anh Hùng" -> "Hùng") or None."""
-        key = _plain(name)
-        if not key:
-            return None
-        if key in self.people:
-            return self.people[key]
-        last = key.split()[-1]
-        hits = [v for k, v in self.people.items() if k.split()[-1] == last]
-        return hits[0] if len(hits) == 1 else None
 
     def set_stations(self, stations):
         """stations: {id: has_pose} or an iterable of ids (all with a pose)."""
@@ -390,17 +384,15 @@ class MissionCore:
         self._seq += 1
         order = Order(f'order-{self.session}-{self._seq:03d}', src, dst, actor.label,
                       actor.channel, now, updated_at=now)
-        said = str(req.get('recipient') or '').strip()
-        known = self.match_person(said) if said else None
-        order.recipient = known or (said or None)
-        order.face_required = bool(known and self.face_verify)
+        order.recipient = str(req.get('recipient') or '').strip() or None
+        if self.verify_recipient:
+            order.pin = f'{secrets.randbelow(10000):04d}'
+            order.verify_required = True
         self.orders[order.delivery_id] = order
         self.queue.append(order.delivery_id)
         via = ' từ lệnh thoại' if actor.channel == 'VOICE' else ''
         who = f' cho {order.recipient}' if order.recipient else ''
         self._event(order, f'{actor.label} tạo đơn {src} → {dst}{who}{via}')
-        if said and not known and self.face_verify:
-            self._event(order, f'Chưa có dữ liệu khuôn mặt của {said}: giao không cần xác minh')
         self._start_next()
         if order.state == PENDING:
             reason = f'Đã tạo đơn, xếp hàng thứ {self.queue.index(order.delivery_id) + 1}'
@@ -413,8 +405,9 @@ class MissionCore:
         else:
             reason = f'Đã tạo đơn, robot đi tới trạm {src} lấy hàng'
             self._say(f'Đã nhận đơn từ trạm {src} tới trạm {dst}{who}. Robot đi tới trạm {src}.')
-        if said and not known and self.face_verify:
-            self._say(f'Chưa có dữ liệu khuôn mặt của {said}, khi giao sẽ không kiểm tra.')
+        if order.pin:
+            # said digit by digit, so the sender can pass it on to the recipient
+            self._say(f'Mã nhận hàng là {" ".join(order.pin)}.')
         return response(rid, ACCEPTED, reason, order.delivery_id)
 
     def _why_waiting(self):
@@ -581,13 +574,11 @@ class MissionCore:
         if order.state != waiting and not from_pause:
             return response(rid, REJECTED, f'Robot chưa chờ {what} '
                             f'(đang: {STATE_TEXT[order.state]})', order.delivery_id)
-        if waiting == WAIT_UNLOADING and order.face_required and not order.face_ok and \
+        if waiting == WAIT_UNLOADING and order.verify_required and not order.verified and \
                 actor.role != ADMIN:
-            text = (f'Chưa xác minh người nhận. Mời {order.recipient} nhìn vào camera '
-                    'của robot.')
-            self._say(text)
-            return response(rid, REJECTED, f'Chưa xác minh khuôn mặt người nhận '
-                            f'({order.recipient}); quản trị có thể xác nhận thay trên web',
+            self._say('Chưa xác thực người nhận. Mời đưa mã QR trước camera, hoặc đọc mã PIN.')
+            return response(rid, REJECTED, 'Chưa xác thực người nhận (quét mã QR hoặc nhập '
+                            'mã PIN); quản trị có thể xác nhận thay trên web',
                             order.delivery_id)
         if from_pause:
             order.state, order.resume_state = waiting, None
@@ -600,8 +591,8 @@ class MissionCore:
             return response(rid, ACCEPTED, f'Robot chở hàng tới trạm {order.destination}',
                             order.delivery_id)
         order.loaded = False
-        if order.face_required and not order.face_ok:
-            self._event(order, f'Quản trị {actor.label} xác nhận thay, không xác minh khuôn mặt')
+        if order.verify_required and not order.verified:
+            self._event(order, f'Quản trị {actor.label} xác nhận thay, chưa xác thực người nhận')
         self._finish(order, COMPLETED, f'Đã giao xong ({actor.label} xác nhận)')
         return response(rid, ACCEPTED, 'Đã giao xong', order.delivery_id)
 
@@ -736,6 +727,13 @@ class MissionCore:
             return out
         intent = str(msg.get('intent', '')).upper()
         actor = Actor('voice', VOICE, 'VOICE')
+        if intent == VERIFY_PIN:
+            # the recipient reads the code to the robot: no approval, it only unlocks
+            out = self.verify_pin(None, msg.get('pin'), Actor('giọng nói', SYSTEM, 'VOICE'))
+            out = dict(out, request_id=rid)
+            self._remember(rid, out)
+            self.responses.append(out)
+            return out
         if self.voice_policy == VOICE_ONLY:
             out = self._voice_only(rid, msg, intent, now)
             self._remember(rid, out)
@@ -853,46 +851,69 @@ class MissionCore:
     def _voice_dispatch(self, rid, msg, actor, now):
         out = self._dispatch(rid, msg, actor, now)
         intent = str(msg.get('intent', '')).upper()
-        # answer out loud what did not speak already (the battery and the face check do)
-        spoke = intent == GET_BATTERY or out['reason'].startswith('Chưa xác minh khuôn mặt')
+        # answer out loud what did not speak already (the battery and the code check do)
+        spoke = intent in (GET_BATTERY, VERIFY_PIN) or \
+            out['reason'].startswith('Chưa xác thực người nhận')
         if not spoke and (intent == GET_STATUS or out['decision'] in (REJECTED, INVALID)):
             self._say(out['reason'])
         return out
 
-    def on_face(self, msg, hits_needed=2, warn_every_s=8.0):
-        """/hri/face from face_node: {'name': registered name or None, 'score'}. At the
-        drop-off, the recipient's face seen hits_needed times in a row lets them take the
-        goods; someone else is told so (at most every warn_every_s)."""
-        now = self.clock()
+    def _awaiting_code(self):
         order = self.orders.get(self.active) if self.active else None
-        if not isinstance(msg, dict) or order is None or order.state != WAIT_UNLOADING or \
-                not order.face_required or order.face_ok:
+        if order is not None and order.state == WAIT_UNLOADING and order.verify_required \
+                and not order.verified:
+            return order
+        return None
+
+    def _verified(self, order, how):
+        order.verified = True
+        order.wait_since = self.clock()          # auto-confirm counts from here
+        self.verify['wrong'] = 0
+        self._event(order, f'Đã xác thực người nhận ({how})')
+        self._say('Xác thực thành công. Mời nhận hàng, xong thì nói "đã nhận hàng", bấm nút '
+                  '3 hoặc giơ ngón cái.')
+
+    def on_qr(self, msg, warn_every_s=6.0):
+        """/hri/qr from qr_node: {'text': what a QR code in front of the camera says}."""
+        order = self._awaiting_code()
+        text = str((msg or {}).get('text') or '').strip() if isinstance(msg, dict) else ''
+        if order is None or not text:
             return
-        name = msg.get('name')
-        f = self.face
-        f['last'] = {'name': name, 'score': msg.get('score'), 't': now}
-        if name and _plain(name) == _plain(order.recipient):
-            f['hits'] += 1
-            f['misses'] = 0
-            if f['hits'] >= hits_needed:
-                order.face_ok = True
-                order.wait_since = now          # auto-confirm counts from here
-                self._event(order, f'Đã xác minh khuôn mặt người nhận {order.recipient}')
-                self._say(f'Xin chào {order.recipient}. Mời lấy hàng, xong thì nói '
-                          '"đã nhận hàng" hoặc giơ ngón cái.')
-            return
-        f['hits'] = 0
-        f['misses'] += 1
-        # not right after "Mời ... nhìn vào camera" (people need a moment to come over)
-        if f['misses'] >= 3 and now - f['warned_at'] >= warn_every_s and \
-                now - f['since'] >= 3.0:
-            f['warned_at'] = now
-            f['misses'] = 0
-            if name:
-                self._event(order, f'Camera thấy {name}, không phải người nhận')
-                self._say(f'Đơn này giao cho {order.recipient}, không phải {name}.')
-            else:
-                self._say(f'Chưa nhận ra {order.recipient}. Mời nhìn thẳng vào camera.')
+        now = self.clock()
+        self.verify['last'] = {'text': text[:60], 't': now}
+        if text == order.qr_text:
+            self._verified(order, 'mã QR')
+        elif now - self.verify['warned_at'] >= warn_every_s:
+            self.verify['warned_at'] = now
+            self._event(order, 'Camera đọc được mã QR không phải của đơn này')
+            self._say('Mã đơn không khớp.')
+
+    def verify_pin(self, delivery_id, pin, actor, max_wrong=5, lock_s=60.0):
+        """The PIN typed on the web or said to the robot. Too many wrong tries lock it."""
+        now = self.clock()
+        order = self._awaiting_code()
+        if order is None or (delivery_id and delivery_id != order.delivery_id):
+            return response(f'pin-{int(now * 1000)}', REJECTED,
+                            'Không có đơn nào đang chờ xác thực ở trạm giao', delivery_id)
+        rid = f'pin-{order.delivery_id}-{int(now * 1000)}'
+        if now < self.verify['locked_until']:
+            wait = self.verify['locked_until'] - now
+            self._say(f'Sai quá nhiều lần. Thử lại sau {wait:.0f} giây.')
+            return response(rid, REJECTED, f'Sai mã quá nhiều lần, thử lại sau {wait:.0f} s',
+                            order.delivery_id)
+        digits = ''.join(ch for ch in str(pin or '') if ch.isdigit())
+        if digits == order.pin:
+            self._verified(order, f'mã PIN, {actor.label}')
+            return response(rid, ACCEPTED, 'Đúng mã PIN', order.delivery_id)
+        self.verify['wrong'] += 1
+        self._event(order, f'Sai mã PIN ({actor.label}), lần {self.verify["wrong"]}')
+        if self.verify['wrong'] >= max_wrong:
+            self.verify.update(wrong=0, locked_until=now + lock_s)
+            self._say(f'Sai mã quá nhiều lần. Thử lại sau {lock_s:.0f} giây.')
+            return response(rid, REJECTED, f'Sai mã {max_wrong} lần: khoá {lock_s:.0f} s',
+                            order.delivery_id)
+        self._say('Mã PIN không đúng.')
+        return response(rid, REJECTED, 'Sai mã PIN', order.delivery_id)
 
     def decide_voice(self, voice_id, approve, actor, overrides=None):
         """A logged-in user approves (optionally fixing the stations) or rejects."""
@@ -978,10 +999,11 @@ class MissionCore:
             else:
                 order.state = WAIT_UNLOADING
                 self._event(order, f'Đã tới trạm {order.destination}, chờ nhận hàng')
-                if order.face_required and not order.face_ok:
-                    self.face.update(hits=0, misses=0, warned_at=-1e9, since=self.clock())
-                    self._say(f'Đã tới trạm {order.destination}. Mời {order.recipient} '
-                              'cúi xuống nhìn vào camera của robot để nhận hàng.')
+                if order.verify_required and not order.verified:
+                    self.verify.update(near_since=None, reminded_at=self.clock())
+                    who = f'{order.recipient} ' if order.recipient else 'người nhận '
+                    self._say(f'Đã tới trạm {order.destination}. Mời {who}đưa mã QR của đơn '
+                              'trước camera robot, hoặc đọc mã PIN.')
                 else:
                     self._say(f'Đã tới trạm {order.destination}. Mời nhận hàng.{later}')
         elif state in (NAV_FAILED, NAV_CANCELED):
@@ -1166,6 +1188,17 @@ class MissionCore:
             self.nav['request_id'] = None
             self._finish(order, FAILED, 'Navigation Client không trả lời (chưa chạy?)')
             return
+        if order.state == WAIT_UNLOADING and order.verify_required and not order.verified:
+            # someone at the tray without the code: remind them how (at most every 10 s)
+            v = self.verify
+            if self.person['blocked']:
+                v['near_since'] = v['near_since'] or now
+                if now - v['near_since'] >= VERIFY_REMIND_AFTER_S and \
+                        now - v['reminded_at'] >= VERIFY_REMIND_EVERY_S:
+                    v['reminded_at'] = now
+                    self._say('Chưa xác thực. Mời quét mã QR trước camera, hoặc đọc mã PIN.')
+            else:
+                v['near_since'] = None
         if order.state == BLOCKED and self.person.get('blocked_at') is not None:
             # still in the way: ask once more, then tell the staff (H6)
             waited = now - self.person['blocked_at']
@@ -1188,8 +1221,8 @@ class MissionCore:
                 self._event(order, 'Có người sát robot: chờ người lùi ra rồi mới tự đi')
         elif self.auto_confirm_s > 0 and order.state in (WAIT_LOADING, WAIT_UNLOADING) and \
                 order.wait_since is not None and now - order.wait_since >= self.auto_confirm_s \
-                and not (order.state == WAIT_UNLOADING and order.face_required and
-                         not order.face_ok):
+                and not (order.state == WAIT_UNLOADING and order.verify_required and
+                         not order.verified):
             self._nav_seq += 1
             intent = CONFIRM_LOADED if order.state == WAIT_LOADING else CONFIRM_UNLOADED
             self.handle({'request_id': f'auto-{self.session}-{self._nav_seq:04d}',
@@ -1443,7 +1476,7 @@ class MissionCore:
             'voice_policy': self.voice_policy,
             'voice_question': None if self.voice_question is None else
             self.voice_question['say'],
-            'face_last': self.face['last'],
+            'qr_last': self.verify['last'],
             'auto_confirm_s': self.auto_confirm_s,
             'estop': self.estop,
             'power': {k: self.power[k] for k in ('percent', 'charging', 'docked', 'task',
@@ -1458,22 +1491,13 @@ class MissionCore:
 
 
 AUTO_HOLD_S = 3.0      # auto-confirm: seconds after the person at the tray stepped back
+VERIFY_REMIND_AFTER_S = 3.0    # someone at the tray without the code that long: remind
+VERIFY_REMIND_EVERY_S = 10.0
 THANK_EVERY_S = 15.0   # "Cảm ơn bạn" when people make way: at most this often
 BLOCK_ASK_AGAIN_S = 8.0     # still blocked: ask once more
 BLOCK_TELL_STAFF_S = 30.0   # still blocked: event on the web for the staff
 AUTO_DOCK = 'AUTO'
 DOCK_ID = 'S'
-
-
-def _plain(text):
-    """Lowercase, no accents, no honorific: "anh Hùng" -> "hung"."""
-    import unicodedata
-    text = unicodedata.normalize('NFD', str(text or '').lower().replace('đ', 'd'))
-    words = ''.join(c for c in text if unicodedata.category(c) != 'Mn').split()
-    honorifics = {'anh', 'chi', 'em', 'ban', 'co', 'thay', 'chu', 'ong', 'ba', 'bac', 'cau'}
-    while len(words) > 1 and words[0] in honorifics:
-        words = words[1:]
-    return ' '.join(words)
 
 
 def _station(value):

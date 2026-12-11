@@ -699,3 +699,36 @@ def test_lift_stops_a_dock_trip_and_localize(setup):
     assert r.status_code == 409                    # R19.5: still in the air
     bridge.set_kidnap(False)
     assert client(app, 'an').post('/api/robot/moved/clear', headers=H).status_code == 200
+
+
+def test_order_qr_and_pin_on_the_web(setup):
+    app, bridge, store, _ = setup
+    bridge.core.verify_recipient = True
+    c = client(app, 'an')
+    r = c.post('/api/request', json={'intent': 'CREATE_DELIVERY', 'source_station': 'A',
+                                     'destination_station': 'B'}, headers=H)
+    did = r.json()['delivery_id']
+    o = bridge.core.orders[did]
+    svg = c.get(f'/api/order/{did}/qr.svg')
+    assert svg.status_code == 200 and svg.text.startswith('<svg')
+    assert svg.headers['content-type'].startswith('image/svg+xml')
+    assert c.get('/api/order/none/qr.svg').status_code == 404
+    # at the drop-off
+    nav = bridge.core
+    for _ in range(2):
+        nav.on_nav_status({'request_id': nav.nav['request_id'], 'state': 'SUCCEEDED'})
+        if o.state == 'WAIT_LOADING':
+            nav.handle({'intent': 'CONFIRM_LOADED'}, nav_actor())
+    assert o.state == 'WAIT_UNLOADING'
+    wrong = '0000' if o.pin != '0000' else '1111'
+    v = client(app, 'xem')                                   # the recipient: viewer is enough
+    assert v.post(f'/api/order/{did}/verify', json={'pin': wrong}, headers=H).status_code == 400
+    assert v.post(f'/api/order/{did}/verify', json={'pin': o.pin}, headers=H).status_code == 200
+    assert o.verified
+    rows = store._db.execute("SELECT decision FROM audit WHERE intent='VERIFY_PIN'").fetchall()
+    assert [r[0] for r in rows] == ['REJECTED', 'ACCEPTED']
+
+
+def nav_actor():
+    from mission_manager.core import ADMIN, Actor
+    return Actor('admin', ADMIN)

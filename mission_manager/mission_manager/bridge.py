@@ -441,12 +441,26 @@ class Bridge:
                     reqs.append(req)
         return reqs
 
-    def face(self, msg):
-        """/hri/face from face_node: whose face the robot camera sees at the drop-off."""
+    def qr(self, msg):
+        """/hri/qr from qr_node: a QR code held in front of the robot camera."""
         with self.lock:
-            self.seen['face'] = self.clock()
-            self.core.on_face(msg)
+            self.seen['qr'] = self.clock()
+            self.core.on_qr(msg)
             self._flush()
+
+    def verify_pin(self, delivery_id, pin, actor):
+        """PIN typed on the web (recipient's phone)."""
+        with self.lock:
+            out = self.core.verify_pin(delivery_id, pin, actor)
+            self._flush()
+        self.store.audit(actor, {'intent': 'VERIFY_PIN', 'delivery_id': delivery_id}, out)
+        return out
+
+    def order_qr(self, delivery_id):
+        """The QR text of an order (None if it has no code)."""
+        with self.lock:
+            order = self.core.orders.get(delivery_id)
+            return None if order is None else order.qr_text
 
     def gesture(self, msg):
         """/hri/gesture from gesture_node: 👍 = OK (as button 3, or go on after a pause

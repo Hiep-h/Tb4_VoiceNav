@@ -184,6 +184,27 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
         overrides = {k: data.get(k) for k in ('source_station', 'destination_station')}
         return bridge.decide_voice(voice_id, decision == 'approve', actor, overrides)
 
+    @app.post('/api/order/{delivery_id}/verify')
+    async def verify_pin(delivery_id: str, request: Request, actor: Actor = Depends(current)):
+        """The recipient types the order's 4-digit PIN (when the QR cannot be read)."""
+        data = await body(request)
+        out = bridge.verify_pin(delivery_id, str(data.get('pin', ''))[:12], actor)
+        if out['decision'] != 'ACCEPTED':
+            raise HTTPException(400, out['reason'])
+        return out
+
+    @app.get('/api/order/{delivery_id}/qr.svg')
+    def order_qr(delivery_id: str, actor: Actor = Depends(current)):
+        """The order's QR code, drawn here (no Internet needed on the phone)."""
+        from fastapi.responses import Response
+
+        from mission_manager import qrcode_svg
+        text = bridge.order_qr(delivery_id)
+        if not text:
+            raise HTTPException(404, 'Đơn này không có mã xác thực')
+        return Response(qrcode_svg.svg(text), media_type='image/svg+xml',
+                        headers={'Cache-Control': 'no-store'})
+
     @app.post('/api/parse')
     async def parse(request: Request, actor: Actor = Depends(current)):
         """Text heard by the browser (Web Speech API) -> intent, shown before sending."""

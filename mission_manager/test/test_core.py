@@ -1082,14 +1082,14 @@ def test_done_never_moves_the_robot_during_an_emergency_stop(mm):     # R22.6
 
 
 def test_refused_done_keeps_the_pause(clock):                          # R22.7
-    mm = MissionCore({'A': True, 'B': True}, clock=clock, session='t', people=['Hùng'])
+    mm = MissionCore({'A': True, 'B': True}, clock=clock, session='t', verify_recipient=True)
     mm.handle({'intent': 'CREATE_DELIVERY', 'source_station': 'A',
                'destination_station': 'B', 'recipient': 'Hùng'}, AN)
     nav_done(mm)
     mm.handle({'intent': 'CONFIRM_LOADED'}, AN)
     nav_done(mm)
     o = active(mm)
-    assert o.state == c.WAIT_UNLOADING and o.face_required
+    assert o.state == c.WAIT_UNLOADING and o.verify_required
     mm.handle({'intent': 'PAUSE'}, AN)
     r = mm.handle({'intent': 'CONFIRM_UNLOADED'}, Actor('nút 3', c.SYSTEM, 'HMI'))
     assert r['decision'] == c.REJECTED

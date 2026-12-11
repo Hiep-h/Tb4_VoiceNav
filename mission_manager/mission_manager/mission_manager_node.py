@@ -155,10 +155,9 @@ class MissionManagerNode(Node):
         p('ssl_keyfile', 'none')
         p('admin_password', 'none')
         p('voice_policy', 'confirm')
-        # recipients' faces: one folder per person (face_enroll); the names are what can
-        # be said after "cho" in an order. face_verify false: never check faces
-        p('faces_dir', '~/.tb4_mission/faces')
-        p('face_verify', False)
+        # every order gets a 4-digit PIN + QR code; the goods are handed over only after
+        # the robot camera read the QR (qr_node) or someone gave the PIN (web / voice)
+        p('verify_recipient', False)
         p('max_queue', 10)
         p('loading_timeout_s', 300.0)
         p('unloading_timeout_s', 300.0)
@@ -244,9 +243,7 @@ class MissionManagerNode(Node):
             low_battery_pct=float(get('low_battery_pct')),
             resume_battery_pct=float(get('resume_battery_pct')),
             dock_when_idle_s=float(get('dock_when_idle_s')),
-            face_verify=_bool(get('face_verify')))
-        self._faces_dir = os.path.expanduser(str(get('faces_dir')))
-        self._faces_seen = None
+            verify_recipient=_bool(get('verify_recipient')))
         default_source = str(get('default_source') or '').strip().upper()
         self.bridge = Bridge(core, self.store, parser=make_parser(self._stations_path),
                              publish=self._publish,
@@ -527,23 +524,7 @@ class MissionManagerNode(Node):
         yaw = math.atan2(2.0 * (q.w * q.z + q.x * q.y), 1.0 - 2.0 * (q.y * q.y + q.z * q.z))
         self.bridge.set_robot(t.transform.translation.x, t.transform.translation.y, yaw)
 
-    def _reload_people(self):
-        """Names with face data = sub-folders of faces_dir (re-read when it changes)."""
-        try:
-            names = sorted(d for d in os.listdir(self._faces_dir)
-                           if os.path.isdir(os.path.join(self._faces_dir, d))
-                           and not d.startswith('.'))
-        except OSError:
-            names = []
-        if names != self._faces_seen:
-            self._faces_seen = names
-            with self.bridge.lock:
-                self.bridge.core.set_people(names)
-            if names:
-                self.get_logger().info(f'Người nhận có dữ liệu khuôn mặt: {", ".join(names)}')
-
     def _reload_stations(self):
-        self._reload_people()
         try:
             mtime = os.path.getmtime(self._stations_path)
             if mtime == self._stations_mtime:
@@ -711,8 +692,8 @@ class MissionManagerNode(Node):
         self._oled_last, self._led_last = None, {}
         # 👍 / ✋ in front of the camera (gesture_node, gesture:=true)
         self.create_subscription(String, '/hri/gesture', self._json(self.bridge.gesture), 10)
-        # whose face the camera sees at the drop-off (face_node, face:=true)
-        self.create_subscription(String, '/hri/face', self._json(self.bridge.face), 10)
+        # a QR code held in front of the camera at the drop-off (qr_node, verify:=true)
+        self.create_subscription(String, '/hri/qr', self._json(self.bridge.qr), 10)
         # any /initialpose (web, station window, RViz): the pose was given again
         self.create_subscription(PoseWithCovarianceStamped, R('/initialpose'),
                                  lambda m: self.bridge.clear_moved(), 10)
@@ -753,7 +734,7 @@ class MissionManagerNode(Node):
             self._mode_last = mode
             self._mode_pub.publish(String(data=mode))
             what = {'gesture': 'cử chỉ tay (đang chờ ở trạm)',
-                    'face': 'xác minh khuôn mặt người nhận + cử chỉ tay'}.get(
+                    'qr': 'đọc mã QR người nhận + cử chỉ tay'}.get(
                         mode, 'nhận diện người')
             self.get_logger().info(f'Camera robot: {what}')
 

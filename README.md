@@ -724,17 +724,22 @@ Kết quả trên map giả lập (12 vị trí, nhiễu laser 1%): chỉ tìm l
    `~/.tb4_mission/dock_pose.json`?
 3. Có phương án nào tốt hơn cho trường hợp robot **không** trên dock lúc bật (đặt giữa hành lang)?
 
-## Đặt đơn bằng giọng nói, xác minh khuôn mặt, nhận diện người trên OAK-D (vòng 21)
+## Đặt đơn bằng giọng nói, xác thực người nhận (QR / PIN, vòng 23), nhận diện người trên OAK-D (vòng 21)
 
 | Phần | File | Việc |
 |---|---|---|
 | Chỉ dùng giọng nói | `mission_manager/core.py` (`voice_policy: voice`, mặc định trong demo), `intent.py` | Đơn chạy luôn; nghe không rõ hoặc thiếu trạm lấy thì robot hỏi lại và chờ "đúng / không" / tên trạm; xác nhận hàng bằng lời ("đã bỏ hàng lên", "đã nhận hàng", "xong rồi") |
 | Người nhận | `intent.find_recipient`, `core` | "… cho anh Hùng": tên người nhận trong đơn, hiện trên web |
-| Khuôn mặt | `face_id.py`, `face_node.py`, `face_enroll.py` (OpenCV YuNet + SFace) | Ở trạm giao chỉ cho nhận hàng khi camera nhận ra đúng người nhận; quản trị web xác nhận thay được |
+| Xác thực người nhận (vòng 23, thay nhận diện khuôn mặt) | `core.py` (`verify_recipient`, `on_qr`, `verify_pin`), `qrcode_svg.py` (tự vẽ QR), `qr_node.py` (`cv2.QRCodeDetector`), `intent.find_pin`, web `/api/order/<id>/qr.svg` + `/verify` | Mỗi đơn có PIN 4 số + mã QR. Ở trạm giao, chỉ cho nhận hàng sau khi camera đọc đúng QR, hoặc PIN đúng (nhập web / đọc bằng lời). Quản trị web xác nhận thay được |
 | OAK-D NN | `oakd_persons.py`, `oakd_person_node.py`, `robot_bringup/config/oakd_pro_spatial.yaml`, `scripts/oakd_nn_robot.sh` | Nhận diện người chạy trên chip của camera (`person_backend:=oakd`), cùng định dạng `/person_detections` |
 
 Cách dùng: HUONG_DAN_CHAY mục 15 và 16. **Chưa chạy trên robot/laptop có ROS**: mới có test logic
-(hỏi lại, trả lời, người nhận, chặn xác nhận khi chưa nhận ra mặt, ghép id người từ OAK-D).
+(hỏi lại, trả lời, người nhận, chặn xác nhận khi chưa xác thực, QR tự vẽ được OpenCV đọc lại,
+ghép id người từ OAK-D).
+
+Vòng 23 bỏ hẳn nhận diện khuôn mặt của vòng 21 (`face_id`, `face_node`, `face_enroll`). Lý do:
+camera OAK-D đặt thấp (~0,24 m) và ảnh xem trước chỉ 250×250, nên người nhận phải cúi sát
+mới nhận được mặt, không thực tế khi dùng thật. Hiệp chốt dùng mã QR + PIN thay thế.
 
 ## Mô phỏng Gazebo, proxemics và đánh giá (gắn bài báo)
 
@@ -768,7 +773,7 @@ message. Các node ROS được kiểm tra bằng bản giả (stub) của `rclp
 ## Chưa kiểm chứng (cần làm trên robot thật)
 
 - **Vòng 22**: `dock_localize` trên robot. Cần xem: ngưỡng khớp 60% và khung ±0,6 m có hợp với dock thật không; dò rộng ±1,6 m mất bao lâu trên laptop; S có đúng là 0,35 m trước dock không.
-- **Vòng 21**: `oakd_person_node` với NN trên OAK-D (dấu của `bearing_deg`, `distance_m`, driver có phát mảng rỗng khi không có ai), `face_node` với ảnh 250×250 của robot (mặt đủ lớn không), `face_enroll --capture`, hội thoại hỏi lại bằng giọng nói với micro thật.
+- **Vòng 21**: `oakd_person_node` với NN trên OAK-D (dấu của `bearing_deg`, `distance_m`, driver có phát mảng rỗng khi không có ai), `qr_node` đọc QR trên màn hình điện thoại qua ảnh 250×250 (chói, khoảng cách), hội thoại hỏi lại bằng giọng nói với micro thật.
 - **Mô phỏng Gazebo, lớp proxemics trong Nav2, `proxemics_node`, `sim_people`, `hri_metrics`**:
   chưa chạy trên máy có ROS. Mới có test logic thuần: hàm chi phí, lưới, map → SDF, kịch bản
   người, chỉ số, báo cáo. Cần chạy `sim.launch.py` trên laptop có `ros-humble-turtlebot4-simulator`.
@@ -791,7 +796,6 @@ thì xóa khỏi bảng.
 
 | Mã (vòng) | Đề xuất | Quyết định | Lý do |
 |---|---|---|---|
-| H1 (vòng 22) | Xác thực người nhận bằng mã QR trên điện thoại + PIN 4 số | Để sau | Vòng 21 đã có xác minh khuôn mặt cho cùng mục đích. QR cần người nhận mở web trên điện thoại, trái với hướng chỉ dùng giọng nói Hiệp chọn. Nếu thử thật thấy mặt khó nhận (camera thấp, khẩu trang) thì làm QR, hoặc PIN đọc bằng lời ("mã bốn tám hai chín") làm phương án dự phòng |
 | H2 (vòng 22) | YOLO tại trạm gửi phát hiện vật cấm (dao, kéo, cốc, ly) và khoá xác nhận | Không làm | Dao/kéo nhỏ trên ảnh 250×250 nhận rất kém, dễ báo nhầm hoặc bỏ sót, nên tạo cảm giác an toàn giả. Coi cốc là "vật cấm" là chính sách tuỳ ý, không phải tương tác người–robot. Thêm nữa, nhận diện người đã chuyển sang chip OAK-D, chỉ chạy được một mạng mỗi lúc |
 | H3 (vòng 22) | Xác nhận tay (nút 3 / 👍 / web) xong mà người còn sát khay thì chờ người lùi ra mới chạy | Không cần sửa | Đã có sẵn: sau khi xác nhận, robot tiếp tục qua `_continue`. Nếu còn người trong 0,8 m phía trước thì đơn chuyển BLOCKED, đợi hết người 2 s mới đi (test `test_person_close_in_front_blocks_then_robot_continues`). Người đứng bên hông robot thì camera không thấy, nên thêm điều kiện cũng không giúp gì |
 | H7 (vòng 22) | Đèn vàng + chữ "Giảm tốc: có người" khi người ở 1–2 m | Để sau | Đèn vàng đang có nghĩa "chờ bỏ / nhận hàng"; dùng thêm nghĩa mới dễ gây nhầm. Việc giảm tốc và đi vòng đã có lớp proxemics (vòng 20) lo. Chờ đo trên robot xem người có thật sự cần tín hiệu này không |

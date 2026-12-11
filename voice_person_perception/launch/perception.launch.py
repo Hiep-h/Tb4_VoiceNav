@@ -103,9 +103,8 @@ def generate_launch_description():
                               description='yolo: YOLO trên máy này; oakd: nhận diện chạy '
                                           'trên chip của OAK-D (cần oakd_pro_spatial.yaml '
                                           'trên robot)'),
-        DeclareLaunchArgument('face', default_value='false',
-                              description='Xác minh khuôn mặt người nhận ở điểm trả'),
-        DeclareLaunchArgument('faces_dir', default_value='~/.tb4_mission/faces'),
+        DeclareLaunchArgument('qr', default_value='false',
+                              description='Đọc mã QR người nhận ở trạm giao (qr_node)'),
         DeclareLaunchArgument('gesture', default_value='false',
                               description='Cử chỉ tay 👍/✋ trước camera (cần mediapipe)'),
         DeclareLaunchArgument('gesture_camera', default_value='robot',
@@ -146,12 +145,11 @@ def generate_launch_description():
                  'destinations_file': LaunchConfiguration('destinations_file'),
              }]),
         OpaqueFunction(function=_person, condition=IfCondition(LaunchConfiguration('person'))),
-        Node(package='voice_person_perception', executable='face_node', name='face_node',
-             output='screen', condition=IfCondition(LaunchConfiguration('face')),
+        Node(package='voice_person_perception', executable='qr_node', name='qr_node',
+             output='screen', condition=IfCondition(LaunchConfiguration('qr')),
              parameters=[{
                  'image_topic': LaunchConfiguration('image_topic'),
                  'robot_ns': LaunchConfiguration('robot_ns'),
-                 'faces_dir': LaunchConfiguration('faces_dir'),
              }]),
         OpaqueFunction(function=_gesture, condition=IfCondition(LaunchConfiguration('gesture'))),
         Node(package='voice_person_perception', executable='voice_gui', name='voice_gui',

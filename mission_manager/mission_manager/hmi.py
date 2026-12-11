@@ -64,6 +64,8 @@ def lines_for(snap, now):
     if a:
         title = f"{a['source_station']} -> {a['destination_station']}"
         state = a['state']
+        if state == 'WAIT_UNLOADING' and a.get('verify_required') and not a.get('verified'):
+            return [title, 'CHUA XAC THUC!', 'Dua ma QR truoc', 'camera / doc PIN']
         if state in ('WAIT_LOADING', 'WAIT_UNLOADING'):
             lines = [title, 'MOI BO HANG LEN!' if state == 'WAIT_LOADING' else 'MOI NHAN HANG!',
                      'Xong: bam nut 3', 'Tam dung: nut 4']
@@ -103,15 +105,16 @@ def with_ack(lines, ack, now, show_s=2.0):
 
 
 def camera_mode(snap):
-    """'face' at the drop-off until the recipient's face is checked, then
+    """'qr' at the drop-off until the recipient showed the order's code, then
     'gesture' while someone is expected at the robot (order waiting for loading /
     unloading, or paused at the robot with button 4 / ✋, which 👍 can undo), otherwise
     'person'. Sent to the camera nodes on /hri/camera_mode: one robot camera, used for
     person detection on the way and for 👍 / ✋ at the station."""
     active = snap.get('active') or {}
     state = active.get('state')
-    if state == 'WAIT_UNLOADING' and active.get('face_required') and not active.get('face_ok'):
-        return 'face'        # recipient's face first (gestures stay on as well)
+    if state == 'WAIT_UNLOADING' and active.get('verify_required') and \
+            not active.get('verified'):
+        return 'qr'          # the order's QR code first (gestures stay on as well)
     if state in ('WAIT_LOADING', 'WAIT_UNLOADING'):
         return 'gesture'
     if state == 'PAUSED' and snap.get('paused_here'):
