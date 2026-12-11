@@ -36,6 +36,9 @@ class GestureNode(Node):
         self.declare_parameter('min_score', 0.6)
         # hand height / picture height: 0.25 = hand held ~0.5 m from the lens or closer
         self.declare_parameter('min_size', 0.25)
+        # print once a second what the camera sees (gesture, score, hand size): to tune
+        # min_size / light / gloves on the robot's own camera
+        self.declare_parameter('verbose', False)
         get = lambda name: self.get_parameter(name).value  # noqa: E731
         self._period = 1.0 / max(float(get('rate_hz')), 0.5)
         self._recognize = Recognizer(get('model_path'), log=self.get_logger().info)
@@ -43,6 +46,9 @@ class GestureNode(Node):
                                  min_size=float(get('min_size')))
         self._frame = None
         self._lock = threading.Lock()
+        self._verbose = bool(get('verbose'))
+        self._said_at = 0.0
+        self._min_size = float(get('min_size'))
         topic = robot_ns.name(robot_ns.resolve(get('robot_ns')), get('image_topic'))
         self.create_subscription(Image, topic, self._on_image, qos_profile_sensor_data)
         self._pub = self.create_publisher(String, contract.GESTURE_TOPIC, 10)
@@ -67,7 +73,13 @@ class GestureNode(Node):
         if frame.ndim != 3:
             return
         gesture, score, size = self._recognize(frame)
-        fired = self._hold.feed(time.monotonic(), gesture, score, size)
+        now = time.monotonic()
+        fired = self._hold.feed(now, gesture, score, size)
+        if self._verbose and now - self._said_at >= 1.0:
+            self._said_at = now
+            far = ' (xa quá, đưa tay gần hơn)' if 0 < size < self._min_size else ''
+            self.get_logger().info(f'Thấy: {gesture or "-"} {score:.2f} tay={size:.2f}{far} '
+                                   f'ảnh {frame.shape[1]}x{frame.shape[0]}')
         if fired:
             stamp = self.get_clock().now().nanoseconds * 1e-9
             self._pub.publish(String(data=contract.dumps(

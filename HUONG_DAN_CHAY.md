@@ -505,6 +505,18 @@ Cửa sổ ghi cử chỉ, độ tin cậy và cỡ tay (`tay=0.30`); giữ đ�
 trắng / trong suốt có thể nhận kém (mô hình học trên tay trần). Webcam ở gần hơn camera robot
 nên có thể cần `--min-size 0.15`.
 
+**Thử với camera của robot** (sau khi webcam đã nhận được; Hiệp đã thử 11/12: webcam nhận đúng
+👍 và ✋):
+
+```bash
+ros2 run voice_person_perception gesture_node --ros-args \
+    -p image_topic:=/oakd/rgb/preview/image_raw -p verbose:=true
+```
+
+Mỗi giây in `Thấy: THUMB_UP 0.85 tay=0.31 ảnh 250x250`; giữ đủ lâu thì in `Cử chỉ: THUMB_UP`. Luôn
+`Thấy: -` khi giơ tay: tay chưa vào khung (cúi thấp hơn, ngang mũi robot) hoặc ảnh tối. Hay ghi
+`xa quá`: đưa tay gần hơn hoặc thêm `-p min_size:=0.18`.
+
 **Chạy cùng hệ thống**: thêm `gesture:=true` vào lệnh `demo.launch.py`. `gesture_node` đọc cùng
 ảnh với bộ nhận diện người (`image_topic`), chạy trên laptop. Ảnh preview của OAK-D chỉ
 250×250: nếu tay ở 0,5 m vẫn báo "xa quá" thì đưa tay gần hơn, hoặc chạy riêng

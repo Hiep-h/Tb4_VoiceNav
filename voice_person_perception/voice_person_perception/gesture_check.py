@@ -30,7 +30,16 @@ def main(argv=None):
     cap = cv2.VideoCapture(args.camera)
     if not cap.isOpened():
         raise SystemExit(f'Không mở được camera {args.camera}')
-    print('Giơ 👍 hoặc ✋ gần camera, giữ khoảng 1 giây. q để thoát.')
+    print('Giơ 👍 hoặc ✋ gần camera, giữ khoảng 1 giây. q (hoặc Ctrl+C) để thoát.')
+    try:
+        _loop(cap, recognize, hold, args, cv2)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        cap.release()
+
+
+def _loop(cap, recognize, hold, args, cv2):
     while True:
         ok, frame = cap.read()
         if not ok:
@@ -53,7 +62,6 @@ def main(argv=None):
         cv2.imshow('gesture_check', frame)
         if cv2.waitKey(1) & 0xFF in (ord('q'), 27):
             break
-    cap.release()
 
 
 if __name__ == '__main__':
