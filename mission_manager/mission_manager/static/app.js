@@ -13,7 +13,7 @@ const STATE_CLASS = {
 const DECISION_TEXT = { ACCEPTED: 'Chấp nhận', REJECTED: 'Từ chối', INVALID: 'Không hợp lệ',
   FAILED: 'Thất bại', NEEDS_CONFIRMATION: 'Chờ duyệt' };
 const CHANNEL_TEXT = { VOICE: 'Giọng nói', WEB: 'Web', ROS: 'ROS', SYSTEM: 'Hệ thống', AUTO: 'Tự động',
-                       HMI: 'Nút trên robot', ROBOT: 'Cảm biến robot' };
+                       HMI: 'Nút trên robot', GESTURE: 'Cử chỉ tay', ROBOT: 'Cảm biến robot' };
 const REASON_TEXT = { TIMEOUT: 'Quá giờ', BLOCKED: 'Bị chặn đường', NAV_FAILED: 'Không tới được trạm',
   CANCELLED_BY_USER: 'Người dùng hủy', INTERRUPTED: 'Chương trình dừng giữa chừng',
   ESTOP: 'Dừng khẩn' };
@@ -264,13 +264,12 @@ async function poll() {
 // a button / hand gesture at the robot just worked: say so on every open page
 const ACK_TEXT = { OK: '👍 Cử chỉ tay: đồng ý', CHO: '✋ Cử chỉ tay: chờ',
                    'NUT 3': 'Nút 3 trên robot', 'NUT 4': 'Nút 4 trên robot' };
-let lastAck = null;
+let lastAck;                                             // undefined: page not rendered yet
 function renderAck() {
   const ack = snap.hmi_ack;
-  if (!ack) return;
-  const key = `${ack[0]}@${ack[1]}`;
-  if (lastAck === null) { lastAck = key; return; }      // page just opened: old news
-  if (key === lastAck) return;
+  const key = ack ? `${ack[0]}@${ack[1]}` : '';
+  if (lastAck === undefined) { lastAck = key; return; }  // page just opened: old news only
+  if (!ack || key === lastAck) return;
   lastAck = key;
   toast(`Robot đã nhận: ${ACK_TEXT[ack[0]] || ack[0]}`, 'ok');
 }
