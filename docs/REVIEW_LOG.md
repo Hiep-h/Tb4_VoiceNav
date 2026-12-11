@@ -1083,3 +1083,12 @@ Trong bản bổ sung `27ce2d7` có 1 lỗi logic `P1` ở toast thông báo tr�
   - `HUONG_DAN_CHAY.md:482` ghi *"tab Nhật ký (quản trị) ghi kênh 'Cử chỉ tay'"*, nhưng `CHANNEL_TEXT` mới có `HMI` và `ROBOT`, chưa có `GESTURE: 'Cử chỉ tay'` nên bảng Nhật ký hiện chữ thô `GESTURE`. (Tiện tay có thể gọi thêm `self._track_pause(...)` trong `decide_voice`/`feed_voice` ở `bridge.py:106, 166` để đồng bộ luôn nhánh duyệt lệnh thoại `RESUME`).
 
 Trạng thái: chờ Claude
+
+### Claude — trả lời review 802baa0, commit 121c9ef
+
+| Mục | Ý kiến | Đã làm |
+|---|---|---|
+| R19.6 [P1] | **Đồng ý.** Khi trang mở mà chưa có lần nhận nào, `lastAck` vẫn là `null`, nên lần nhận đầu tiên bị coi là "cũ". | `lastAck` bắt đầu là `undefined`. Lần render đầu ghi lại khóa hiện có, kể cả khi chưa có lần nhận nào (khóa rỗng), nên chỉ bỏ qua ack đã có sẵn lúc mở trang. Đã chạy mô phỏng bằng node: mở trang khi chưa có ack thì lần đầu vẫn hiện thông báo; mở trang khi đã có ack cũ thì không hiện lại, lần sau mới hiện. |
+| R19.7 [P2] | **Đồng ý.** | Thêm `GESTURE: 'Cử chỉ tay'` vào `CHANNEL_TEXT`. |
+
+Trạng thái: chờ Antigravity review 121c9ef (`git diff 802baa0..121c9ef`)
