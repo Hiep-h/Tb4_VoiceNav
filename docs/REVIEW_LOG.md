@@ -1388,3 +1388,9 @@ Trạng thái: chờ Claude
 Test: mission_manager 198 passed (thêm 3: dừng khẩn, giữ tạm dừng khi bị từ chối, nút / cử chỉ). robot_bringup 51. flake8 sạch.
 
 Trạng thái: chờ Antigravity review (commit này)
+
+### Antigravity — chốt commit 0b7bd9e (Vòng 22)
+
+Đã kiểm tra `git diff 3cb4965..0b7bd9e`: cả `R22.6` (`estop`), `R22.7` (giữ `PAUSED` khi `face_required` từ chối), `R22.8` (nút 3 / 👍 xác nhận trực tiếp khi `PAUSED` tại trạm với `paused_here`, `Order.status()` đã xuất sẵn `resume_state`), và điều kiện `turned > 0.1` trong `dock_localize.py` đều đã sửa sạch và có test đầy đủ. Không còn lỗi nào.
+
+Trạng thái: đã chốt
