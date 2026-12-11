@@ -242,7 +242,7 @@ class MissionCore:
                  dock_station=None, low_battery_pct=15.0, resume_battery_pct=30.0,
                  dock_when_idle_s=0.0, task_timeout_s=90.0, approach_stop_distance_m=1.2,
                  verify_recipient=False, camera_on_demand=False, complete_on_verify=False,
-                 dock_after_delivery=False):
+                 dock_after_delivery=False, dock_after_delivery_s=10.0):
         if voice_policy not in VOICE_POLICIES:
             raise ValueError(f'voice_policy phải là {VOICE_POLICIES}')
         self.clock = clock
@@ -322,7 +322,9 @@ class MissionCore:
         self.complete_on_verify = complete_on_verify
         # dock_after_delivery: nothing left to do after an order -> back to the dock
         self.dock_after_delivery = dock_after_delivery
-        self._dock_now = False
+        # ...after this long (time to take the goods off the tray) and nobody in the way
+        self.dock_after_delivery_s = dock_after_delivery_s
+        self._dock_after = None             # time from which the trip home may start
         self.verify = {'warned_at': -1e9, 'reminded_at': -1e9, 'near_since': None,
                        'wrong': 0, 'locked_until': -1e9, 'last': None}
         # voice_policy 'voice': the order the robot asked back about, waiting for an answer
@@ -883,8 +885,11 @@ class MissionCore:
         self.verify['wrong'] = 0
         self._event(order, f'Đã xác thực người nhận ({how})')
         if self.complete_on_verify:
-            self._say('Xác thực thành công. Mời lấy hàng.')
-            self._finish(order, COMPLETED, f'Đã giao xong (xác thực bằng {how})')
+            later = (f', robot sẽ về sạc sau {self.dock_after_delivery_s:.0f} giây'
+                     if self.dock_after_delivery and not self.queue else '')
+            self._say(f'Xác thực thành công. Mời lấy hàng{later}.')
+            order.loaded = False                 # R24.1: handed over
+            self._finish(order, COMPLETED, f'Đã giao xong (xác thực bằng {how})', quiet=True)
             return
         self._say('Xác thực thành công. Mời nhận hàng, xong thì nói "đã nhận hàng", bấm nút '
                   '3 hoặc giơ ngón cái.')
@@ -1327,13 +1332,20 @@ class MissionCore:
         if self.active or p['task'] or self.estop or self.localizing:
             return                         # turning on the spot: dock trips wait for it
         if self.queue:
-            self._dock_now = False             # the next order first
+            self._dock_after = None            # the next order first
             self._start_next()
             return
-        after_delivery, self._dock_now = self._dock_now, False
+        # R24.1 / R24.2: home only after the wait for the goods, with nobody in front;
+        # the wish is kept (not dropped) until then, also over a dock retry pause
+        after_delivery = self._dock_after is not None and now >= self._dock_after
+        if after_delivery and self.person['blocked'] and self.stop_on_person:
+            after_delivery = False
         want = p['waiting_charge'] or after_delivery or (
             self.dock_when_idle_s > 0 and now - self.idle_since > self.dock_when_idle_s)
+        if want and p['docked']:
+            self._dock_after = None
         if want and self.dock_station and not p['docked'] and now >= self._dock_retry_at:
+            self._dock_after = None
             self._dock_trip('Pin yếu, robot về sạc' if p['waiting_charge']
                             else 'Giao xong, robot về sạc' if after_delivery
                             else 'Rảnh lâu, robot về sạc', now)
@@ -1398,7 +1410,7 @@ class MissionCore:
         self._continue(order, TO_PICKUP, self.clock())
         self._event(order, f'Bắt đầu: đi tới trạm {order.source}')
 
-    def _finish(self, order, state, text):
+    def _finish(self, order, state, text, quiet=False):
         self._auto_held -= {k for k in self._auto_held if k[0] == order.delivery_id}
         if order.state in MOVING:
             self._stop_nav()
@@ -1410,11 +1422,13 @@ class MissionCore:
             order.navigation_state = NAV_IDLE
         self._event(order, text)
         if state == COMPLETED and self.dock_after_delivery:
-            self._dock_now = True          # _tick_power: back to the dock if nothing is queued
-        self._say({COMPLETED: 'Giao hàng xong. Cảm ơn bạn.',
-                   CANCELLED: 'Đã hủy đơn.' + (' Hàng vẫn còn trên robot.' if order.loaded
-                                               else ''),
-                   FAILED: f'Không giao được hàng. {text}.'}[state])
+            # _tick_power: back to the dock if nothing is queued, after the goods are off
+            self._dock_after = self.clock() + self.dock_after_delivery_s
+        if not quiet:
+            self._say({COMPLETED: 'Giao hàng xong. Cảm ơn bạn.',
+                       CANCELLED: 'Đã hủy đơn.' + (' Hàng vẫn còn trên robot.' if order.loaded
+                                                   else ''),
+                       FAILED: f'Không giao được hàng. {text}.'}[state])
         if self.active == order.delivery_id:
             self.active = None
         self._prune()

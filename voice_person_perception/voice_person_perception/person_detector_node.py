@@ -116,7 +116,8 @@ class PersonDetectorNode(Node):
                 from vision_msgs.msg import Detection3DArray
                 self.create_subscription(
                     Detection3DArray, R(get('oakd_topic')),
-                    lambda _m: setattr(self, '_oakd_rx', time.monotonic()), 10)
+                    lambda _m: setattr(self, '_oakd_rx', time.monotonic()),
+                    qos_profile_sensor_data)  # R24.4: BEST_EFFORT or RELIABLE publisher
             except ImportError:
                 self.get_logger().warn('Không có vision_msgs: không nhường cho OAK-D được')
         self.get_logger().info(f"person_detector_node sẵn sàng (model {get('model')})")

@@ -62,7 +62,8 @@ class OakdPersonNode(Node):
         self._image = None
         self._debug_at = 0.0
         det_topic = robot_ns.name(ns, get('detections_topic'))
-        self.create_subscription(Detection3DArray, det_topic, self._on_detections, 10)
+        self.create_subscription(Detection3DArray, det_topic, self._on_detections,
+                                 qos_profile_sensor_data)   # R24.4
         self._pub = self.create_publisher(String, contract.PERSON_TOPIC, 10)
         self._debug_pub = None
         if get('debug_image'):

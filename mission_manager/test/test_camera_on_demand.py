@@ -59,9 +59,21 @@ def test_whole_delivery_with_button_4(mm, clock):
     mm.handle({'intent': 'CAMERA_ON', 'delivery_id': o.delivery_id}, HMI)
     assert snap_mode(mm) == 'qr' and 'mã QR' in mm.speech[-1]
     mm.on_qr({'text': o.qr_text})
-    assert o.state == c.COMPLETED                       # the right code ends the order
+    assert o.state == c.COMPLETED and not o.loaded      # the right code ends the order
     assert any('xác thực bằng mã QR' in t for _, t in o.history)
+    assert 'về sạc sau 10 giây' in mm.speech[-1]
     mm.pop_outbox()
+    mm.tick()
+    assert mm.power['task'] is None                     # time to take the goods (R24.1)
+    near = {'healthy': True, 'persons': [{'distance_m': 0.5, 'bearing_deg': 0.0,
+                                          'approaching': False}]}
+    clock.t += 11
+    mm.on_persons(near)
+    mm.tick()
+    assert mm.power['task'] is None                     # someone in front (R24.2)
+    mm.on_persons({'healthy': True, 'persons': []})
+    clock.t += 2.5
+    mm.on_persons({'healthy': True, 'persons': []})
     mm.tick()
     assert mm.power['task'] == 'TO_DOCK'                # and the robot goes home
     goals = [x for x in mm.pop_outbox() if x.get('station_id')]
@@ -118,3 +130,18 @@ def test_old_behaviour_when_off(clock):
     assert hmi.camera_mode(m.snapshot()) == 'gesture'
     o = m.orders[m.active]
     assert hmi.robot_request('toggle', o.status(), False)['intent'] == 'PAUSE'
+
+
+def test_screen_and_gestures_with_camera_on_demand(clock):                  # R24.3
+    m = MissionCore({'A': True, 'B': True}, clock=clock, session='t', camera_on_demand=True,
+                    auto_confirm_s=20)
+    m.handle({'intent': 'CREATE_DELIVERY', 'source_station': 'A',
+              'destination_station': 'B'}, AN)
+    nav_done(m)
+    lines = hmi.lines_for(m.snapshot(), clock.t)
+    assert 'Xong: bam nut 4' in lines and any(x.startswith('Tu di sau') for x in lines)
+    assert all(len(x) <= 18 for x in lines) and len(lines) <= 5
+    m.handle({'intent': 'PAUSE'}, AN)
+    snap = dict(m.snapshot(), paused_here=True)        # paused with ✋ at the robot
+    assert hmi.camera_mode(snap) == 'gesture'          # so 👍 can lift it
+    assert hmi.camera_mode(dict(snap, paused_here=False)) == 'person'

@@ -70,14 +70,15 @@ def lines_for(snap, now):
             if on_demand and cam != 'qr':
                 return [title, 'CHUA XAC THUC!', 'Bam nut 4 roi', 'dua ma QR / PIN']
             return [title, 'CHUA XAC THUC!', 'Dua ma QR truoc', 'camera / doc PIN']
-        if on_demand and state in ('WAIT_LOADING', 'WAIT_UNLOADING'):
-            what = 'MOI BO HANG LEN!' if state == 'WAIT_LOADING' else 'MOI NHAN HANG!'
-            if cam == 'gesture':
-                return [title, what, 'Gio ngon cai', 'truoc camera']
-            return [title, what, 'Xong: bam nut 4', 'roi gio ngon cai']
         if state in ('WAIT_LOADING', 'WAIT_UNLOADING'):
-            lines = [title, 'MOI BO HANG LEN!' if state == 'WAIT_LOADING' else 'MOI NHAN HANG!',
-                     'Xong: bam nut 3', 'Tam dung: nut 4']
+            what = 'MOI BO HANG LEN!' if state == 'WAIT_LOADING' else 'MOI NHAN HANG!'
+            if on_demand and cam == 'gesture':
+                lines = [title, what, 'Gio ngon cai', 'truoc camera']
+            elif on_demand:
+                lines = [title, what, 'Xong: bam nut 4', 'roi gio ngon cai']
+            else:
+                lines = [title, what, 'Xong: bam nut 3', 'Tam dung: nut 4']
+            # (the auto-confirm lines below now also show with camera_on_demand, R24.3)
             auto = snap.get('auto_confirm_s') or 0
             if auto > 0 and a.get('wait_since') is not None:
                 if (snap.get('person') or {}).get('blocked'):
@@ -120,7 +121,11 @@ def camera_mode(snap):
     'person'. Sent to the camera nodes on /hri/camera_mode: one robot camera, used for
     person detection on the way and for 👍 / ✋ at the station."""
     if snap.get('camera_on_demand'):
-        # the camera stays on people until button 4 is pressed at the station
+        # the camera stays on people until button 4 is pressed at the station; a pause
+        # made at the robot (✋) keeps the gestures on so that 👍 can lift it (R24.3)
+        a = snap.get('active') or {}
+        if a.get('state') == 'PAUSED' and snap.get('paused_here'):
+            return snap.get('camera_request') or 'gesture'
         return snap.get('camera_request') or 'person'
     active = snap.get('active') or {}
     state = active.get('state')

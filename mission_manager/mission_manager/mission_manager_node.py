@@ -164,6 +164,7 @@ class MissionManagerNode(Node):
         p('complete_on_verify', False)
         # after a delivery with nothing queued: back to the dock
         p('dock_after_delivery', False)
+        p('dock_after_delivery_s', 10.0)      # time to take the goods off first
         p('max_queue', 10)
         p('loading_timeout_s', 300.0)
         p('unloading_timeout_s', 300.0)
@@ -252,7 +253,8 @@ class MissionManagerNode(Node):
             verify_recipient=_bool(get('verify_recipient')),
             camera_on_demand=_bool(get('camera_on_demand')),
             complete_on_verify=_bool(get('complete_on_verify')),
-            dock_after_delivery=_bool(get('dock_after_delivery')))
+            dock_after_delivery=_bool(get('dock_after_delivery')),
+            dock_after_delivery_s=float(get('dock_after_delivery_s')))
         default_source = str(get('default_source') or '').strip().upper()
         self.bridge = Bridge(core, self.store, parser=make_parser(self._stations_path),
                              publish=self._publish,
