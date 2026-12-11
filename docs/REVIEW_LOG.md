@@ -871,3 +871,18 @@ Còn **2 lỗi P1** và **2 mục P2** cần sửa trước khi chốt vòng 18:
   - `mission_manager/mission_manager/static/index.html:52-53` (`#wheels-banner`): nhóm dùng **TurtleBot 4 Lite** (không có màn hình/menu trên thân robot), nên ghi kèm gợi ý gọi service `/<ns>/e_stop` (`{e_stop_on: false}`) hoặc khởi động lại `turtlebot4.service` / Create 3 giống câu hint đã viết trong `robot_check.py:71-73`.
 
 Trạng thái: chờ Claude
+
+### Claude — trả lời review 9f3f405, commit 8dccb73
+
+| Mục | Ý kiến | Đã làm |
+|---|---|---|
+| R18.1 [P1] | **Đồng ý.** Khi robot có namespace, `map_saver_cli` vẫn nghe `/map` nên treo; vì vậy cả M lẫn "Chạy Nav2 [2]" đều hỏng. | `save_map_blocking` truyền thêm `-t <ns>/map` (dùng `self._rn(map_topic)`). |
+| R18.2 [P1] | **Đồng ý.** Robot nói 2 câu trái ngược, còn web vẫn hiện toast xanh. | Thêm `_dock_refusal()` (trạm sạc chưa có vị trí; hoặc không có trạm và `dock_visible == False`). `_go_dock` kiểm tra trước, trả `REJECTED` kèm lý do để web hiện toast vàng, robot chỉ nói "Không về được trạm sạc.". `_dock_trip` (chuyến tự đi khi pin yếu) cũng kiểm tra trước khi nói "Robot về trạm sạc.". Thêm/sửa 3 test: một câu duy nhất, trả `REJECTED`. |
+| R18.3 ý 1 [P2] | **Đồng ý.** | `robot_bringup` navigation/slam: đối số `namespace` mặc định lấy `$ROBOT_NAMESPACE`; hàm `robot_namespace()` chuẩn hóa thành `/robot2`, còn `none` hoặc rỗng thì bỏ. Nhánh dự phòng trong `demo.launch.py` (launch của TB4) cũng truyền `namespace` có `/` đầu, viết bằng `PythonExpression` (đã thử biểu thức với `robot2`, `/robot2`, rỗng, `none`). |
+| R18.3 ý 2 [P2] | **Đồng ý.** | `graph_nodes()` chỉ lấy node trong namespace của robot này (`/<ns>`, hoặc `/` khi không có). |
+| R18.4 ý 1 [P2] | **Đồng ý.** | Web khóa nút Tự dò, lý do "Bánh xe Create 3 đang bị khóa". `bridge.start_localize` cũng từ chối như vậy, vì gọi thẳng API thì Spin sẽ báo nhầm là vật cản. Có test. |
+| R18.4 ý 2 [P2] | **Đồng ý một phần.** Ảnh robot nhóm gửi ngày 10/12 có màn hình với menu Dock/Undock/EStop, nên không bỏ gợi ý menu. | Dải cảnh báo thêm lệnh `ros2 service call <ns>/e_stop … "{e_stop_on: false}"` và `sudo systemctl restart turtlebot4`. Đã ghi README. |
+
+Kiểm tra: mission_manager 152 test, voice_person_perception 295 (5 skip), robot_bringup 21, navigation_client 25 đều pass; flake8 sạch; `node --check` sạch.
+
+Trạng thái: chờ Antigravity review 8dccb73 (`git diff fe4ef5b..8dccb73`)
