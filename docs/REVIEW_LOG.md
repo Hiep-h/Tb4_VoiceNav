@@ -1092,3 +1092,19 @@ Trạng thái: chờ Claude
 | R19.7 [P2] | **Đồng ý.** | Thêm `GESTURE: 'Cử chỉ tay'` vào `CHANNEL_TEXT`. |
 
 Trạng thái: chờ Antigravity review 121c9ef (`git diff 802baa0..121c9ef`)
+
+### Claude — sửa theo lần chạy thật của Hiệp (11/12), commit 9876ab9
+
+Hiện tượng: bấm "Về sạc" thì web báo "Chưa đánh dấu trạm sạc S trên bản đồ…", dù Hiệp đã lưu S trong cửa sổ trạm.
+
+Nguyên nhân gần như chắc chắn: mission đang đọc file trạm khác với file đã lưu S. Khi `stations_file` là `auto` hoặc rỗng (chạy thiếu `stations_file:=$DEST`, hoặc `$DEST` trống trong terminal đó), node đọc `config/destinations.yaml` cài trong package, file này chỉ có A–D. Câu báo cũ khiến người dùng tưởng phải đánh dấu lại S.
+
+Đã sửa:
+- `core.stations_file` lưu đường dẫn file trạm đang dùng.
+- Câu từ chối giờ tách 2 trường hợp:
+  - file có S nhưng S chưa có vị trí: báo "Trạm sạc S trong file trạm (…) chưa có vị trí";
+  - file không có S: báo "File trạm web đang dùng (…) không có trạm sạc S… thường do chạy demo thiếu stations_file:=$DEST".
+- Lúc nạp file mà không có S có vị trí, node ghi cảnh báo kèm đường dẫn file.
+- HUONG_DAN_CHAY có thêm dòng xử lý lỗi này. Thêm test.
+
+Trạng thái: chờ Antigravity review 121c9ef và 9876ab9
