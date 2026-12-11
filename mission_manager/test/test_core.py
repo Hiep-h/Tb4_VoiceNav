@@ -942,10 +942,11 @@ def test_no_dock_station_and_dock_not_visible_does_not_dock_blind(mm):
     mm.pop_speech()
     r = mm.handle({'intent': 'GO_DOCK'}, AN)
     # R18.2: refused (web shows why), and only one sentence spoken
-    assert r['decision'] == c.REJECTED and 'không thấy tia' in r['reason']
+    assert r['decision'] == c.REJECTED and 'không có trạm sạc S' in r['reason']
+    assert 'stations_file' in r['reason']
     assert mm.pop_speech() == ['Không về được trạm sạc.']
     assert mm.pop_outbox() == [] and mm.power['task'] is None
-    assert 'không thấy tia' in mm.events[-1][1]
+    assert 'không có trạm sạc S' in mm.events[-1][1]
     mm.on_dock_status(False, True)                  # in front of the dock: allowed
     mm._dock_retry_at = 0.0
     mm.handle({'intent': 'GO_DOCK'}, AN)
@@ -1015,3 +1016,11 @@ def test_auto_hold_is_noted_at_both_stations(clock):
     mm.tick()
     held = [t for _, t in active(mm).history if 'chờ người lùi ra' in t]
     assert len(held) == 2
+
+
+def test_dock_refusal_names_the_stations_file(clock):
+    mm = MissionCore({'A': True, 'S': False}, clock=clock, session='t', dock_station='auto')
+    mm.stations_file = '/home/u/maps/lab_tram.yaml'
+    mm.on_dock_status(False, False)
+    r = mm.handle({'intent': 'GO_DOCK'}, AN)
+    assert 'chưa có vị trí' in r['reason'] and 'lab_tram.yaml' in r['reason']

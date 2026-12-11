@@ -247,6 +247,7 @@ class MissionCore:
         self.task_timeout_s = task_timeout_s
 
         self.stations = {}          # id -> has a pose
+        self.stations_file = None   # where they come from (for messages)
         self.set_stations(stations)
         self.orders = OrderedDict()  # every order still shown, oldest first
         self.queue = []              # PENDING ids in order
@@ -625,9 +626,13 @@ class MissionCore:
         if not station and self.power['dock_visible'] is False:
             # Create 3's Dock only searches the robot's surroundings: from the middle of
             # the room it turns on the spot and gives up
-            return ('Chưa đánh dấu trạm sạc S trên bản đồ và robot không thấy tia hồng ngoại '
-                    'của dock: đánh dấu trạm S (cửa sổ trạm, phím K khi robot ở trước dock) '
-                    'hoặc đưa robot tới trước dock')
+            where = f' ({self.stations_file})' if self.stations_file else ''
+            if DOCK_ID in self.stations:     # S is in the file, without a pose
+                return (f'Trạm sạc S trong file trạm{where} chưa có vị trí, nên không biết '
+                        'đường về: đánh dấu S (cửa sổ trạm, phím K khi robot ở trước dock)')
+            return (f'File trạm web đang dùng{where} không có trạm sạc S, nên không biết '
+                    'đường về dock. Thường do chạy demo thiếu stations_file:=$DEST (hoặc '
+                    '$DEST trống trong terminal đó): chạy lại với đúng file đã lưu S')
         return None
 
     def _dock_trip(self, why, now):

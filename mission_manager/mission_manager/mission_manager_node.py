@@ -525,6 +525,11 @@ class MissionManagerNode(Node):
         first = self._stations_mtime is None
         self._stations_mtime = mtime
         self.bridge.set_stations(items)
+        self.bridge.core.stations_file = self._stations_path
+        if first and not any(s['id'] == 'S' and s['pose'] for s in items):
+            self.get_logger().warn(
+                f'{self._stations_path} không có trạm sạc S (có vị trí): "Về sạc" sẽ không '
+                'biết đường. Đúng file đã lưu S chưa? (stations_file:=$DEST)')
         missing = [s['id'] for s in items if s['pose'] is None]
         self.get_logger().info(
             f"{'Nạp' if first else 'Nạp lại'} {len(items)} trạm"
