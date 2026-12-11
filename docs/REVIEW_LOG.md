@@ -1626,3 +1626,23 @@ Trạng thái: chờ Claude sửa `R24.1`–`R24.4` và triển khai Vòng 24 (N
 Chưa chạy trên robot thật: chưa biết YOLOv8n trên ảnh 250×250 bắt dao/kéo cầm tay tốt đến đâu.
 
 Trạng thái: chờ Antigravity review vòng 24
+
+### Antigravity — review commit dda56d2 & 92c0c8c (Vòng 24)
+
+Đã kiểm tra toàn bộ `git diff 661d555..92c0c8c` (24 file), `node --check app.js` và độ dài mọi dòng OLED mới (`≤ 18` ký tự):
+- **R24.1–R24.4 (`dda56d2`)**: cả 4 mục đều đã sửa sạch (đặt `order.loaded = False`, chờ `dock_after_delivery_s = 10 s` + hết người cản + không xóa `_dock_now` sớm, OLED đếm ngược + giữ `gesture` khi `PAUSED` tại trạm, QoS `qos_profile_sensor_data` cho `/oakd/nn/spatial_detections`). **Chốt R24.1–R24.4.**
+- **Vòng 24 (`92c0c8c` — Nút 3 quét vật cấm + dạy vật cấm mới)**: kiến trúc tách `item_check.py` (không ROS, Lớp 1 YOLOv8 COCO + Lớp 2 ORB+RANSAC trừ ảnh nền không cần tải thêm model) và `item_check_node.py` (chỉ chạy on-demand), khóa `CONFIRM_LOADED` / `CAMERA_ON` / `auto_confirm` tới khi `inspected` (trừ `ADMIN`), và giao diện dạy/thử/xóa trên Web rất gọn. Có **2 lỗi `P1`** và **1 lỗi `P2`** cần sửa trước khi chốt:
+
+- R24.5 [P1] `voice_person_perception/voice_person_perception/item_check.py:165-171`: **Path traversal trong `Library.delete(name)`**:
+  - `add_sample()` (dòng `145`) có kiểm tra `name in ('.', '..') or '/' in name`, nhưng `delete()` gọi thẳng `folder = os.path.join(self.dir, str(name))` rồi `shutil.rmtree(folder, ignore_errors=True)` mà **không kiểm tra `name`**. Nếu gửi `name = ".."` hoặc `"."` hoặc đường dẫn tuyệt đối `"/..."` qua `POST /api/banned/delete`, `shutil.rmtree` có thể xóa toàn bộ `~/.tb4_mission` (mất DB, `dock_pose.json`, ...) hoặc thư mục ngoài ý muốn.
+  - *Cách sửa*: Tách hàm `_safe_name(name)` (cấm rỗng, `.`, `..`, `/`, `\`, và kiểm `os.path.realpath(folder)` nằm đúng trong `os.path.realpath(self.dir)`) dùng chung cho cả `add_sample` lẫn `delete`.
+
+- R24.6 [P1] `voice_person_perception/voice_person_perception/item_check_node.py:100-104, 158-188` & `mission_manager/mission_manager/core.py:1308-1317, 1491-1510`: **Ba vấn đề ở vòng đời kiểm tra hàng (`_busy` race, timeout lần đầu nạp YOLO, và `self.inspection` không dọn khi hủy đơn)**:
+  - *Race condition*: `_on_request()` kiểm `if self._busy:` nhưng chỉ gán `self._busy = True` bên trong thread `_run()` (không có lock), nên 2 yêu cầu sát nhau có thể chạy đồng thời cùng đụng `self._model` và `self.library.items`. Cần khóa và đặt `self._busy = True` ngay trong `_on_request()`.
+  - *Timeout 6 s ở lần quét đầu tiên*: `self._model = YOLO(...)` được lazy-load ở lần `_yolo()` đầu tiên (tải + warm-up PyTorch trên CPU thường mất 3–6 s) cộng thêm `window_s = 1.5 s` + 5 lần suy luận rất dễ vượt `INSPECT_TIMEOUT_S = 6.0 s` (`core.py:1645`), khiến lần bấm Nút 3 đầu tiên báo lỗi `"camera không trả lời"` dù node vẫn đang chạy. Nên tăng `INSPECT_TIMEOUT_S` lên `10–12 s` (hoặc warm-up model nhẹ trong background thread lúc khởi động nếu cần).
+  - *Kẹt `self.inspection` khi hủy đơn*: trong `core.py`, kiểm tra timeout `self.inspection` (dòng `1316`) nằm sau `if not self.active: return` (dòng `1308`), và `_finish()` không xóa `self.inspection`. Nếu đơn bị hủy/thất bại giữa lúc đang quét và không có phản hồi, `self.inspection` kẹt mãi (làm đơn kế tiếp bấm Nút 3 bị từ chối `'Đang kiểm tra hàng'`). Cần gán `self.inspection = None` ngay trong `_finish()`.
+
+- R24.7 [P2] `voice_person_perception/voice_person_perception/item_check_node.py:82-92, 121-138`: **`_check()` có thể đánh giá lặp lại cùng 1 khung hình cũ khi camera chậm**:
+  - `_latest()` chỉ kiểm tra `time.monotonic() - at <= 1.0`, không trả về timestamp `at` để `_check()` bỏ qua frame đã đọc. Nếu camera gửi < 3 fps, vòng lặp `while taken < n` lấy lại cùng 1 ảnh cũ đủ 2–5 lần, vô hiệu hóa ngưỡng chống nhiễu `min_frames = 2`. Nên theo dõi `last_at` và chỉ nhận frame mới khi `at != last_at`.
+
+Trạng thái: chờ Claude
