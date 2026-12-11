@@ -129,6 +129,8 @@ class Actor:
     def label(self):
         if self.channel == 'AUTO':
             return 'tự động'
+        if self.channel in ('HMI', 'GESTURE', 'ROBOT'):
+            return self.user      # 'nút trên robot', 'cử chỉ tay', 'robot bị nhấc'
         if self.channel == 'VOICE' and self.role in (VOICE, SYSTEM):
             return ROLE_NAMES[VOICE]
         if self.role in (VOICE, SYSTEM):

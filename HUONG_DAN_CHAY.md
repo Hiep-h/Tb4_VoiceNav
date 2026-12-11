@@ -475,8 +475,11 @@ OAK-D (ở mũi robot, thấp khoảng 24 cm), cách khoảng **0,3–0,5 m**, g
 | 👍 ngón cái | Robot đang dừng **do ✋ hoặc nút 4** | Đi tiếp |
 | ✋ xòe bàn tay | Có đơn đang chạy | Tạm dừng (như nút 4) |
 
-Nhận được thì màn hình robot hiện `DA NHAN: OK` (hoặc `DA NHAN: CHO`) khoảng 2 giây, web ghi kênh
-"Cử chỉ tay". Tay ở xa (nhỏ trong ảnh), giơ chưa đủ 1 giây, hay cử chỉ khác (✌️, ✊) thì bỏ qua.
+Nhận được thì:
+- màn hình robot hiện `DA NHAN: OK` (hoặc `DA NHAN: CHO`) khoảng 2 giây;
+- web hiện thông báo xanh "Robot đã nhận: 👍 Cử chỉ tay: đồng ý" (nút 3/4 cũng vậy);
+- thẻ đơn và mục Hoạt động ghi "Đã xác nhận nạp hàng (cử chỉ tay)" / "Tạm dừng (cử chỉ tay)";
+- tab Nhật ký (quản trị) ghi kênh "Cử chỉ tay". Tay ở xa (nhỏ trong ảnh), giơ chưa đủ 1 giây, hay cử chỉ khác (✌️, ✊) thì bỏ qua.
 Một lần giữ 👍 chỉ tính một lần (sau đó nghỉ 3 giây). Dừng từ web, dừng khẩn hay robot bị nhấc
 thì 👍 **không** cho đi tiếp được.
 

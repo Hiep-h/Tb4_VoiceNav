@@ -668,6 +668,7 @@ def test_gesture_wait_then_ok_goes_on(setup):
     assert bridge.gesture({'gesture': 'THUMB_UP'}) is None        # driving: 👍 does nothing
     assert any(row['channel'] == 'GESTURE' for row in store.audit_log())
     assert bridge.snapshot()['hmi_ack'][0] == 'OK'
+    assert any('cử chỉ tay' in t for _, t in o.history)          # shown in the activity
 
 
 def test_lift_stops_a_dock_trip_and_localize(setup):
