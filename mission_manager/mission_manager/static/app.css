@@ -221,7 +221,9 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
 .offline-banner strong { font-weight: 600; }
 /* each warning its own level; solid red stays reserved for the emergency stop */
 #offline-banner { background: #344054; color: #fff; }          /* data can't be trusted */
-#nav2-banner, #wheels-banner { background: #8a5a00; color: #fff; }             /* robot can't drive */
+#nav2-banner, #wheels-banner { background: #8a5a00; color: #fff; }
+#moved-banner { background: var(--amber-soft); color: var(--amber); border-left: 6px solid var(--amber); }
+#moved-banner .btn { background: var(--card); color: var(--ink); border-color: var(--line); }             /* robot can't drive */
 #interrupted-banner { background: var(--amber-soft); color: var(--amber);  /* a person must check */
   border-left: 6px solid var(--amber); }
 #interrupted-banner .btn { background: var(--card); color: var(--ink); border-color: var(--line); }

@@ -280,6 +280,7 @@ class MissionCore:
         self.charges = []           # finished sessions, popped by the bridge into the DB
         self.idle_since = self.clock()
         self._dock_retry_at = 0.0
+        self._auto_held = set()      # orders whose auto-confirm waited for a person
 
     # ---------- configuration ----------
 
@@ -937,6 +938,15 @@ class MissionCore:
             self._finish(order, FAILED, 'Navigation Client không trả lời (chưa chạy?)')
             return
         if self.auto_confirm_s > 0 and order.state in (WAIT_LOADING, WAIT_UNLOADING) and \
+                order.wait_since is not None and self.person['blocked']:
+            # someone right at the tray (hands on the goods?): the timer waits until they
+            # step back, then gives AUTO_HOLD_S more before the robot drives off
+            if now - order.wait_since > self.auto_confirm_s - AUTO_HOLD_S:
+                order.wait_since = now - self.auto_confirm_s + AUTO_HOLD_S
+            if order.delivery_id not in self._auto_held:
+                self._auto_held.add(order.delivery_id)
+                self._event(order, 'Có người sát robot: chờ người lùi ra rồi mới tự đi')
+        elif self.auto_confirm_s > 0 and order.state in (WAIT_LOADING, WAIT_UNLOADING) and \
                 order.wait_since is not None and now - order.wait_since >= self.auto_confirm_s:
             self._nav_seq += 1
             intent = CONFIRM_LOADED if order.state == WAIT_LOADING else CONFIRM_UNLOADED
@@ -1201,6 +1211,7 @@ class MissionCore:
         }
 
 
+AUTO_HOLD_S = 3.0      # auto-confirm: seconds after the person at the tray stepped back
 AUTO_DOCK = 'AUTO'
 DOCK_ID = 'S'
 

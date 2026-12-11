@@ -220,6 +220,13 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
                                                              'reason': ''})
         return {'ok': True}
 
+    @app.post('/api/robot/moved/clear')
+    def moved_clear(actor: Actor = Depends(operator)):
+        """An operator says the robot's pose is fine after it was lifted."""
+        bridge.clear_moved()
+        store.audit(actor, {'intent': 'CLEAR_MOVED'}, {'decision': 'ACCEPTED', 'reason': ''})
+        return {'ok': True}
+
     @app.post('/api/voice/listen')
     async def voice_listen(request: Request, actor: Actor = Depends(operator)):
         """Push-to-talk on the robot's microphone: on=true listen, on=false send/cancel."""

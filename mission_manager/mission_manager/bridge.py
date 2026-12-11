@@ -17,6 +17,7 @@ from collections import deque
 import numpy as np
 from PIL import Image
 
+from mission_manager import hmi
 from mission_manager.core import SYSTEM, VOICE, Actor
 
 
@@ -78,6 +79,11 @@ class Bridge:
         self.nav2 = None              # bt_navigator lifecycle state: 'active', 'inactive', ...
         self.wheels = None            # Create 3 /wheel_status wheels_enabled (None = unknown)
         self.robot_ip = None          # TurtleBot 4 <ns>/ip: the IP on the robot's screen
+        # Create 3 felt it was picked up and put down: the map pose may be wrong now
+        self.moved = False
+        self._kidnapped = False
+        self._bump_at = -1e9
+        self.hmi = hmi.Buttons()      # TB4 Standard buttons 3 / 4 on the robot
         self.web_urls = {}            # {'local', 'lan'}: shown on the page for phones
         # orders left running when the program stopped: closed as FAILED, shown on the web
         # until an operator clears them (goods may still be on the tray)
@@ -313,6 +319,8 @@ class Bridge:
                              't': self.clock()}
             if final:
                 self.core.localizing = False
+                if state == 'ok':
+                    self.moved = False           # found on the map again
                 self.core._log(message)
                 self._flush()
 
@@ -327,10 +335,60 @@ class Bridge:
             self.nav2 = state
 
     def set_robot_ip(self, text):
-        """TurtleBot 4 publishes its wifi IP (std_msgs/String on <ns>/ip)."""
+        """TurtleBot 4 publishes its wifi IP (std_msgs/String on <ns>/ip); "UNKNOWN"
+        while wlan0 has no address."""
         text = str(text or '').strip()
+        if text.lower() == 'unknown':
+            text = ''
         with self.lock:
             self.robot_ip = text[:64] or None
+
+    # ----- TurtleBot 4 / Create 3 HRI (vòng 19)
+
+    def set_kidnap(self, kidnapped):
+        """Create 3 <ns>/kidnap_status. Lifted: a moving order pauses (Nav2 would go on
+        from the old pose); put down: the map pose may be wrong until it is set again."""
+        from mission_manager.core import MOVING, SYSTEM, Actor
+        kidnapped = bool(kidnapped)
+        with self.lock:
+            was, self._kidnapped = self._kidnapped, kidnapped
+            if kidnapped and not was:
+                self.moved = True
+                self.core._log('Robot bị nhấc lên khỏi sàn')
+                self.core._say('Robot bị nhấc lên. Đặt lại vị trí robot sau khi đặt xuống.')
+                a = self.core.orders.get(self.core.active) if self.core.active else None
+                pause = a is not None and a.state in MOVING
+        if kidnapped and not was and pause:
+            self.request({'intent': 'PAUSE', 'delivery_id': a.delivery_id},
+                         Actor('robot bị nhấc', SYSTEM, 'ROBOT'))
+
+    def clear_moved(self):
+        """The pose was given again (/initialpose from anywhere, self-localize ok, or an
+        operator said it is fine)."""
+        with self.lock:
+            if self.moved and not self._kidnapped:
+                self.moved = False
+
+    def bump(self):
+        """Create 3 bumper hit something (low obstacle under the laser): note it."""
+        with self.lock:
+            now = self.clock()
+            if now - self._bump_at < 3.0:
+                return
+            self._bump_at = now
+            self.core._log('Cản trước của robot chạm vật cản')
+
+    def hmi_buttons(self, buttons):
+        """<ns>/hmi/buttons: button 3 = goods loaded/received, 4 = pause (go on)."""
+        from mission_manager.core import SYSTEM, Actor
+        with self.lock:
+            now = self.clock()
+            pressed = self.hmi.press(buttons, now)
+            active = self.core.orders[self.core.active].status() if self.core.active else None
+            reqs = [r for r in (self.hmi.request(i, active) for i in pressed) if r]
+        for req in reqs:
+            self.request(req, Actor('nút trên robot', SYSTEM, 'HMI'))
+        return reqs
 
     def set_wheels(self, enabled):
         """Create 3 /wheel_status: False = wheels locked (MTR light off), Nav2 drives
@@ -424,6 +482,7 @@ class Bridge:
                 'nav2': self.nav2,
                 'wheels': self.wheels,
                 'robot_ip': self.robot_ip,
+                'moved': self.moved,
                 'time': now,
             })
             return snap

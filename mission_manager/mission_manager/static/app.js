@@ -12,7 +12,8 @@ const STATE_CLASS = {
 // shown words only: the data keeps its codes (kept in the tooltip)
 const DECISION_TEXT = { ACCEPTED: 'Chấp nhận', REJECTED: 'Từ chối', INVALID: 'Không hợp lệ',
   FAILED: 'Thất bại', NEEDS_CONFIRMATION: 'Chờ duyệt' };
-const CHANNEL_TEXT = { VOICE: 'Giọng nói', WEB: 'Web', ROS: 'ROS', SYSTEM: 'Hệ thống', AUTO: 'Tự động' };
+const CHANNEL_TEXT = { VOICE: 'Giọng nói', WEB: 'Web', ROS: 'ROS', SYSTEM: 'Hệ thống', AUTO: 'Tự động',
+                       HMI: 'Nút trên robot', ROBOT: 'Cảm biến robot' };
 const REASON_TEXT = { TIMEOUT: 'Quá giờ', BLOCKED: 'Bị chặn đường', NAV_FAILED: 'Không tới được trạm',
   CANCELLED_BY_USER: 'Người dùng hủy', INTERRUPTED: 'Chương trình dừng giữa chừng',
   ESTOP: 'Dừng khẩn' };
@@ -523,6 +524,7 @@ function renderRobotIp() {
 function renderLocalize() {
   // Nav2 that takes no goal: say so, not "the station is blocked"
   $('#wheels-banner').hidden = snap.wheels !== false;
+  $('#moved-banner').hidden = !snap.moved;
   const bad = snap.nav2 && snap.nav2 !== 'active';
   $('#nav2-banner').hidden = !bad;
   if (bad) {
@@ -589,6 +591,10 @@ function renderInterrupted() {
   $('#interrupted-text').textContent =
     `Chương trình khởi động lại khi đang chạy: ${parts.join('; ')}. Đã đóng là thất bại.`;
 }
+
+$('#btn-moved').addEventListener('click', async () => {
+  try { await api('POST', '/api/robot/moved/clear'); poll(); } catch (e) { toast(e.message, 'err'); }
+});
 
 $('#btn-interrupted').addEventListener('click', async () => {
   try { await api('POST', '/api/interrupted/clear'); poll(); } catch (e) { toast(e.message, 'err'); }

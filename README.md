@@ -345,6 +345,12 @@ navigation_client, Nav2, mọi trạm có vị trí, pin ≥ 40% (dưới chỉ 
 `ros2 run robot_bringup robot_check --stage demo --stations $DEST --camera <topic màu>`.
 Phòng ồn: thêm `vad:=silero denoise:=true` vào lệnh demo.
 
+**Trên thân robot (TurtleBot 4 Standard)**: màn hình hiện đơn đang chạy và việc cần làm (chữ
+không dấu); **nút 3** = bỏ hàng lên xong / đã nhận hàng, **nút 4** = tạm dừng (bấm lại để đi
+tiếp nếu dừng bằng nút 4); đèn USER 1/2 báo đang đi / đang chờ / có lỗi. Robot bị nhấc lên thì đơn
+tạm dừng và web nhắc đặt lại vị trí. Chi tiết: mục 11 của `HUONG_DAN_CHAY.md`; tắt bằng
+`robot_hmi:=false`.
+
 **Robot lạc vị trí khi chạy web** (không có cửa sổ trạm), dưới bản đồ web:
 - Biết robot đứng đúng ở trạm nào: chọn ở **"Robot đang đứng ở"**, bấm **Đặt vị trí robot**.
 - Không biết: bấm **Tự dò vị trí** (robot xoay chậm tại chỗ, tối đa 2 vòng, như phím L).
@@ -687,6 +693,12 @@ thì xóa khỏi bảng.
 | F9 (vòng 18) | `robot_check` kiểm trùng `/tf_static` | Để sau | Cần log thật để biết trùng kiểu nào (hai `robot_state_publisher`?). Bánh khóa (`wheels_enabled`) và có node nghe `cmd_vel` đã thêm |
 | F10 (vòng 18) | Ghi chú `power_saver` trên thẻ Camera của web | Chỉ ghi ở `robot_check` và HUONG_DAN | Web không biết robot bật `power_saver` hay không; ghi trên thẻ khi đang ở dock dễ đổ nhầm nguyên nhân mất ảnh |
 | R18.4 (vòng 18) | Dải "Bánh xe bị khóa": bỏ gợi ý menu màn hình vì cho rằng nhóm dùng TB4 **Lite** (không có màn hình) | Đồng ý một phần: thêm lệnh service `<ns>/e_stop` và khởi động lại `turtlebot4`, vẫn giữ gợi ý menu | Robot của nhóm là TurtleBot 4 **Standard** (Hiệp xác nhận 11/12): có màn hình OLED với menu Dock/Undock/EStop, nên gợi ý menu là cách nhanh nhất. Lệnh service để dùng khi không đứng cạnh robot |
+| S1 (vòng 19) | Màn hình OLED: lúc rảnh ngừng gửi để menu của robot quay lại | Đồng ý một phần: lúc rảnh gửi **một lần** chữ cố định "SAN SANG … Menu robot: nut 2" | Ngừng gửi thì màn hình giữ mãi chữ của đơn vừa xong ("MOI NHAN HANG!"), người đứng cạnh tưởng robot còn chờ. Chữ lúc rảnh không chứa % pin (dòng trên cùng đã có), nên không gửi lại, bấm nút 2 một lần là menu quay lại và giữ nguyên |
+| S3 (vòng 19) | Chạm cản trước: phát âm báo | Chỉ ghi sự kiện (tối đa 1 lần / 3 s) | Create 3 tự kêu và tự lùi khi chạm cản; phát thêm tiếng ở laptop thì trùng và không ở cạnh robot |
+| S4 ý 2 (vòng 19) | Người bước tới trạm thì robot nhắc lại lời mời | Để sau | Câu mời đã nói khi tới trạm và màn hình hiện liên tục. Nhắc lại theo khoảng cách camera (dao động ±0,3 m) dễ nói lặp, cần thử ở trạm thật |
+| S5 (vòng 19) | Vòng đèn Create 3 chạy "đuổi" lúc tự dò | Không làm | Phải gửi `/cmd_lightring` 5–10 lần/giây qua wifi (Discovery Server) chỉ để trang trí; xanh dương nháy hiện có đã báo đang tự dò |
+| S6a (vòng 19) | Xác nhận bằng mã QR / cử chỉ tay (👍, ✋) trước OAK-D | Để sau | Camera đặt thấp (~0,24 m), nhìn dọc khoảng ±27°: người đứng cách 0,7 m thì camera chỉ thấy tới cao ~0,6 m, tay giơ ngang ngực nằm ngoài khung, phải cúi xuống ngang khay. Nhận cử chỉ cần thêm mô hình bàn tay (MediaPipe), chưa đo trên Pi/laptop. Nút 3/4 (S2) đã cho cách xác nhận một chạm, không cần mở web |
+| S6b (vòng 19) | Nút Y/R1 tay cầm Bluetooth lưu trạm trong cửa sổ trạm | Để sau | Nhóm chưa dùng tay cầm khi vẽ map (đang lái bằng bàn phím laptop) |
 
 ## Phát triển và cập nhật lên repo nhóm
 

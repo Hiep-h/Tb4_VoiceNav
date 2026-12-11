@@ -439,6 +439,30 @@ vòng đèn 6 bóng.
 Robot dừng khi có người phía trước gần hơn **0,8 m**, hoặc **1,2 m** nếu người đó đang đi về phía
 robot. Người tránh ra khoảng 2 giây thì robot đi tiếp.
 
+### Màn hình, nút và đèn trên thân robot (TurtleBot 4 Standard)
+
+Người đứng ở trạm không cần mở web:
+
+- **Màn hình** (dưới dòng IP + pin) hiện đơn đang chạy và việc cần làm, chữ không dấu:
+  `A -> C` / `MOI NHAN HANG!` / `Xong: bam nut 3` / `Tam dung: nut 4` / `Tu di sau 20s`. Lúc
+  dừng khẩn, bánh bị khóa, robot bị nhấc lên thì hiện lý do. Lúc rảnh hiện `SAN SANG`; muốn
+  dùng menu của robot (Dock / Undock / EStop) thì bấm **nút 2** (Back) một lần.
+- **Nút 3**: bỏ hàng lên xong / đã nhận hàng (chỉ có tác dụng khi robot đang chờ ở trạm). Nhật
+  ký ghi kênh "Nút trên robot".
+- **Nút 4**: tạm dừng robot. Bấm lại nút 4 thì đi tiếp, **chỉ** khi lần dừng đó cũng do nút 4;
+  dừng từ web thì phải cho đi tiếp trên web.
+- Nút 1 (Select) và nút 2 (Back) vẫn là của menu robot. Nút 3, 4 trong menu chỉ dời con trỏ,
+  không bao giờ chạy Dock/Undock/EStop.
+- **Đèn USER 1** (xanh): sáng = hệ thống chạy, nháy = đang đi giao. **Đèn USER 2**: vàng nháy =
+  đang chờ người ở trạm hoặc tạm dừng; đỏ nháy = dừng khẩn / bị chặn / bánh khóa / bị nhấc.
+- **Robot bị nhấc lên** (Create 3 tự biết): đơn đang đi thì tạm dừng, web hiện dải "Robot vừa bị
+  nhấc lên". Đặt robot xuống rồi đặt lại vị trí (I/R/L hoặc nút trên web); bất kỳ lệnh đặt vị
+  trí nào cũng xóa dải này. Chắc vị trí vẫn đúng thì bấm "Vị trí vẫn đúng".
+- **Đang tự đi tiếp (`auto_confirm_s`) mà có người đứng sát robot** (dưới 0,8 m phía trước): robot
+  không tự chạy, chờ người lùi ra rồi thêm khoảng 3 giây mới đi. Màn hình hiện `Cho nguoi lui ra`.
+- Không muốn dùng màn hình và nút: `robot_hmi:=false`. Laptop không có gói `turtlebot4_msgs` thì
+  chỉ có màn hình, không có nút và đèn.
+
 ---
 
 ## 12. File nằm ở đâu, dùng map của người khác

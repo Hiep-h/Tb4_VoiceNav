@@ -35,7 +35,7 @@ from std_msgs.msg import Bool, String
 
 from mission_manager.auth import LoginLimiter, Sessions, Store
 from mission_manager.bridge import Bridge
-from mission_manager import robot_ns
+from mission_manager import hmi, robot_ns
 from mission_manager.core import (BEEP_TUNES, LIGHT_RGB, ROLES, SYSTEM, VOICE_POLICIES,
                                   Actor, MissionCore, battery_beeps)
 
@@ -180,6 +180,8 @@ class MissionManagerNode(Node):
         p('dock_when_idle_s', 0.0)
         p('beep', True)
         p('lightring', True)      # Create 3 LED ring shows red / yellow / blue / green
+        # TurtleBot 4 Standard: OLED screen, buttons 3/4 and user LEDs on the robot
+        p('robot_hmi', True)
         p('cmd_vel_topic', '/cmd_vel')
         # Humble TB4: Twist; Jazzy and later: TwistStamped. auto = from ROS_DISTRO
         p('cmd_vel_stamped', 'auto')
@@ -261,6 +263,7 @@ class MissionManagerNode(Node):
                                                   R(get('cmd_vel_topic')), 10)
         self._zero_until = 0.0
         self._setup_create3(_bool(get('beep')), _bool(get('lightring')))
+        self._setup_hmi(_bool(get('robot_hmi')))
 
         role = get('ros_request_role')
         if role not in ROLES + ('system',):
@@ -651,6 +654,76 @@ class MissionManagerNode(Node):
             self._light_pub = self.create_publisher(LightringLeds, R('/cmd_lightring'), 10)
             self.create_timer(0.5, self._update_light)   # also the blink rate
 
+    def _setup_hmi(self, on):
+        """TB4 Standard screen / buttons / user LEDs, Create 3 kidnap and bumper."""
+        R = self._rn
+        self._oled_pub = self._led_pub = None
+        self._oled_last, self._led_last = None, {}
+        # any /initialpose (web, station window, RViz): the pose was given again
+        self.create_subscription(PoseWithCovarianceStamped, R('/initialpose'),
+                                 lambda m: self.bridge.clear_moved(), 10)
+        try:
+            from irobot_create_msgs.msg import HazardDetection, HazardDetectionVector, \
+                KidnapStatus
+            self.create_subscription(KidnapStatus, R('/kidnap_status'),
+                                     lambda m: self.bridge.set_kidnap(m.is_kidnapped),
+                                     qos_profile_sensor_data)
+
+            def hazards(msg):
+                if any(d.type == HazardDetection.BUMP for d in msg.detections):
+                    self.bridge.bump()
+            self.create_subscription(HazardDetectionVector, R('/hazard_detection'), hazards,
+                                     qos_profile_sensor_data)
+        except ImportError:
+            pass
+        if not on:
+            return
+        self._oled_pub = self.create_publisher(String, R('/hmi/display/message'),
+                                               qos_profile_sensor_data)
+        try:
+            from turtlebot4_msgs.msg import UserButton, UserLed
+        except ImportError:            # no turtlebot4_msgs on this laptop: screen only
+            self.get_logger().info('Không có turtlebot4_msgs: bỏ nút và đèn trên robot')
+        else:
+            self._UserLed = UserLed
+            self._led_pub = self.create_publisher(UserLed, R('/hmi/led'),
+                                                  qos_profile_sensor_data)
+            self.create_subscription(UserButton, R('/hmi/buttons'),
+                                     lambda m: self.bridge.hmi_buttons(m.button),
+                                     qos_profile_sensor_data)
+        self.create_timer(1.0, self._update_hmi)
+
+    def _update_hmi(self):
+        """Screen and user LEDs: sent only when they change (so "Back" on the robot
+        gives its menu back while nothing new happens)."""
+        snap = self.bridge.snapshot()
+        text = hmi.screen(hmi.lines_for(snap, snap['time']))
+        if text != self._oled_last:
+            self._oled_last = text
+            self._oled_pub.publish(String(data=text))
+        if self._led_pub is None:
+            return
+        for led, (colour, blink) in hmi.leds_for(snap).items():
+            if self._led_last.get(led) == (colour, blink):
+                continue
+            self._led_last[led] = (colour, blink)
+            msg = self._UserLed(led=led, color=colour, blink_period=1000 if blink else 0,
+                                duty_cycle=0.5 if blink else (1.0 if colour else 0.0))
+            self._led_pub.publish(msg)
+
+    def release_hmi(self):
+        """On shutdown: user LEDs off (the screen keeps its text until "Back")."""
+        if getattr(self, '_led_pub', None) is None:
+            return
+        try:
+            for led in (hmi.LED_1, hmi.LED_2):
+                self._led_pub.publish(self._UserLed(led=led, color=hmi.OFF, blink_period=0,
+                                                    duty_cycle=0.0))
+            bye = hmi.screen(['Mission manager', 'da tat.', '', 'Menu robot: nut 2'])
+            self._oled_pub.publish(String(data=bye))
+        except Exception as exc:  # noqa: BLE001 - shutting down: best effort only
+            print(f'Không tắt được đèn trên robot: {exc}')
+
     def _send_light(self, rgb, override):
         from irobot_create_msgs.msg import LedColor, LightringLeds
         msg = LightringLeds()
@@ -812,6 +885,7 @@ def main(args=None):
         if rclpy.ok():
             node.stop_localize_for_exit()
             node.release_light()
+            node.release_hmi()
         node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()

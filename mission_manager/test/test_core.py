@@ -970,3 +970,29 @@ def test_low_battery_dock_trip_refused_says_one_sentence(clock):
     mm.pop_speech()
     mm._dock_trip('Pin yếu, robot về sạc', clock.t)
     assert mm.pop_speech() == ['Không về được trạm sạc.'] and mm.pop_outbox() == []
+
+
+# ----- vòng 19 (S4): auto-confirm waits for the person at the tray -----
+
+def test_auto_confirm_waits_while_someone_is_at_the_tray(clock):
+    mm = MissionCore(['A', 'B'], clock=clock, auto_confirm_s=5)
+    create(mm)
+    nav_done(mm)
+    mm.on_persons(persons((0.5, 0.0)))         # hands on the goods
+    for _ in range(10):
+        clock.t += 1
+        mm.on_persons(persons((0.5, 0.0)))
+        mm.tick()
+    assert active(mm).state == c.WAIT_LOADING
+    assert any('chờ người lùi ra' in t for _, t in active(mm).history)
+    clock.t += 1
+    mm.on_persons(persons())                    # stepped back
+    for _ in range(3):                          # ~2 s to clear the block, then the hold
+        clock.t += 1
+        mm.on_persons(persons())
+        mm.tick()
+    assert active(mm).state == c.WAIT_LOADING   # not the instant they step back
+    clock.t += 1
+    mm.on_persons(persons())
+    mm.tick()
+    assert active(mm).state == c.TO_DROPOFF

@@ -597,3 +597,40 @@ def test_robot_ip_in_the_snapshot(setup):
     assert bridge.snapshot()['robot_ip'] == '10.11.62.202'
     bridge.set_robot_ip('')
     assert bridge.snapshot()['robot_ip'] is None
+
+
+def test_robot_ip_unknown_is_hidden(setup):
+    app, bridge, store, _ = setup
+    bridge.set_robot_ip('UNKNOWN')
+    assert bridge.snapshot()['robot_ip'] is None
+
+
+def test_kidnap_pauses_a_moving_order_and_asks_to_place_again(setup):
+    """vòng 19 (S3): lifted while driving: pause; put down: pose may be wrong."""
+    app, bridge, store, _ = setup
+    client(app, 'an').post('/api/request', json={
+        'intent': 'CREATE_DELIVERY', 'source_station': 'A', 'destination_station': 'B'},
+        headers=H)
+    assert bridge.core.orders[bridge.core.active].state == 'TO_PICKUP'
+    bridge.set_kidnap(True)
+    assert bridge.core.orders[bridge.core.active].state == 'PAUSED'
+    bridge.set_kidnap(False)
+    assert bridge.snapshot()['moved'] is True
+    bridge.clear_moved()                         # any /initialpose
+    assert bridge.snapshot()['moved'] is False
+
+
+def test_hmi_button_confirms_loading(setup):
+    """vòng 19 (S2): button 3 on the robot = goods loaded, logged as 'HMI'."""
+    app, bridge, store, _ = setup
+    client(app, 'an').post('/api/request', json={
+        'intent': 'CREATE_DELIVERY', 'source_station': 'A', 'destination_station': 'B'},
+        headers=H)
+    core = bridge.core
+    o = core.orders[core.active]
+    bridge.feed_nav_status({'request_id': core.nav['request_id'], 'state': 'SUCCEEDED',
+                            'station_id': 'A'})
+    assert o.state == 'WAIT_LOADING'
+    reqs = bridge.hmi_buttons([False, False, True, False])
+    assert reqs[0]['intent'] == 'CONFIRM_LOADED' and o.state == 'TO_DROPOFF'
+    assert any(row['channel'] == 'HMI' for row in store.audit_log())
