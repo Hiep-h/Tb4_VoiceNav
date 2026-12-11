@@ -23,6 +23,8 @@ stations file, laser mounting, network settings and "same dock orientation" numb
 import math
 import time
 
+import numpy as np
+
 import rclpy
 from rclpy.duration import Duration
 from rclpy.node import Node
@@ -50,6 +52,11 @@ class DockLocalize(Node):
         self.declare_parameter('require_docked', True)
         self.declare_parameter('save_current', False)
         self.declare_parameter('timeout_s', 90.0)
+        # several scans while the robot stands still: more points, less noise, and a check
+        # that each scan alone gives the same pose
+        self.declare_parameter('scans', 5)
+        self.declare_parameter('max_spread_cm', 4.0)
+        self.declare_parameter('max_spread_deg', 1.5)
         self.declare_parameter('base_frame', 'base_link')
         get = lambda name: self.get_parameter(name).value  # noqa: E731
         self.ns = robot_ns.resolve(get('robot_ns'))
@@ -132,14 +139,21 @@ class DockLocalize(Node):
                       'trên web / RViz một lần rồi chạy lại với -p save_current:=true')
             return 1
 
-        self.scan = None
-        self.wait('/scan mới', lambda: self.scan is not None, 30.0)
-        scan = self.scan
-        mount = self.laser_mount(scan.header.frame_id)
-        pts = pose_search.scan_to_base(scan.ranges, scan.angle_min, scan.angle_increment,
-                                       *mount, range_min=scan.range_min,
-                                       range_max=scan.range_max)
-        if len(pts) < 50:
+        scans = []
+        for _ in range(max(1, int(get('scans')))):
+            self.scan = None
+            self.wait('/scan mới', lambda: self.scan is not None, 30.0)
+            scans.append(self.scan)
+        mount = self.laser_mount(scans[0].header.frame_id)
+        per_scan = [pose_search.scan_to_base(sc.ranges, sc.angle_min, sc.angle_increment,
+                                             *mount, range_min=sc.range_min,
+                                             range_max=sc.range_max) for sc in scans]
+        pts = np.vstack(per_scan)
+        if len(pts) > 1500:                       # enough for the grid; all used to refine
+            pts_grid = pts[np.linspace(0, len(pts) - 1, 1500).astype(int)]
+        else:
+            pts_grid = pts
+        if len(per_scan[0]) < 50:
             log.error(f'Quá ít tia laser ({len(pts)}) để định vị')
             return 1
         min_ratio = float(get('min_ratio'))
@@ -147,7 +161,7 @@ class DockLocalize(Node):
         for name, center in guesses:
             for xy, yaw in ((float(get('window_m')), math.radians(float(get('window_deg')))),
                             (float(get('wide_m')), math.pi)):
-                f = pose_search.search(field, pts, center, xy=xy, yaw=yaw,
+                f = pose_search.search(field, pts_grid, center, xy=xy, yaw=yaw,
                                        xy_step=0.05 if xy < 1 else 0.1,
                                        yaw_step=math.radians(2 if yaw < math.pi else 4))
                 log.info(f'Thử quanh {name} ±{xy:.1f} m: ({f.pose[0]:.2f}, {f.pose[1]:.2f}, '
@@ -162,6 +176,24 @@ class DockLocalize(Node):
             log.error(f'Chưa chắc vị trí (cần khớp ≥ {min_ratio:.0%} và chỉ một chỗ khớp): '
                       'không gửi /initialpose. Đặt vị trí trên web / RViz.')
             return 1
+        # sharpen with every point, then each scan on its own must agree
+        sharp, rms = pose_search.refine(field, pts, fit.pose)
+        each = [pose_search.refine(field, p, sharp)[0] for p in per_scan if len(p) >= 50]
+        spread_cm = 100 * max((math.hypot(e[0] - sharp[0], e[1] - sharp[1]) for e in each),
+                              default=0.0)
+        spread_deg = math.degrees(max((abs(math.atan2(math.sin(e[2] - sharp[2]),
+                                                      math.cos(e[2] - sharp[2])))
+                                       for e in each), default=0.0))
+        log.info(f'Tinh chỉnh với {len(pts)} điểm laser từ {len(scans)} lần quét: '
+                 f'sai số trung bình tới tường {100 * (rms or 0):.1f} cm; các lần quét lệch '
+                 f'nhau tối đa {spread_cm:.1f} cm, {spread_deg:.1f}°')
+        if spread_cm > float(get('max_spread_cm')) or \
+                spread_deg > float(get('max_spread_deg')):
+            log.error('Các lần quét cho vị trí khác nhau (robot đang bị đẩy? có người đi '
+                      'qua?): không gửi. Chạy lại khi xung quanh yên.')
+            return 1
+        fit.pose = sharp
+        fit.ratio = pose_search.ratio_at(field, pts, sharp)
         if get('require_docked') and not self.docked:
             log.error('Robot vừa rời dock trong lúc dò: không gửi')
             return 1

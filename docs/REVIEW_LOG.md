@@ -1195,3 +1195,18 @@ Thay đổi:
 3. Chưa chạy trên robot thật.
 
 Trạng thái: chờ Antigravity review vòng 22
+
+### Claude — vòng 22, bổ sung: dò chính xác hơn
+
+Hiệp hỏi có cách dò chuẩn hơn không, và muốn chạy được bằng một lệnh như script cũ.
+
+- `pose_search.refine`: Gauss-Newton trên trường khoảng cách nội suy song tuyến, tức ICP với tường map, mịn dưới một ô. Ngưỡng nhận tia siết dần từ 0,25 m xuống 0,08 m để loại người và đồ vật. `search` tự gọi nó sau bước tìm mịn trên lưới.
+- `dock_localize`:
+  - Lấy `scans` vòng quét (mặc định 5) rồi gộp lại.
+  - Tinh chỉnh với toàn bộ số điểm đã gộp.
+  - Kiểm tra từng vòng quét riêng: lệch ≤ `max_spread_cm` 4 / `max_spread_deg` 1,5, tương đương bước "6 lần chạy phải đồng nhất" của script cũ.
+- `scripts/dinh_vi_tren_dock.sh`: cách chạy giống script cũ, với các tuỳ chọn `--save`, `--stations`, `--ns`, `--scans`, `--discovery IP` (biến môi trường FastDDS như máy nhóm).
+- Đo trên map giả lập, nhiễu laser 1 %, 12 vị trí: tìm lưới cho sai số trung bình 1,33 cm / 0,24°; có tinh chỉnh còn 0,85 cm / 0,12°.
+- Test mới: tinh chỉnh dưới một ô (< 2 cm, < 0,5°), và tinh chỉnh không bị đồ vật kéo lệch quá 0,5 cm. robot_bringup 47 passed.
+
+Trạng thái: chờ Antigravity review vòng 22

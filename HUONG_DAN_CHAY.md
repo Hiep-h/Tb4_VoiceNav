@@ -305,10 +305,23 @@ Cách 2 cho S đúng chỗ Create 3 tự lùi ra. Đây cũng là chỗ dễ và
 Robot nằm trên dock thì đừng cho `initial_station:=S`: S cách dock 0,35 m và quay ngược
 hướng (Mission Manager giờ tự bỏ qua `initial_station` khi thấy robot trên dock).
 
-| Chạy riêng | Lệnh |
+Cách dò (chính xác hơn bản cũ):
+1. Lấy 5 vòng quét liền nhau trong lúc robot đứng yên.
+2. Tìm thô trên lưới rồi tìm mịn.
+3. Tinh chỉnh từng milimét cho tia laser nằm sát tường map, giống ICP. Tia ở xa tường (người,
+   ghế, cửa mở) bị loại dần.
+4. Kiểm tra thêm: từng vòng quét riêng lẻ phải ra cùng vị trí, lệch nhau ≤ 4 cm và ≤ 1,5°.
+   Không thì có người đi qua hoặc robot đang bị đẩy, và không gửi gì.
+
+Trên map giả lập có nhiễu laser 1%, sai số trung bình khoảng 0,9 cm và 0,1°. Bước tìm lưới
+không tinh chỉnh cho khoảng 1,3 cm và 0,24°. Ngoài đời, sai số còn phụ thuộc map vẽ có chuẩn
+không (ô map 5 cm).
+
+| Chạy riêng (như script cũ) | Lệnh |
 |---|---|
-| Dò lại vị trí | `ros2 run robot_bringup dock_localize --ros-args -p stations_file:=$DEST` |
-| Lưu vị trí trên dock theo AMCL lúc đang đúng (ví dụ ngay sau khi robot tự về sạc) | `ros2 run robot_bringup dock_localize --ros-args -p save_current:=true` |
+| Dò lại vị trí | `bash scripts/dinh_vi_tren_dock.sh` (hoặc `ros2 run robot_bringup dock_localize --ros-args -p stations_file:=$DEST`) |
+| Mạng của máy nhóm (FastDDS discovery server) | `bash scripts/dinh_vi_tren_dock.sh --discovery 10.11.99.238` |
+| Lưu vị trí trên dock theo AMCL lúc đang đúng (ví dụ ngay sau khi robot tự về sạc) | `bash scripts/dinh_vi_tren_dock.sh --save` |
 
 Vị trí đã lưu nằm ở `~/.tb4_mission/dock_pose.json`, mỗi map một dòng. Dời dock sang chỗ
 khác thì xoá dòng của map đó trong file, để robot dò lại từ trạm S.

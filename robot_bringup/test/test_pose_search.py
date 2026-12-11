@@ -129,3 +129,27 @@ def test_station_s(tmp_path):
                  '- {id: s, pose: {x: 0.4, y: -0.1, yaw: -1.3}}\n')
     assert ps.station_s(str(f)) == (0.4, -0.1, -1.3)
     assert ps.station_s(str(tmp_path / 'none.yaml')) is None
+
+
+def test_refine_sits_the_points_on_the_walls_below_one_cell():
+    field = ps.DistanceField(LAB, RES, (0.0, 0.0))
+    rng = np.random.default_rng(1)
+    for truth in [(2.113, 1.287, math.radians(101.3)), (4.03, 3.31, math.radians(-148.7))]:
+        pts = cast(LAB, truth, n=720)
+        pts = pts * (1 + rng.normal(0, 0.01, (len(pts), 1)))       # ~1 % range noise
+        start = (truth[0] + 0.03, truth[1] - 0.025, truth[2] + math.radians(1.5))
+        pose, rms = ps.refine(field, pts, start)
+        assert math.hypot(pose[0] - truth[0], pose[1] - truth[1]) < 0.02
+        assert angdiff(pose[2], truth[2]) < math.radians(0.5)
+        assert rms < 0.05
+
+
+def test_refine_ignores_points_far_from_walls():
+    field = ps.DistanceField(LAB, RES, (0.0, 0.0))
+    truth = (2.1, 1.3, 0.4)
+    pts = cast(LAB, truth)
+    clutter = np.array([[0.8, 0.1], [0.9, 0.12], [1.0, 0.1]] * 20)   # a person / chair
+    clean, _ = ps.refine(field, pts, (2.12, 1.31, 0.41))
+    pose, _ = ps.refine(field, np.vstack([pts, clutter]), (2.12, 1.31, 0.41))
+    assert math.hypot(pose[0] - clean[0], pose[1] - clean[1]) < 0.005
+    assert math.hypot(pose[0] - truth[0], pose[1] - truth[1]) < 0.03

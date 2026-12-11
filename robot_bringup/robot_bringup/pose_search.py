@@ -62,6 +62,30 @@ class DistanceField:
         out[inside] = self.dist[row[inside], col[inside]]
         return out
 
+    def lookup_smooth(self, x, y):
+        """Bilinear distance and its slope at map points (cell centres as samples), for
+        the fine fit: smooth below one cell. -> (distance, d/dx, d/dy, inside)."""
+        u = (x - self.ox) / self.res - 0.5           # column, continuous
+        v = (self.h - (y - self.oy) / self.res) - 0.5  # row, continuous (down)
+        c0, r0 = np.floor(u).astype(np.int64), np.floor(v).astype(np.int64)
+        inside = (c0 >= 0) & (c0 < self.w - 1) & (r0 >= 0) & (r0 < self.h - 1)
+        d = np.full(np.shape(x), CAP_M, np.float64)
+        gx = np.zeros(np.shape(x))
+        gy = np.zeros(np.shape(x))
+        if inside.any():
+            c, r = c0[inside], r0[inside]
+            fu, fv = u[inside] - c, v[inside] - r
+            d00, d01 = self.dist[r, c], self.dist[r, c + 1]
+            d10, d11 = self.dist[r + 1, c], self.dist[r + 1, c + 1]
+            top = d00 + (d01 - d00) * fu
+            bot = d10 + (d11 - d10) * fu
+            d[inside] = top + (bot - top) * fv
+            ddu = (d01 - d00) * (1 - fv) + (d11 - d10) * fv
+            ddv = bot - top
+            gx[inside] = ddu / self.res
+            gy[inside] = -ddv / self.res            # rows grow downwards
+        return d, gx, gy, inside
+
     def free_at(self, x, y, clearance=0.12):
         """The robot's centre is on a known free cell, not touching a wall."""
         col = int(math.floor((x - self.ox) / self.res))
@@ -125,7 +149,7 @@ def ratio_at(field, pts, pose, hit=HIT_M):
 
 
 def search(field, pts, center, xy=0.6, yaw=0.5, xy_step=0.05, yaw_step=math.radians(2),
-           rival_m=0.35, rival_rad=0.2, rival_margin=0.02):
+           rival_m=0.35, rival_rad=0.2, rival_margin=0.02, refine_fit=True):
     """Best pose within +-xy metres and +-yaw radians of center (yaw >= pi: any heading).
     A pose more than rival_m / rival_rad away whose cost is within rival_margin of the
     best makes the answer not unique."""
@@ -151,6 +175,13 @@ def search(field, pts, center, xy=0.6, yaw=0.5, xy_step=0.05, yaw_step=math.radi
     k2, j2, i2 = np.unravel_index(int(np.argmin(fine)), fine.shape)
     best = (float(fx[i2]), float(fy[j2]), math.atan2(math.sin(fyaw[k2]), math.cos(fyaw[k2])))
     best_cost = float(fine[k2, j2, i2])
+    if refine_fit:
+        sharp, rms = refine(field, pts, best)
+        # keep the sharper pose only if it stays close (a bad start can run off)
+        if rms is not None and math.hypot(sharp[0] - best[0], sharp[1] - best[1]) < 0.1 and \
+                abs(math.atan2(math.sin(sharp[2] - best[2]), math.cos(sharp[2] - best[2]))) < 0.1:
+            best = sharp
+            best_cost = cost_at(field, pts, sharp)
     # the best clearly different pose of the coarse grid
     X, Y = np.meshgrid(xs, ys)
     far_xy = np.hypot(X - best[0], Y - best[1]) > rival_m
@@ -165,6 +196,36 @@ def search(field, pts, center, xy=0.6, yaw=0.5, xy_step=0.05, yaw_step=math.radi
         unique = rival_cost - best_cost > rival_margin
     return Fit(best, best_cost, ratio_at(field, pts, best), unique, rival,
                field.free_at(best[0], best[1]))
+
+
+def refine(field, pts, pose, iterations=20, near_m=0.25):
+    """Gauss-Newton on the distance field (like ICP against the map walls): moves the pose
+    so the laser points sit on the walls. Only points already within near_m of a wall are
+    used (a person, a chair or an open door are not on the map). -> (pose, rms metres)."""
+    x, y, yaw = pose
+    rms = None
+    for it in range(iterations):
+        near = max(0.08, near_m * 0.7 ** it)     # tighter each round: clutter drops out
+        c, s = math.cos(yaw), math.sin(yaw)
+        px = x + c * pts[:, 0] - s * pts[:, 1]
+        py = y + s * pts[:, 0] + c * pts[:, 1]
+        d, gx, gy, inside = field.lookup_smooth(px, py)
+        use = inside & (d < near) & ((gx != 0) | (gy != 0))
+        if use.sum() < 20:
+            break
+        dx_dyaw = -s * pts[use, 0] - c * pts[use, 1]
+        dy_dyaw = c * pts[use, 0] - s * pts[use, 1]
+        J = np.column_stack((gx[use], gy[use], gx[use] * dx_dyaw + gy[use] * dy_dyaw))
+        r = d[use].astype(float)
+        rms = float(np.sqrt(np.mean(r ** 2)))
+        H = J.T @ J + 1e-6 * np.eye(3)
+        step = -np.linalg.solve(H, J.T @ r)
+        step[:2] = np.clip(step[:2], -0.05, 0.05)
+        step[2] = float(np.clip(step[2], -0.05, 0.05))
+        x, y, yaw = x + step[0], y + step[1], yaw + step[2]
+        if abs(step[0]) + abs(step[1]) < 1e-4 and abs(step[2]) < 1e-4 and near <= 0.08:
+            break
+    return (x, y, math.atan2(math.sin(yaw), math.cos(yaw))), rms
 
 
 def dock_guess_from_station(sx, sy, syaw, back_m=0.35):
