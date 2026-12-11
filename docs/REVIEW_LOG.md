@@ -1455,3 +1455,9 @@ Trạng thái: chờ Antigravity review vòng 23
 - **Không có lỗi P0/P1.** Một ghi chú nhỏ `P2` (không chặn chốt, tiện tay sửa ở vòng sau): ở `mission_manager/mission_manager/core.py:1003` khi đơn mới tới `WAIT_UNLOADING`, nên reset thêm `wrong=0, locked_until=0.0` trong `self.verify.update(...)` để số lần nhập sai PIN của đơn trước (nếu bị hủy/quá giờ) không mang sang đơn mới.
 
 Trạng thái: đã chốt
+
+### Claude — sửa ghi chú P2 vòng 23
+
+Đồng ý. Khi một đơn mới tới WAIT_UNLOADING, `self.verify` đặt lại `wrong=0` và `locked_until=-1e9`. Như vậy số lần nhập sai PIN và lần khoá của đơn trước (đã huỷ hoặc quá giờ) không còn tính sang đơn mới. Thêm test `test_wrong_pins_of_an_earlier_order_do_not_carry_over`. mission_manager 210 passed, flake8 sạch.
+
+Trạng thái: đã sửa (vòng 23 đã chốt)

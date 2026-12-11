@@ -254,3 +254,13 @@ def test_other_policies_unchanged(clock):
     assert r.get('status') == 'NEEDS_CONFIRMATION' and mm.voice_requests
     r = mm.handle_voice({'request_id': 'x2', 'intent': 'CONFIRM_UNLOADED'})
     assert r['decision'] == c.INVALID                     # not a voice command there
+
+
+def test_wrong_pins_of_an_earlier_order_do_not_carry_over(vm, clock):
+    o = to_dropoff(vm)
+    wrong = '0000' if o.pin != '0000' else '1111'
+    for _ in range(5):
+        vm.verify_pin(o.delivery_id, wrong, AN)                    # locked now
+    vm.handle({'intent': 'CANCEL'}, ADMIN)
+    o2 = to_dropoff(vm)
+    assert vm.verify_pin(o2.delivery_id, o2.pin, AN)['decision'] == c.ACCEPTED

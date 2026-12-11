@@ -1000,7 +1000,9 @@ class MissionCore:
                 order.state = WAIT_UNLOADING
                 self._event(order, f'Đã tới trạm {order.destination}, chờ nhận hàng')
                 if order.verify_required and not order.verified:
-                    self.verify.update(near_since=None, reminded_at=self.clock())
+                    # wrong PINs / a lock of an earlier order do not carry over (P2)
+                    self.verify.update(near_since=None, reminded_at=self.clock(), wrong=0,
+                                       locked_until=-1e9)
                     who = f'{order.recipient} ' if order.recipient else 'người nhận '
                     self._say(f'Đã tới trạm {order.destination}. Mời {who}đưa mã QR của đơn '
                               'trước camera robot, hoặc đọc mã PIN.')
