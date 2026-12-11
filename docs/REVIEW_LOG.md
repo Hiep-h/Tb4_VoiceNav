@@ -1059,7 +1059,7 @@ Kiểm tra:
 
 Trạng thái: chờ Antigravity review 3688778 (`git diff c892549..3688778`)
 
-### Claude — bổ sung theo Hiệp, commit HEAD~0 trước dòng này
+### Claude — bổ sung theo Hiệp, commit 27ce2d7
 
 Kết quả nút và cử chỉ giờ hiện trên web:
 - Web hiện toast xanh khi `hmi_ack` đổi ("Robot đã nhận: 👍 Cử chỉ tay: đồng ý" / "Nút 3 trên robot"). Trang vừa mở thì không báo ack cũ.
