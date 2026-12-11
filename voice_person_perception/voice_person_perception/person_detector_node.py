@@ -122,7 +122,20 @@ class PersonDetectorNode(Node):
         except ValueError as exc:
             self.get_logger().warn(str(exc), throttle_duration_sec=10.0)
             return
-        self._persons = self._detect(frame, msg.header)
+        try:
+            self._persons = self._detect(frame, msg.header)
+        except Exception as exc:  # noqa: BLE001 - one bad frame/library must not kill the node
+            # e.g. numpy 2 installed by another pip package: torch built for numpy 1 fails
+            # only when there IS a person (boxes.numpy()), so the node used to die exactly
+            # then and the web kept showing the last empty frame. Keep running, report it,
+            # and leave _persons_rx old so the message reads "detector not healthy".
+            self.get_logger().error(
+                f'Lỗi nhận diện người: {type(exc).__name__}: {exc}. Nếu báo Numpy / '
+                "_ARRAY_API: pip install 'numpy<2' (xem HUONG_DAN_CHAY mục 13)",
+                throttle_duration_sec=10.0)
+            self._persons = []
+            self._publish_debug_error(frame, msg.header)
+            return
         self._persons_rx = time.monotonic()
 
     def _detect(self, frame, header=None):
@@ -200,6 +213,18 @@ class PersonDetectorNode(Node):
         msg = numpy_to_image(image, 'bgr8', header.frame_id if header else '',
                              header.stamp if header else None)
         self._debug_pub.publish(msg)
+
+    def _publish_debug_error(self, frame, header):
+        """The camera picture with a red 'DETECTOR ERROR' line, so the web shows that
+        detection is broken instead of a normal picture with nobody in it."""
+        if self._debug_pub is None:
+            return
+        import cv2
+        image = frame.copy()
+        cv2.putText(image, 'DETECTOR ERROR - see log', (8, 24), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.6, (40, 40, 220), 2, cv2.LINE_AA)
+        self._debug_pub.publish(numpy_to_image(
+            image, 'bgr8', header.frame_id if header else '', header.stamp if header else None))
 
     def _publish(self):
         now_mono = time.monotonic()
