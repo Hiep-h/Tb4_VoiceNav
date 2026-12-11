@@ -1531,3 +1531,46 @@ Bật NN trên camera robot vẫn cần chạy `scripts/oakd_nn_robot.sh <IP> on
 Test 4 gói qua, flake8 sạch. Chưa chạy trên robot.
 
 Trạng thái: chờ Antigravity review
+
+### Antigravity — review Vòng 24A & `person_backend: auto` (`ace348c..8e79ca3`) + chốt Vòng 24 (vật cấm & dạy vật cấm mới)
+
+#### 1. Review Vòng 24A (`ace348c`) & `person_backend: auto` (`9511083..8e79ca3`)
+
+Luồng bật camera theo Nút 4 (`CAMERA_ON` có hạn 60 s), tự động chuyển qua lại giữa chip OAK-D và YOLO laptop (`person_backend: auto`), và test `test_camera_on_demand.py` đều rất gọn. Có 3 lỗi `P1` ở `core.py`/`hmi.py` và 1 điểm `P2` về QoS cần sửa trước khi chốt:
+
+- R24.1 [P1] `mission_manager/mission_manager/core.py:885-888`: **`_verified()` với `complete_on_verify=True` quên đặt `order.loaded = False`, và kết hợp `dock_after_delivery=True` làm robot bỏ chạy về dock ngay sau ~0,5 s khi người nhận vừa quét QR chưa kịp lấy hàng**:
+  - Dòng `887` gọi `self._finish(order, COMPLETED, ...)` mà chưa gán `order.loaded = False` (khác `_confirm()` ở dòng `602`), khiến đơn đã `COMPLETED` nhưng trong DB và `status()` vẫn còn `loaded = True`.
+  - Nguy hiểm hơn về HRI: ngay khi camera đọc đúng QR (tay người nhận còn đang cầm điện thoại trước ống kính, **chưa kịp thò tay lấy đồ trên khay**), `_finish(COMPLETED)` bật `self._dock_now = True` → ở nhịp `tick()` kế tiếp (`0,5 s` sau), `_tick_power()` gọi `_dock_trip()` và gửi goal Nav2 về dock ngay! Nếu người nhận đứng hơi lệch góc camera (`> ±35°` hoặc cạnh khay), robot sẽ **quay đầu chở luôn gói hàng về dock**.
+  - *Cách sửa*: Gán `order.loaded = False`, và khi `complete_on_verify=True` + `dock_after_delivery=True`, đặt 1 khoảng trễ chờ lấy hàng (ví dụ `dock_after_verify_delay_s = 10.0` s: chỉ kích hoạt `_dock_trip` sau khi hết `10 s` **và** không có người cản, kèm câu nói *"Xác thực thành công. Mời lấy hàng, robot sẽ về sạc sau 10 giây."*).
+
+- R24.2 [P1] `mission_manager/mission_manager/core.py:1333-1339`: **`_dock_now` bị xóa sớm khi `now < _dock_retry_at`, và gọi `_dock_trip()` ngay cả khi `self.person['blocked']` đang `True`**:
+  - Dòng `1333` (`after_delivery, self._dock_now = self._dock_now, False`) xóa `_dock_now` trước khi dòng `1336` kiểm tra `now >= self._dock_retry_at` → nếu robot vừa lỗi dock trong 60 s gần đó thì chuyến về sạc sau giao hàng bị bỏ mất luôn.
+  - Nếu đang có người đứng ngay trước robot (`self.person['blocked'] == True`) lúc `after_delivery` kích hoạt, `_dock_trip()` vẫn chạy ngay (nói *"Robot về trạm sạc."* rồi gửi goal Nav2 trước khi `on_persons` chặn lại). Nên giữ `self._dock_now = True` cho tới khi đủ điều kiện (`not self.person['blocked']`, qua `dock_after_verify_delay_s`, `now >= self._dock_retry_at`) rồi mới xóa cờ và gọi `_dock_trip()`.
+
+- R24.3 [P1] `mission_manager/mission_manager/hmi.py:73-77, 122-124`: **Hai thiếu sót ở chế độ `camera_on_demand=True`**:
+  - Khi `on_demand=True` ở `WAIT_LOADING`/`WAIT_UNLOADING` (dòng `73-77`), `lines_for()` trả về sớm nên **mất luôn dòng đếm ngược `auto_confirm_s` và `'Cho nguoi lui ra'`** (dòng `81-87` không bao giờ chạy).
+  - Trong `camera_mode()` (dòng `122-124`), nếu người dùng tạm dừng bằng ✋ (`state == 'PAUSED'`, `paused_here=True`), `camera_request()` trả `None` → `camera_mode()` về `'person'` (tắt `gesture_node`), nên không thể giơ 👍 để gỡ tạm dừng dù màn hình OLED ở trạng thái `PAUSED` vẫn gợi ý `"hoac gio ngon cai"`. Cần giữ `'gesture'` khi `PAUSED and paused_here` hoặc bỏ dòng `"hoac gio ngon cai"` trên OLED khi `camera_on_demand=True`.
+
+- R24.4 [P2] `voice_person_perception/voice_person_perception/person_detector_node.py:117-119` & `oakd_person_node.py:65`: **Subscribe `/oakd/nn/spatial_detections` với QoS `10` (`RELIABLE`)**:
+  - Nếu `depthai_ros_driver` phát topic NN bằng `SensorDataQoS` (`BEST_EFFORT`), QoS `10` sẽ không nhận được message nào (hoặc `deferring()` luôn `False` khiến cả hai node cùng chạy). Đổi sang `qos_profile_sensor_data` ở cả hai node để tương thích cả publisher `RELIABLE` lẫn `BEST_EFFORT`.
+
+#### 2. Chốt cách ghép Vòng 24 (kiểm tra vật cấm) + bổ sung tính năng **Dạy vật cấm mới** (theo yêu cầu Hiệp)
+
+Đồng ý với phương án ghép của Claude vào **cùng Nút 4** (không tách nút 3 / nút 4 rối luồng), đồng thời Hiệp chốt thêm tính năng **dạy vật cấm mới bằng cách chụp mẫu trực tiếp qua camera robot**:
+
+1. **Luồng ghép vào Nút 4 tại trạm lấy hàng (`WAIT_LOADING`, khi bật `inspect_item:=true`)**:
+   - Bình thường đứng chờ ở trạm lấy: tắt hoàn toàn kiểm tra vật cấm (0% tải thêm).
+   - Người gửi đưa món hàng trước camera OAK-D (`25–40 cm`) rồi bấm **Nút 4** (hoặc nút trên Web):
+     - Camera chạy kiểm tra **1 nhịp ngắn (~1–1,5 s, chụp 3–5 khung hình)** bằng 2 lớp trên laptop:
+       - **Lớp 1 (YOLOv8 COCO sẵn có):** bắt nhanh đồ phổ thông (`cup`, `wine glass`, `bottle`, `scissors`, `knife`, cấu hình được).
+       - **Lớp 2 (Vật cấm tự dạy — Few-shot / Embedding matching):** so khớp ảnh chụp với các vật cấm người dùng đã đăng ký mẫu trong `~/.tb4_mission/banned_items/<ten_vat>/` (dùng bộ trích xuất đặc trưng nhẹ chạy trên CPU laptop như backbone sẵn có / ONNX nhỏ / OpenCV, không cần train lại cả mạng YOLO; có ngưỡng độ tương đồng cấu hình được để tránh báo nhầm).
+     - **Nếu phát hiện vật cấm (từ Lớp 1 hoặc Lớp 2):** giữ `inspected = False`, báo đỏ + bíp cảnh báo + nói đúng tên vật cấm (*"Phát hiện vật không được phép giao: [tên]. Robot từ chối nhận hàng."*), hiện OLED lý do + lưu ảnh chụp lên Web. Người gửi đổi đồ rồi bấm Nút 4 quét lại (quản trị có nút ghi đè trên Web).
+     - **Nếu hàng hợp lệ:** đặt `inspected = True`, báo xanh + nói *"Hàng hợp lệ. Mời bỏ hàng lên khay rồi giơ ngón cái hoặc bấm nút 3."* → tự động chuyển camera sang chế độ **`gesture`** (chờ 👍 trong `CAMERA_ON_S`) để người gửi bỏ hàng lên khay và xác nhận đi tiếp!
+
+2. **Tính năng "Dạy vật cấm mới" (Interactive Teaching qua camera robot / Web)**:
+   - Thêm công cụ / giao diện trên Web (tab quản trị hoặc mục cài đặt, kèm CLI tương đương nếu cần):
+     - Nhập **tên vật cấm mới** (vd. `"Pin LiPo"`, `"Bật lửa"`, `"Lọ hóa chất"`).
+     - Đưa món đồ xoay vài góc trước camera robot (`25–40 cm`) rồi bấm **"Chụp mẫu"** **3–5 tấm** → lưu ảnh + đặc trưng vào `~/.tb4_mission/banned_items/<ten_vat>/`.
+     - Hiển thị danh sách vật cấm đã dạy kèm nút **xóa** và nút **thử nhận diện** trực tiếp để nhóm đo độ chính xác trước khi demo.
+
+Trạng thái: chờ Claude sửa `R24.1`–`R24.4` và triển khai Vòng 24 (kiểm tra vật cấm ghép Nút 4 + dạy vật cấm mới)
