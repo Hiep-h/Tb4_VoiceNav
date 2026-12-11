@@ -571,12 +571,14 @@ class MissionCore:
         if order is None or order.delivery_id != self.active:
             return response(rid, REJECTED, error or 'Đơn này không phải đơn đang chạy',
                             req.get('delivery_id'))
-        if order.state == PAUSED and order.resume_state == waiting:
-            # paused at the station (button 4 / ✋ / web) while loading: "done" goes on
-            # directly, no need to un-pause first (H4)
-            order.state, order.resume_state = waiting, None
-            self._event(order, f'{actor.label} xác nhận xong lúc đang tạm dừng ở trạm')
-        if order.state != waiting:
+        # paused at the station (button 4 / ✋ / web) while loading: "done" goes on directly,
+        # no need to un-pause first (H4). Never during an emergency stop (R22.6), and the
+        # pause is only lifted once every check below has passed (R22.7)
+        from_pause = order.state == PAUSED and order.resume_state == waiting
+        if from_pause and self.estop:
+            return response(rid, REJECTED, 'Đang dừng khẩn: bấm "Bỏ dừng khẩn" trước',
+                            order.delivery_id)
+        if order.state != waiting and not from_pause:
             return response(rid, REJECTED, f'Robot chưa chờ {what} '
                             f'(đang: {STATE_TEXT[order.state]})', order.delivery_id)
         if waiting == WAIT_UNLOADING and order.face_required and not order.face_ok and \
@@ -587,6 +589,9 @@ class MissionCore:
             return response(rid, REJECTED, f'Chưa xác minh khuôn mặt người nhận '
                             f'({order.recipient}); quản trị có thể xác nhận thay trên web',
                             order.delivery_id)
+        if from_pause:
+            order.state, order.resume_state = waiting, None
+            self._event(order, f'{actor.label} xác nhận xong lúc đang tạm dừng ở trạm')
         if waiting == WAIT_LOADING:
             order.loaded = True
             self._event(order, f'Đã xác nhận nạp hàng ({actor.label})')

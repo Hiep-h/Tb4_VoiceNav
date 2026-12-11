@@ -1066,3 +1066,31 @@ def test_blocked_asks_again_tells_staff_and_thanks(mm, clock):
     clock.t += 2.5
     mm.on_persons(persons())
     assert active(mm).state == c.TO_PICKUP and mm.speech[-1] == 'Cảm ơn bạn.'
+
+
+def test_done_never_moves_the_robot_during_an_emergency_stop(mm):     # R22.6
+    create(mm)
+    nav_done(mm)
+    mm.handle({'intent': 'EMERGENCY_STOP'}, AN)
+    o = active(mm)
+    assert o.state == c.PAUSED and o.resume_state == c.WAIT_LOADING
+    mm.pop_outbox()
+    r = mm.handle({'intent': 'CONFIRM_LOADED'}, Actor('voice', c.SYSTEM, 'VOICE'))
+    assert r['decision'] == c.REJECTED and 'dừng khẩn' in r['reason']
+    assert o.state == c.PAUSED and o.resume_state == c.WAIT_LOADING
+    assert not [x for x in mm.pop_outbox() if x.get('action') == 'NAVIGATE_TO_STATION']
+
+
+def test_refused_done_keeps_the_pause(clock):                          # R22.7
+    mm = MissionCore({'A': True, 'B': True}, clock=clock, session='t', people=['Hùng'])
+    mm.handle({'intent': 'CREATE_DELIVERY', 'source_station': 'A',
+               'destination_station': 'B', 'recipient': 'Hùng'}, AN)
+    nav_done(mm)
+    mm.handle({'intent': 'CONFIRM_LOADED'}, AN)
+    nav_done(mm)
+    o = active(mm)
+    assert o.state == c.WAIT_UNLOADING and o.face_required
+    mm.handle({'intent': 'PAUSE'}, AN)
+    r = mm.handle({'intent': 'CONFIRM_UNLOADED'}, Actor('nút 3', c.SYSTEM, 'HMI'))
+    assert r['decision'] == c.REJECTED
+    assert o.state == c.PAUSED and o.resume_state == c.WAIT_UNLOADING

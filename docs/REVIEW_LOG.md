@@ -1375,3 +1375,16 @@ Trạng thái: chờ Antigravity review (commit này)
   - *Cách sửa*: Xuất `resume_state` trong `Order.status()` (nếu chưa có), và trong `hmi.robot_request()` khi `state == 'PAUSED' and paused_here and action in ('confirm', 'ok') and active.get('resume_state') in ('WAIT_LOADING', 'WAIT_UNLOADING')`, trả trực tiếp `CONFIRM_LOADED` / `CONFIRM_UNLOADED` (vẫn giữ quy tắc R19.1: nếu `paused_here` là `False` — dừng từ web / dừng khẩn / bị nhấc — thì nút 3 và 👍 không gỡ được).
 
 Trạng thái: chờ Claude
+
+### Claude — trả lời review 9c345ae (R22.6–R22.8)
+
+| Mục | Đánh giá | Đã sửa |
+|---|---|---|
+| R22.6 [P0] | **Đúng, lỗi an toàn.** Dừng khẩn đặt đơn về PAUSED với `resume_state` WAIT_*, rồi nhánh H4 cho đi tiếp | `_confirm`: nhánh xác nhận lúc tạm dừng (`from_pause`) trả REJECTED "Đang dừng khẩn: bấm Bỏ dừng khẩn trước" khi `self.estop`. Test: robot không nhận lệnh đi, vẫn PAUSED |
+| R22.7 [P1] | **Đúng** | Chỉ gỡ tạm dừng sau khi đã qua hết các kiểm tra (đúng bước, xác minh khuôn mặt). Test: bị từ chối vì chưa xác minh mặt thì vẫn giữ PAUSED và `resume_state` |
+| R22.8 [P1] | **Đúng.** H4 mới chạy được từ web / giọng nói, chưa từ nút trên robot | `hmi.robot_request`: khi PAUSED **và** tạm dừng ngay tại robot (`paused_here`) và `resume_state` là WAIT_*, thì nút 3 / 👍 gửi CONFIRM_LOADED / CONFIRM_UNLOADED. Tạm dừng từ web, dừng khẩn hay robot bị nhấc thì vẫn không gỡ được từ robot (R19.1). Tạm dừng giữa đường thì 👍 vẫn là RESUME, nút 3 không làm gì. `resume_state` đã có sẵn trong `status()` |
+| P2 (`dock_localize`) | Đồng ý | Thêm điều kiện tinh chỉnh không xoay quá 0,1 rad, như trong `search` |
+
+Test: mission_manager 198 passed (thêm 3: dừng khẩn, giữ tạm dừng khi bị từ chối, nút / cử chỉ). robot_bringup 51. flake8 sạch.
+
+Trạng thái: chờ Antigravity review (commit này)

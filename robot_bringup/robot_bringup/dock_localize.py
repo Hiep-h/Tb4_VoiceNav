@@ -200,7 +200,9 @@ class DockLocalize(Node):
         # sharpen with every point, then each scan on its own must agree
         sharp, rms = pose_search.refine(field, pts, fit.pose)
         moved = math.hypot(sharp[0] - fit.pose[0], sharp[1] - fit.pose[1])
-        if rms is None or moved > 0.1 or not field.free_at(sharp[0], sharp[1]):
+        turned = abs(math.atan2(math.sin(sharp[2] - fit.pose[2]),
+                                math.cos(sharp[2] - fit.pose[2])))
+        if rms is None or moved > 0.1 or turned > 0.1 or not field.free_at(sharp[0], sharp[1]):
             log.error('Tinh chỉnh không ổn định (ít điểm gần tường, hoặc bị kéo xa / vào ô '
                       'không trống): không gửi')        # R22.2
             return 1

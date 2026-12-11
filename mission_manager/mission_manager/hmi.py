@@ -148,6 +148,12 @@ def robot_request(action, active, paused_here):
     if state == 'PAUSED':
         # go on only after a pause made at the robot: a pause from the web (the
         # operator's decision), an emergency stop or a lift is not undone here
+        back = active.get('resume_state')
+        if action in ('confirm', 'ok') and paused_here and \
+                back in ('WAIT_LOADING', 'WAIT_UNLOADING'):
+            # paused while loading / unloading: button 3 / 👍 = done, go on (H4, R22.8)
+            intent = 'CONFIRM_LOADED' if back == 'WAIT_LOADING' else 'CONFIRM_UNLOADED'
+            return {'intent': intent, 'delivery_id': did}
         if action in ('toggle', 'ok') and paused_here:
             return {'intent': 'RESUME', 'delivery_id': did}
         return None

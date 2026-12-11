@@ -101,3 +101,20 @@ def test_camera_reads_gestures_only_while_waiting_at_the_robot():
     assert camera_mode(snap('WAIT_UNLOADING')) == 'gesture'
     assert camera_mode(snap('PAUSED', paused_here=True)) == 'gesture'     # 👍 to go on
     assert camera_mode(snap('PAUSED', paused_here=False)) == 'person'     # paused on the web
+
+
+def test_button_3_and_thumb_finish_a_pause_made_while_loading():        # R22.8
+    from mission_manager.hmi import robot_request
+    paused = {'delivery_id': 'd', 'state': 'PAUSED', 'resume_state': 'WAIT_LOADING'}
+    done = {'intent': 'CONFIRM_LOADED', 'delivery_id': 'd'}
+    assert robot_request('confirm', paused, True) == done
+    assert robot_request('ok', dict(paused, resume_state='WAIT_UNLOADING'), True)['intent'] \
+        == 'CONFIRM_UNLOADED'
+    assert robot_request('toggle', paused, True)['intent'] == 'RESUME'
+    # paused on the web / emergency stop / lifted: not from the robot (R19.1)
+    assert robot_request('confirm', paused, False) is None
+    assert robot_request('ok', paused, False) is None
+    # paused on the way: 👍 goes on, button 3 does nothing
+    moving = dict(paused, resume_state='TO_DROPOFF')
+    assert robot_request('ok', moving, True)['intent'] == 'RESUME'
+    assert robot_request('confirm', moving, True) is None
