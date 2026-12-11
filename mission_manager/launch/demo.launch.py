@@ -91,6 +91,13 @@ def generate_launch_description():
         DeclareLaunchArgument('person_backend', default_value='yolo',
                               description='yolo: YOLO trên laptop; oakd: nhận diện chạy trên '
                                           'chip OAK-D (bật bằng scripts/oakd_nn_robot.sh)'),
+        DeclareLaunchArgument('camera_on_demand', default_value='true',
+                              description='Ở trạm camera chỉ đọc 👍 / mã QR sau khi bấm nút 4 '
+                                          '(false: đọc suốt lúc chờ ở trạm)'),
+        DeclareLaunchArgument('complete_on_verify', default_value='true',
+                              description='Đúng mã QR / PIN ở trạm giao là xong đơn luôn'),
+        DeclareLaunchArgument('dock_after_delivery', default_value='true',
+                              description='Giao xong, không còn đơn: robot tự về dock'),
         DeclareLaunchArgument('verify', default_value='false',
                               description='Xác thực người nhận: mỗi đơn có mã PIN + QR, ở trạm '
                                           'giao đưa QR trước camera robot hoặc đọc / nhập PIN'),
@@ -201,6 +208,9 @@ def generate_launch_description():
             'robot_ns': arg('robot_ns'),
             'use_sim_time': arg('use_sim_time'),
             'verify_recipient': arg('verify'),
+            'camera_on_demand': arg('camera_on_demand'),
+            'complete_on_verify': arg('complete_on_verify'),
+            'dock_after_delivery': arg('dock_after_delivery'),
             'dock_localize': PythonExpression(["'true' if '", arg('localize_on_dock'),
                                                "'.lower() == 'true' and '", arg('sim'),
                                                "'.lower() != 'true' else 'false'"]),

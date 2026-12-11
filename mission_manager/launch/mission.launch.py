@@ -70,6 +70,12 @@ def generate_launch_description():
         DeclareLaunchArgument('verify_recipient', default_value='false',
                               description='true: mỗi đơn có mã PIN + QR; chỉ giao hàng sau khi '
                                           'camera đọc được QR (cần qr_node) hoặc nhập / đọc PIN'),
+        DeclareLaunchArgument('camera_on_demand', default_value='false',
+                              description='true: ở trạm chỉ bật camera (👍 / mã QR) khi bấm nút 4'),
+        DeclareLaunchArgument('complete_on_verify', default_value='false',
+                              description='true: đúng mã QR / PIN ở trạm giao là xong đơn'),
+        DeclareLaunchArgument('dock_after_delivery', default_value='false',
+                              description='true: giao xong mà không còn đơn thì về dock'),
         DeclareLaunchArgument('robot_ns', default_value=EnvironmentVariable(
             'ROBOT_NAMESPACE', default_value=''),
             description='Namespace của robot (vd. robot2); mặc định lấy $ROBOT_NAMESPACE, '
@@ -84,6 +90,11 @@ def generate_launch_description():
                  'db_path': arg('db_path'),
                  'dock_localize': ParameterValue(arg('dock_localize'), value_type=bool),
                  'verify_recipient': ParameterValue(arg('verify_recipient'), value_type=bool),
+                 'camera_on_demand': ParameterValue(arg('camera_on_demand'), value_type=bool),
+                 'complete_on_verify': ParameterValue(arg('complete_on_verify'),
+                                                      value_type=bool),
+                 'dock_after_delivery': ParameterValue(arg('dock_after_delivery'),
+                                                       value_type=bool),
                  'stop_distance_m': arg('stop_distance_m'),
                  'approach_stop_distance_m': arg('approach_stop_distance_m'),
                  'lightring': arg('lightring'),

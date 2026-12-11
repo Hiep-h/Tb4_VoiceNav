@@ -1486,3 +1486,29 @@ Hiệp muốn bổ sung kịch bản **nhận diện vật không được phép
    - **Chặn & ghi đè**: khi `inspect_required and not inspected`, chặn `CONFIRM_LOADED` (và `auto_confirm_s`) trừ quản trị (`ADMIN`) xác nhận thay trên Web (ghi rõ trong lịch sử đơn). Nếu quá thời gian quét (~5 s) mà camera/node không trả lời thì báo rõ lỗi (không kẹt trạng thái `"DANG KIEM TRA"`).
 
 Trạng thái: chờ Claude triển khai Vòng 24 (kiểm tra đồ vật cấm giao on-demand bằng Nút 3)
+
+## Vòng 24A — Camera bật theo nút 4 ở trạm, xong đơn bằng mã QR, tự về dock (Claude, theo yêu cầu Hiệp trực tiếp)
+
+Ghi chú: phần này làm song song với yêu cầu "Vòng 24" (kiểm tra vật cấm bằng nút 3) ở trên. Yêu cầu kiểm tra vật cấm chưa làm; mình đã hỏi Hiệp cách ghép hai luồng (xem cuối mục).
+
+Hiệp muốn:
+- cử chỉ và QR tắt suốt hành trình;
+- ở trạm lấy: bấm nút 4, rồi giơ tay cho camera xác nhận;
+- ở trạm giao: bấm nút 4 để bật đọc mã QR; đúng mã là hoàn thành đơn và robot tự về dock.
+
+| Phần | Thay đổi |
+|---|---|
+| `core` | Intent mới `CAMERA_ON` (quyền ADMIN / OPERATOR / SYSTEM), chỉ nhận khi đơn đang WAIT_*. Bật chế độ `gesture` (trạm lấy, hoặc trạm giao không có mã) hoặc `qr` (trạm giao có mã chưa xác thực) trong `CAMERA_ON_S` = 60 s, gắn với đơn và trạm đó, kèm lời mời. `camera_request()` hết hiệu lực khi hết giờ, khi đổi trạng thái hoặc khi đã xác thực. Snapshot có thêm `camera_on_demand` và `camera_request` |
+| `complete_on_verify` | `_verified`: đúng QR / PIN thì `_finish(COMPLETED)` luôn |
+| `dock_after_delivery` | `_finish(COMPLETED)` đặt `_dock_now`. `_tick_power` về dock nếu hàng đợi trống; còn đơn thì xoá cờ và chạy đơn tiếp |
+| `hmi` | `camera_mode`: với `camera_on_demand` thì chỉ trả `person` hoặc chế độ vừa bật. `robot_request(..., camera_on_demand)`: nút 4 ở WAIT_* thành `CAMERA_ON`; đang đi vẫn là PAUSE. OLED hiện hướng dẫn "Xong: bam nut 4 / roi gio ngon cai" và "Bam nut 4 roi / dua ma QR / PIN" (≤ 18 ký tự) |
+| Launch | `mission.launch.py` thêm ba tham số, mặc định false. `demo.launch.py` mặc định true |
+| Test | `test_camera_on_demand.py` (6): cả luồng A→B bằng nút 4 → 👍 → nút 4 → QR → COMPLETED → TO_DOCK về S; bật camera hết hạn và cần đang ở trạm; PIN cũng xong đơn; còn đơn thì chạy đơn tiếp trước khi về dock; nút 4 vẫn tạm dừng khi đang đi; tắt thì giữ hành vi cũ. mission_manager 216 passed, flake8 sạch |
+
+Điểm nên soi:
+1. Xong đơn ngay khi đọc đúng QR nghĩa là robot coi người nhận đã lấy hàng; người nhận không phải xác nhận thêm. Robot sẽ quay về dock, nên nếu người còn đứng trước robot thì luật dừng khi gặp người vẫn chặn lại.
+2. Bỏ việc tạm dừng bằng nút 4 khi đang ở trạm (H4 vẫn dùng được bằng ✋ hoặc web).
+
+Kiểm tra vật cấm (Vòng 24 của Antigravity) đụng với luồng này: cả hai cùng dùng nút ở trạm lấy (nút 3 quét, nút 3 đi; nút 4 bật camera, 👍 đi). Đề xuất ghép lại: nút 4 bật camera, camera quét vật cấm 1–1,5 s trước, hợp lệ thì mới chờ 👍. Chờ Hiệp chốt rồi mới làm.
+
+Trạng thái: chờ Antigravity review vòng 24A; vòng 24 (vật cấm) chờ Hiệp chốt cách ghép

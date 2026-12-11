@@ -55,10 +55,11 @@ EMERGENCY_STOP = 'EMERGENCY_STOP'   # latch: nothing moves until RELEASE_STOP
 RELEASE_STOP = 'RELEASE_STOP'
 GO_DOCK = 'GO_DOCK'                 # go to the charging dock
 GET_BATTERY = 'GET_BATTERY'         # asked by voice: how much battery is left
+CAMERA_ON = 'CAMERA_ON'             # button 4 at a station: look for 👍 / the QR code now
 UNDOCK = 'UNDOCK'
 INTENTS = (CREATE_DELIVERY, GET_STATUS, PAUSE, RESUME, CHANGE_DESTINATION, CANCEL,
            CONFIRM_LOADED, CONFIRM_UNLOADED, EMERGENCY_STOP, RELEASE_STOP, GO_DOCK, UNDOCK,
-           GET_BATTERY)
+           GET_BATTERY, CAMERA_ON)
 
 # roles
 ADMIN = 'admin'
@@ -85,6 +86,7 @@ PERMISSIONS = {
     RELEASE_STOP: {ADMIN, OPERATOR, SYSTEM},
     GO_DOCK: {ADMIN, OPERATOR, SYSTEM},
     UNDOCK: {ADMIN, OPERATOR, SYSTEM},
+    CAMERA_ON: {ADMIN, OPERATOR, SYSTEM},
 }
 TASK_TEXT = {'TO_DOCK': 'đang về trạm sạc', 'DOCKING': 'đang vào dock',
              'UNDOCKING': 'đang rời dock'}
@@ -239,7 +241,8 @@ class MissionCore:
                  voice_ttl_s=120.0, keep_finished=50, auto_confirm_s=0.0,
                  dock_station=None, low_battery_pct=15.0, resume_battery_pct=30.0,
                  dock_when_idle_s=0.0, task_timeout_s=90.0, approach_stop_distance_m=1.2,
-                 verify_recipient=False):
+                 verify_recipient=False, camera_on_demand=False, complete_on_verify=False,
+                 dock_after_delivery=False):
         if voice_policy not in VOICE_POLICIES:
             raise ValueError(f'voice_policy phải là {VOICE_POLICIES}')
         self.clock = clock
@@ -311,6 +314,15 @@ class MissionCore:
         # verify_recipient: every order gets a PIN + QR code; the goods are handed over
         # only after the robot camera read the QR (qr_node) or someone gave the PIN
         self.verify_recipient = verify_recipient
+        # camera_on_demand: the robot camera only looks for 👍 / the QR code after button 4
+        # at the station (CAMERA_ON) instead of all the time while waiting there
+        self.camera_on_demand = camera_on_demand
+        self.camera = None              # {'mode', 'order', 'state', 'until'}
+        # complete_on_verify: the right QR / PIN at the drop-off ends the order at once
+        self.complete_on_verify = complete_on_verify
+        # dock_after_delivery: nothing left to do after an order -> back to the dock
+        self.dock_after_delivery = dock_after_delivery
+        self._dock_now = False
         self.verify = {'warned_at': -1e9, 'reminded_at': -1e9, 'near_since': None,
                        'wrong': 0, 'locked_until': -1e9, 'last': None}
         # voice_policy 'voice': the order the robot asked back about, waiting for an answer
@@ -356,7 +368,7 @@ class MissionCore:
             CONFIRM_LOADED: self._confirm_loaded, CONFIRM_UNLOADED: self._confirm_unloaded,
             EMERGENCY_STOP: self._estop, RELEASE_STOP: self._release,
             GO_DOCK: self._go_dock, UNDOCK: self._undock_request,
-            GET_BATTERY: self._get_battery,
+            GET_BATTERY: self._get_battery, CAMERA_ON: self._camera_on,
         }[intent]
         return handler(rid, req, actor, now)
 
@@ -870,8 +882,42 @@ class MissionCore:
         order.wait_since = self.clock()          # auto-confirm counts from here
         self.verify['wrong'] = 0
         self._event(order, f'Đã xác thực người nhận ({how})')
+        if self.complete_on_verify:
+            self._say('Xác thực thành công. Mời lấy hàng.')
+            self._finish(order, COMPLETED, f'Đã giao xong (xác thực bằng {how})')
+            return
         self._say('Xác thực thành công. Mời nhận hàng, xong thì nói "đã nhận hàng", bấm nút '
                   '3 hoặc giơ ngón cái.')
+
+    def _camera_on(self, rid, req, actor, now):
+        """Button 4 at the station: the camera looks for 👍 (pickup, or a drop-off without
+        a code) or for the order's QR code (drop-off with a code) for CAMERA_ON_S."""
+        order, error = self._target(req, allow_pending=False)
+        if order is None or order.delivery_id != self.active or \
+                order.state not in (WAIT_LOADING, WAIT_UNLOADING):
+            return response(rid, REJECTED, error or 'Robot không chờ ở trạm',
+                            req.get('delivery_id'))
+        code = order.state == WAIT_UNLOADING and order.verify_required and not order.verified
+        mode = 'qr' if code else 'gesture'
+        self.camera = {'mode': mode, 'order': order.delivery_id, 'state': order.state,
+                       'until': now + CAMERA_ON_S}
+        self._event(order, f'Bật camera ({"mã QR" if code else "cử chỉ tay"}, {actor.label})')
+        self._say('Mời đưa mã QR của đơn trước camera.' if code
+                  else 'Mời giơ ngón cái trước camera để xác nhận.')
+        return response(rid, ACCEPTED, 'Đã bật camera', order.delivery_id)
+
+    def camera_request(self, now=None):
+        """'gesture' / 'qr' while a CAMERA_ON is still valid (same order, same stop),
+        else None."""
+        c = self.camera
+        now = self.clock() if now is None else now
+        order = self.orders.get(self.active) if self.active else None
+        if c is None or order is None or order.delivery_id != c['order'] or \
+                order.state != c['state'] or now > c['until']:
+            return None
+        if c['mode'] == 'qr' and order.verified:
+            return None
+        return c['mode']
 
     def on_qr(self, msg, warn_every_s=6.0):
         """/hri/qr from qr_node: {'text': what a QR code in front of the camera says}."""
@@ -1281,12 +1327,15 @@ class MissionCore:
         if self.active or p['task'] or self.estop or self.localizing:
             return                         # turning on the spot: dock trips wait for it
         if self.queue:
+            self._dock_now = False             # the next order first
             self._start_next()
             return
-        want = p['waiting_charge'] or (self.dock_when_idle_s > 0 and
-                                       now - self.idle_since > self.dock_when_idle_s)
+        after_delivery, self._dock_now = self._dock_now, False
+        want = p['waiting_charge'] or after_delivery or (
+            self.dock_when_idle_s > 0 and now - self.idle_since > self.dock_when_idle_s)
         if want and self.dock_station and not p['docked'] and now >= self._dock_retry_at:
             self._dock_trip('Pin yếu, robot về sạc' if p['waiting_charge']
+                            else 'Giao xong, robot về sạc' if after_delivery
                             else 'Rảnh lâu, robot về sạc', now)
 
     # ---------- internals ----------
@@ -1360,6 +1409,8 @@ class MissionCore:
         if state != FAILED or order.navigation_state == NAV_MOVING:
             order.navigation_state = NAV_IDLE
         self._event(order, text)
+        if state == COMPLETED and self.dock_after_delivery:
+            self._dock_now = True          # _tick_power: back to the dock if nothing is queued
         self._say({COMPLETED: 'Giao hàng xong. Cảm ơn bạn.',
                    CANCELLED: 'Đã hủy đơn.' + (' Hàng vẫn còn trên robot.' if order.loaded
                                                else ''),
@@ -1479,6 +1530,8 @@ class MissionCore:
             'voice_question': None if self.voice_question is None else
             self.voice_question['say'],
             'qr_last': self.verify['last'],
+            'camera_on_demand': self.camera_on_demand,
+            'camera_request': self.camera_request(),
             'auto_confirm_s': self.auto_confirm_s,
             'estop': self.estop,
             'power': {k: self.power[k] for k in ('percent', 'charging', 'docked', 'task',
@@ -1495,6 +1548,7 @@ class MissionCore:
 AUTO_HOLD_S = 3.0      # auto-confirm: seconds after the person at the tray stepped back
 VERIFY_REMIND_AFTER_S = 3.0    # someone at the tray without the code that long: remind
 VERIFY_REMIND_EVERY_S = 10.0
+CAMERA_ON_S = 60.0     # button 4 at a station: camera on for this long
 THANK_EVERY_S = 15.0   # "Cảm ơn bạn" when people make way: at most this often
 BLOCK_ASK_AGAIN_S = 8.0     # still blocked: ask once more
 BLOCK_TELL_STAFF_S = 30.0   # still blocked: event on the web for the staff

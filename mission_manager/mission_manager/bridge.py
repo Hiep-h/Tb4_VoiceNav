@@ -417,7 +417,8 @@ class Bridge:
         """A button / gesture at the robot -> request (or nothing)."""
         with self.lock:
             active = self.core.orders[self.core.active].status() if self.core.active else None
-            req = hmi.robot_request(action, active, self._paused_here())
+            req = hmi.robot_request(action, active, self._paused_here(),
+                                    self.core.camera_on_demand)
         if req is None:
             return None
         out = self.request(req, actor)

@@ -753,6 +753,31 @@ sửa `nn.i_nn_config_path` trong `robot_bringup/config/oakd_pro_spatial.yaml` t
 
 ## 16. Đặt đơn hoàn toàn bằng giọng nói, xác thực người nhận bằng mã QR / PIN
 
+### Luồng mặc định (vòng 24): camera chỉ bật khi bấm nút 4 ở trạm
+
+```bash
+ros2 launch mission_manager demo.launch.py stations_file:=$DEST gesture:=true verify:=true
+```
+
+| Lúc | Camera robot | Người làm gì |
+|---|---|---|
+| Đang đi, rảnh | Chỉ nhận diện người (dừng, né); cử chỉ và QR **tắt** | — |
+| Tới trạm lấy hàng | Vẫn chỉ nhận diện người. Màn hình: "Xong: bam nut 4 / roi gio ngon cai" | Bỏ hàng lên → **bấm nút 4** → **giơ 👍** trước camera → robot chở đi |
+| Tới trạm giao | Vẫn chỉ nhận diện người. Màn hình: "CHUA XAC THUC / Bam nut 4 roi / dua ma QR / PIN" | **Bấm nút 4** → **đưa mã QR** trước camera → đúng mã là **xong đơn** (lấy hàng luôn) |
+| Giao xong, không còn đơn | — | Robot **tự về dock** |
+
+- Bấm nút 4 bật camera trong 60 giây. Qua 60 giây chưa xong thì bấm lại.
+- Đang đi mà bấm nút 4 thì vẫn là tạm dừng như cũ.
+- Mã PIN (nhập web hoặc đọc "mã PIN 4 8 2 9") cũng làm xong đơn giống QR.
+- Nút 3 và lời "đã bỏ hàng lên" vẫn dùng được ở trạm lấy.
+- Muốn quay về cách cũ (camera đọc suốt lúc chờ ở trạm, xác thực xong còn phải xác nhận,
+  không tự về dock): `camera_on_demand:=false complete_on_verify:=false dock_after_delivery:=false`.
+- Không bật `verify` thì ở trạm giao, bấm nút 4 rồi giơ 👍 giống trạm lấy.
+- Nhận diện người chạy trên chip OAK-D khi chạy kèm `person_backend:=oakd` (mục 15). Mặc
+  định vẫn chạy YOLO trên laptop. Cử chỉ (MediaPipe) và đọc QR luôn chạy trên laptop, nhưng
+  chỉ khi đã bấm nút 4.
+
+
 `demo.launch.py` giờ mặc định `voice_policy:=voice`: không có bước duyệt trên web.
 
 | Bạn nói | Robot |

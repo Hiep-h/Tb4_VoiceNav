@@ -634,6 +634,17 @@ nếu không hai nguồn cùng publish một topic. Thu một bag cho từng tì
 (đi bình thường, người chắn đường, nói sai/không hiểu, mất camera) để người kia kiểm tra
 từng trường hợp.
 
+## Camera bật theo nút 4 ở trạm, xong đơn bằng mã QR, tự về dock (vòng 24)
+
+| Phần | File | Việc |
+|---|---|---|
+| Camera theo yêu cầu | `core.CAMERA_ON`, `core.camera_request`, `hmi.camera_mode` / `robot_request` / `lines_for` | `camera_on_demand`: ở trạm, camera chỉ đọc 👍 (trạm lấy) hoặc mã QR (trạm giao có mã) trong 60 s sau khi bấm nút 4. Còn lại chỉ nhận diện người. Đang đi thì nút 4 vẫn là tạm dừng |
+| Xong đơn bằng mã | `core._verified` | `complete_on_verify`: đúng QR / PIN là xong đơn luôn, không cần xác nhận thêm |
+| Tự về dock | `core._finish`, `_tick_power` | `dock_after_delivery`: giao xong mà hàng đợi trống thì về dock ("Giao xong, robot về sạc"); còn đơn thì chạy đơn tiếp trước |
+
+`demo.launch.py` bật cả ba mặc định; `mission.launch.py` để tắt. HUONG_DAN_CHAY mục 16. Test:
+`mission_manager/test/test_camera_on_demand.py`.
+
 ## Tự định vị khi robot nằm trên dock (vòng 22) — cần review phương án
 
 > Antigravity: phần này viết để review. Xem nguyên nhân, cách đang làm và code, rồi trả lời

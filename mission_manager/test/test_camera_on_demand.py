@@ -1,0 +1,120 @@
+"""Camera off at the stations until button 4; right QR ends the order; back to the dock."""
+
+import pytest
+
+from mission_manager import core as c
+from mission_manager import hmi
+from mission_manager.core import Actor, MissionCore
+
+AN = Actor('an', c.OPERATOR)
+HMI = Actor('nút trên robot', c.SYSTEM, 'HMI')
+GESTURE = Actor('cử chỉ tay', c.SYSTEM, 'GESTURE')
+
+
+class Clock:
+    t = 1000.0
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.fixture
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+def mm(clock):
+    return MissionCore({'A': True, 'B': True, 'S': True}, clock=clock, session='t',
+                       dock_station='S', verify_recipient=True, camera_on_demand=True,
+                       complete_on_verify=True, dock_after_delivery=True)
+
+
+def nav_done(mm):
+    mm.on_nav_status({'request_id': mm.nav['request_id'], 'state': 'SUCCEEDED'})
+
+
+def snap_mode(mm):
+    return hmi.camera_mode(mm.snapshot())
+
+
+def test_whole_delivery_with_button_4(mm, clock):
+    mm.handle({'intent': 'CREATE_DELIVERY', 'source_station': 'A',
+               'destination_station': 'B', 'recipient': 'Lan'}, AN)
+    o = mm.orders[mm.active]
+    assert snap_mode(mm) == 'person'                    # camera on people all the way
+    nav_done(mm)
+    assert o.state == c.WAIT_LOADING and snap_mode(mm) == 'person'
+    req = hmi.robot_request('toggle', o.status(), False, camera_on_demand=True)
+    assert req == {'intent': 'CAMERA_ON', 'delivery_id': o.delivery_id}
+    assert mm.handle(req, HMI)['decision'] == c.ACCEPTED
+    assert snap_mode(mm) == 'gesture'
+    assert 'giơ ngón cái' in mm.speech[-1]
+    assert mm.handle({'intent': 'CONFIRM_LOADED'}, GESTURE)['decision'] == c.ACCEPTED
+    assert o.state == c.TO_DROPOFF and snap_mode(mm) == 'person'
+    nav_done(mm)
+    assert o.state == c.WAIT_UNLOADING and snap_mode(mm) == 'person'
+    lines = hmi.lines_for(mm.snapshot(), clock.t)
+    assert 'Bam nut 4 roi' in lines
+    mm.handle({'intent': 'CAMERA_ON', 'delivery_id': o.delivery_id}, HMI)
+    assert snap_mode(mm) == 'qr' and 'mã QR' in mm.speech[-1]
+    mm.on_qr({'text': o.qr_text})
+    assert o.state == c.COMPLETED                       # the right code ends the order
+    assert any('xác thực bằng mã QR' in t for _, t in o.history)
+    mm.pop_outbox()
+    mm.tick()
+    assert mm.power['task'] == 'TO_DOCK'                # and the robot goes home
+    goals = [x for x in mm.pop_outbox() if x.get('station_id')]
+    assert goals and goals[-1]['station_id'] == 'S'
+
+
+def test_camera_on_expires_and_needs_the_station(mm, clock):
+    mm.handle({'intent': 'CREATE_DELIVERY', 'source_station': 'A',
+               'destination_station': 'B'}, AN)
+    o = mm.orders[mm.active]
+    assert mm.handle({'intent': 'CAMERA_ON'}, HMI)['decision'] == c.REJECTED   # on the way
+    nav_done(mm)
+    mm.handle({'intent': 'CAMERA_ON'}, HMI)
+    assert snap_mode(mm) == 'gesture'
+    clock.t += c.CAMERA_ON_S + 1
+    assert snap_mode(mm) == 'person'
+    assert o.state == c.WAIT_LOADING
+
+
+def test_pin_also_ends_the_order(mm):
+    mm.handle({'intent': 'CREATE_DELIVERY', 'source_station': 'A',
+               'destination_station': 'B'}, AN)
+    o = mm.orders[mm.active]
+    nav_done(mm)
+    mm.handle({'intent': 'CONFIRM_LOADED'}, AN)
+    nav_done(mm)
+    assert mm.verify_pin(o.delivery_id, o.pin, AN)['decision'] == c.ACCEPTED
+    assert o.state == c.COMPLETED
+
+
+def test_next_order_first_then_the_dock(mm):
+    for dst in ('B', 'A'):
+        mm.handle({'intent': 'CREATE_DELIVERY', 'source_station': 'A' if dst == 'B' else 'B',
+                   'destination_station': dst}, AN)
+    o = mm.orders[mm.active]
+    nav_done(mm)
+    mm.handle({'intent': 'CONFIRM_LOADED'}, AN)
+    nav_done(mm)
+    mm.on_qr({'text': o.qr_text})
+    mm.tick()
+    assert mm.power['task'] is None and mm.active and mm.active != o.delivery_id
+
+
+def test_button_4_still_pauses_on_the_way():
+    moving = {'delivery_id': 'd', 'state': 'TO_DROPOFF'}
+    assert hmi.robot_request('toggle', moving, False, camera_on_demand=True)['intent'] == 'PAUSE'
+
+
+def test_old_behaviour_when_off(clock):
+    m = MissionCore({'A': True, 'B': True}, clock=clock, session='t')
+    m.handle({'intent': 'CREATE_DELIVERY', 'source_station': 'A',
+              'destination_station': 'B'}, AN)
+    nav_done(m)
+    assert hmi.camera_mode(m.snapshot()) == 'gesture'
+    o = m.orders[m.active]
+    assert hmi.robot_request('toggle', o.status(), False)['intent'] == 'PAUSE'

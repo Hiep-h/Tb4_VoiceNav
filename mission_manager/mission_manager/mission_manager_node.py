@@ -158,6 +158,12 @@ class MissionManagerNode(Node):
         # every order gets a 4-digit PIN + QR code; the goods are handed over only after
         # the robot camera read the QR (qr_node) or someone gave the PIN (web / voice)
         p('verify_recipient', False)
+        # the camera looks for 👍 / the QR code only after button 4 at the station
+        p('camera_on_demand', False)
+        # the right QR / PIN at the drop-off ends the order (no extra "done")
+        p('complete_on_verify', False)
+        # after a delivery with nothing queued: back to the dock
+        p('dock_after_delivery', False)
         p('max_queue', 10)
         p('loading_timeout_s', 300.0)
         p('unloading_timeout_s', 300.0)
@@ -243,7 +249,10 @@ class MissionManagerNode(Node):
             low_battery_pct=float(get('low_battery_pct')),
             resume_battery_pct=float(get('resume_battery_pct')),
             dock_when_idle_s=float(get('dock_when_idle_s')),
-            verify_recipient=_bool(get('verify_recipient')))
+            verify_recipient=_bool(get('verify_recipient')),
+            camera_on_demand=_bool(get('camera_on_demand')),
+            complete_on_verify=_bool(get('complete_on_verify')),
+            dock_after_delivery=_bool(get('dock_after_delivery')))
         default_source = str(get('default_source') or '').strip().upper()
         self.bridge = Bridge(core, self.store, parser=make_parser(self._stations_path),
                              publish=self._publish,

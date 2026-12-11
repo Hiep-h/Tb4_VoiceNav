@@ -64,8 +64,17 @@ def lines_for(snap, now):
     if a:
         title = f"{a['source_station']} -> {a['destination_station']}"
         state = a['state']
+        on_demand = snap.get('camera_on_demand')
+        cam = snap.get('camera_request')
         if state == 'WAIT_UNLOADING' and a.get('verify_required') and not a.get('verified'):
+            if on_demand and cam != 'qr':
+                return [title, 'CHUA XAC THUC!', 'Bam nut 4 roi', 'dua ma QR / PIN']
             return [title, 'CHUA XAC THUC!', 'Dua ma QR truoc', 'camera / doc PIN']
+        if on_demand and state in ('WAIT_LOADING', 'WAIT_UNLOADING'):
+            what = 'MOI BO HANG LEN!' if state == 'WAIT_LOADING' else 'MOI NHAN HANG!'
+            if cam == 'gesture':
+                return [title, what, 'Gio ngon cai', 'truoc camera']
+            return [title, what, 'Xong: bam nut 4', 'roi gio ngon cai']
         if state in ('WAIT_LOADING', 'WAIT_UNLOADING'):
             lines = [title, 'MOI BO HANG LEN!' if state == 'WAIT_LOADING' else 'MOI NHAN HANG!',
                      'Xong: bam nut 3', 'Tam dung: nut 4']
@@ -110,6 +119,9 @@ def camera_mode(snap):
     unloading, or paused at the robot with button 4 / ✋, which 👍 can undo), otherwise
     'person'. Sent to the camera nodes on /hri/camera_mode: one robot camera, used for
     person detection on the way and for 👍 / ✋ at the station."""
+    if snap.get('camera_on_demand'):
+        # the camera stays on people until button 4 is pressed at the station
+        return snap.get('camera_request') or 'person'
     active = snap.get('active') or {}
     state = active.get('state')
     if state == 'WAIT_UNLOADING' and active.get('verify_required') and \
@@ -137,14 +149,18 @@ def leds_for(snap):
     return {LED_1: led1, LED_2: led2}
 
 
-def robot_request(action, active, paused_here):
+def robot_request(action, active, paused_here, camera_on_demand=False):
     """What a press / gesture at the robot asks for now, or None.
     action: 'confirm' (button 3), 'toggle' (button 4), 'ok' (👍), 'wait' (✋).
-    paused_here: the active order was paused at the robot (button 4 / ✋)."""
+    paused_here: the active order was paused at the robot (button 4 / ✋).
+    camera_on_demand: at a station button 4 turns the camera on (👍 / QR code) instead
+    of pausing."""
     if not active:
         return None
     did, state = active['delivery_id'], active['state']
     waiting = state in ('WAIT_LOADING', 'WAIT_UNLOADING')
+    if camera_on_demand and waiting and action == 'toggle':
+        return {'intent': 'CAMERA_ON', 'delivery_id': did}
     if action in ('confirm', 'ok') and waiting:
         intent = 'CONFIRM_LOADED' if state == 'WAIT_LOADING' else 'CONFIRM_UNLOADED'
         return {'intent': intent, 'delivery_id': did}
