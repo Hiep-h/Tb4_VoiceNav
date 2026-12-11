@@ -84,6 +84,10 @@ class Bridge:
         self._kidnapped = False
         self._bump_at = -1e9
         self.hmi = hmi.Buttons()      # TB4 Standard buttons 3 / 4 on the robot
+        # (delivery_id, channel) of the last accepted PAUSE: only a pause made at the robot
+        # (button 4 / ✋) may be undone at the robot (R19.1)
+        self.paused_by = None
+        self.hmi_ack = None           # ('OK', time): "Da nhan" on the robot's screen
         self.web_urls = {}            # {'local', 'lan'}: shown on the page for phones
         # orders left running when the program stopped: closed as FAILED, shown on the web
         # until an operator clears them (goods may still be on the tray)
@@ -96,6 +100,7 @@ class Bridge:
             out = self.core.handle(req, actor)
             if not out.get('duplicate'):
                 self.store.audit(actor, req, out)
+            self._track_pause(req.get('intent'), out, actor)
             self._flush()
         self._stop_localize_if_needed()          # an emergency stop ends /spin at once
         return out
@@ -263,6 +268,8 @@ class Bridge:
                 ok, why = False, f'Nav2 chưa hoạt động (bt_navigator: {self.nav2})'
             if ok and self.wheels is False:   # Spin would fail as "obstacle too close"
                 ok, why = False, 'Bánh xe Create 3 đang bị khóa (đèn MTR tắt)'
+            if ok and self._kidnapped:
+                ok, why = False, 'Robot đang bị nhấc khỏi sàn: đặt robot xuống trước'
             if not ok:
                 return {'ok': False, 'reason': why}
             self.core.localizing = True
@@ -319,7 +326,7 @@ class Bridge:
                              't': self.clock()}
             if final:
                 self.core.localizing = False
-                if state == 'ok':
+                if state == 'ok' and not self._kidnapped:
                     self.moved = False           # found on the map again
                 self.core._log(message)
                 self._flush()
@@ -350,24 +357,33 @@ class Bridge:
         from the old pose); put down: the map pose may be wrong until it is set again."""
         from mission_manager.core import MOVING, SYSTEM, Actor
         kidnapped = bool(kidnapped)
+        pause = None
         with self.lock:
             was, self._kidnapped = self._kidnapped, kidnapped
-            if kidnapped and not was:
-                self.moved = True
-                self.core._log('Robot bị nhấc lên khỏi sàn')
-                self.core._say('Robot bị nhấc lên. Đặt lại vị trí robot sau khi đặt xuống.')
-                a = self.core.orders.get(self.core.active) if self.core.active else None
-                pause = a is not None and a.state in MOVING
-        if kidnapped and not was and pause:
-            self.request({'intent': 'PAUSE', 'delivery_id': a.delivery_id},
+            if not kidnapped or was:
+                return
+            self.moved = True
+            self.core._log('Robot bị nhấc lên khỏi sàn')
+            self.core._say('Robot bị nhấc lên. Đặt lại vị trí robot sau khi đặt xuống.')
+            a = self.core.orders.get(self.core.active) if self.core.active else None
+            if a is not None and a.state in MOVING:
+                pause = a.delivery_id
+            # a trip to / onto / off the dock would go on from the old pose (R19.2)
+            self.core.abort_power_task('Robot bị nhấc lên: dừng chuyến về/rời dock')
+            self._flush()
+        if pause:
+            self.request({'intent': 'PAUSE', 'delivery_id': pause},
                          Actor('robot bị nhấc', SYSTEM, 'ROBOT'))
+        self._stop_localize_if_needed()         # turning on the spot ends too
 
     def clear_moved(self):
         """The pose was given again (/initialpose from anywhere, self-localize ok, or an
-        operator said it is fine)."""
+        operator said it is fine). False while the robot is still off the floor."""
         with self.lock:
-            if self.moved and not self._kidnapped:
-                self.moved = False
+            if self._kidnapped:
+                return False
+            self.moved = False
+            return True
 
     def bump(self):
         """Create 3 bumper hit something (low obstacle under the laser): note it."""
@@ -378,17 +394,60 @@ class Bridge:
             self._bump_at = now
             self.core._log('Cản trước của robot chạm vật cản')
 
+    def _track_pause(self, intent, out, actor):
+        """Remember who paused the active order (R19.1)."""
+        if out.get('decision') != 'ACCEPTED' or out.get('duplicate'):
+            return
+        if intent == 'PAUSE':
+            self.paused_by = (out.get('delivery_id'), actor.channel)
+        elif intent in ('RESUME', 'EMERGENCY_STOP', 'CANCEL'):
+            self.paused_by = None
+
+    def _paused_here(self):
+        a = self.core.orders.get(self.core.active) if self.core.active else None
+        if a is None or a.state != 'PAUSED':
+            return False
+        return bool(self.paused_by) and self.paused_by[0] == a.delivery_id and \
+            self.paused_by[1] in hmi.ROBOT_CHANNELS
+
+    def _at_robot(self, action, actor, ack):
+        """A button / gesture at the robot -> request (or nothing)."""
+        with self.lock:
+            active = self.core.orders[self.core.active].status() if self.core.active else None
+            req = hmi.robot_request(action, active, self._paused_here())
+        if req is None:
+            return None
+        out = self.request(req, actor)
+        if out.get('decision') == 'ACCEPTED':
+            with self.lock:
+                self.hmi_ack = (ack, self.clock())
+        return req
+
     def hmi_buttons(self, buttons):
         """<ns>/hmi/buttons: button 3 = goods loaded/received, 4 = pause (go on)."""
         from mission_manager.core import SYSTEM, Actor
         with self.lock:
-            now = self.clock()
-            pressed = self.hmi.press(buttons, now)
-            active = self.core.orders[self.core.active].status() if self.core.active else None
-            reqs = [r for r in (self.hmi.request(i, active) for i in pressed) if r]
-        for req in reqs:
-            self.request(req, Actor('nút trên robot', SYSTEM, 'HMI'))
+            pressed = self.hmi.press(buttons, self.clock())
+        reqs = []
+        for i in pressed:
+            action = self.hmi.action(i)
+            if action:
+                req = self._at_robot(action, Actor('nút trên robot', SYSTEM, 'HMI'),
+                                     'NUT ' + str(i + 1))
+                if req:
+                    reqs.append(req)
         return reqs
+
+    def gesture(self, msg):
+        """/hri/gesture from gesture_node: 👍 = OK (as button 3, or go on after a pause
+        made at the robot), ✋ = wait (pause)."""
+        from mission_manager.core import SYSTEM, Actor
+        name = (msg or {}).get('gesture') if isinstance(msg, dict) else None
+        action = {'THUMB_UP': 'ok', 'OPEN_PALM': 'wait'}.get(name)
+        if action is None:
+            return None
+        return self._at_robot(action, Actor('cử chỉ tay', SYSTEM, 'GESTURE'),
+                              'OK' if action == 'ok' else 'CHO')
 
     def set_wheels(self, enabled):
         """Create 3 /wheel_status: False = wheels locked (MTR light off), Nav2 drives
@@ -404,6 +463,8 @@ class Bridge:
         core = self.core
         if core.estop:
             return 'dừng khẩn'
+        if self._kidnapped:
+            return 'robot bị nhấc lên'
         if core.power['task']:
             return f"robot {core.power['task'].lower()}"
         if core.person.get('nearest') is not None:
@@ -483,6 +544,8 @@ class Bridge:
                 'wheels': self.wheels,
                 'robot_ip': self.robot_ip,
                 'moved': self.moved,
+                'paused_here': self._paused_here(),
+                'hmi_ack': self.hmi_ack,
                 'time': now,
             })
             return snap

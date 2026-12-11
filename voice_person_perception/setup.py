@@ -39,6 +39,8 @@ setup(
             'map_clean = voice_person_perception.map_clean:main',
             'tts_node = voice_person_perception.tts_node:main',
             'import_stations = voice_person_perception.import_stations:main',
+            'gesture_node = voice_person_perception.gesture_node:main',
+            'gesture_check = voice_person_perception.gesture_check:main',
         ],
     },
 )

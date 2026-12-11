@@ -16,3 +16,6 @@ webrtcvad-wheels    # vad:=webrtc (tùy chọn)
 fastapi>=0.100
 uvicorn>=0.23
 gTTS               # tts_node: robot nói tiếng Việt (apt: mpg123; offline: espeak-ng)
+# Cử chỉ tay (gesture:=true, tùy chọn): KHÔNG pip install mediapipe thẳng (kéo
+# opencv-contrib + numpy 2, hỏng ROS Humble). Xem HUONG_DAN_CHAY.md mục 11:
+# pip install --no-deps "mediapipe==0.10.21" rồi các gói phụ.

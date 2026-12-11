@@ -659,6 +659,8 @@ class MissionManagerNode(Node):
         R = self._rn
         self._oled_pub = self._led_pub = None
         self._oled_last, self._led_last = None, {}
+        # 👍 / ✋ in front of the camera (gesture_node, gesture:=true)
+        self.create_subscription(String, '/hri/gesture', self._json(self.bridge.gesture), 10)
         # any /initialpose (web, station window, RViz): the pose was given again
         self.create_subscription(PoseWithCovarianceStamped, R('/initialpose'),
                                  lambda m: self.bridge.clear_moved(), 10)
@@ -691,13 +693,14 @@ class MissionManagerNode(Node):
             self.create_subscription(UserButton, R('/hmi/buttons'),
                                      lambda m: self.bridge.hmi_buttons(m.button),
                                      qos_profile_sensor_data)
-        self.create_timer(1.0, self._update_hmi)
+        self.create_timer(0.5, self._update_hmi)
 
     def _update_hmi(self):
         """Screen and user LEDs: sent only when they change (so "Back" on the robot
         gives its menu back while nothing new happens)."""
         snap = self.bridge.snapshot()
-        text = hmi.screen(hmi.lines_for(snap, snap['time']))
+        text = hmi.screen(hmi.with_ack(hmi.lines_for(snap, snap['time']), snap['hmi_ack'],
+                                       snap['time']))
         if text != self._oled_last:
             self._oled_last = text
             self._oled_pub.publish(String(data=text))
@@ -712,17 +715,19 @@ class MissionManagerNode(Node):
             self._led_pub.publish(msg)
 
     def release_hmi(self):
-        """On shutdown: user LEDs off (the screen keeps its text until "Back")."""
-        if getattr(self, '_led_pub', None) is None:
-            return
+        """On shutdown: user LEDs off, and say on the screen that we stopped (it keeps
+        its text until "Back"). Each part on its own: a laptop without turtlebot4_msgs
+        has the screen but no LEDs (R19.3)."""
         try:
-            for led in (hmi.LED_1, hmi.LED_2):
-                self._led_pub.publish(self._UserLed(led=led, color=hmi.OFF, blink_period=0,
-                                                    duty_cycle=0.0))
-            bye = hmi.screen(['Mission manager', 'da tat.', '', 'Menu robot: nut 2'])
-            self._oled_pub.publish(String(data=bye))
+            if getattr(self, '_led_pub', None) is not None:
+                for led in (hmi.LED_1, hmi.LED_2):
+                    self._led_pub.publish(self._UserLed(led=led, color=hmi.OFF,
+                                                        blink_period=0, duty_cycle=0.0))
+            if getattr(self, '_oled_pub', None) is not None:
+                bye = hmi.screen(['Mission manager', 'da tat.', '', 'Menu robot: nut 2'])
+                self._oled_pub.publish(String(data=bye))
         except Exception as exc:  # noqa: BLE001 - shutting down: best effort only
-            print(f'Không tắt được đèn trên robot: {exc}')
+            print(f'Không tắt được màn hình / đèn trên robot: {exc}')
 
     def _send_light(self, rgb, override):
         from irobot_create_msgs.msg import LedColor, LightringLeds

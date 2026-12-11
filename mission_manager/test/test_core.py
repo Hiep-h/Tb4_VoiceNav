@@ -996,3 +996,22 @@ def test_auto_confirm_waits_while_someone_is_at_the_tray(clock):
     mm.on_persons(persons())
     mm.tick()
     assert active(mm).state == c.TO_DROPOFF
+
+
+def test_auto_hold_is_noted_at_both_stations(clock):
+    """R19.5: noted once for loading and once for unloading."""
+    mm = MissionCore(['A', 'B'], clock=clock, auto_confirm_s=5)
+    create(mm)
+    nav_done(mm)
+    mm.on_persons(persons((0.5, 0.0)))
+    mm.tick()
+    for _ in range(3):                          # person steps back before the robot leaves
+        clock.t += 1
+        mm.on_persons(persons())
+    mm.handle({'intent': 'CONFIRM_LOADED'}, AN)
+    nav_done(mm)
+    assert active(mm).state == c.WAIT_UNLOADING
+    mm.on_persons(persons((0.5, 0.0)))
+    mm.tick()
+    held = [t for _, t in active(mm).history if 'chờ người lùi ra' in t]
+    assert len(held) == 2

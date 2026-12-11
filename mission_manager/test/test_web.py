@@ -634,3 +634,53 @@ def test_hmi_button_confirms_loading(setup):
     reqs = bridge.hmi_buttons([False, False, True, False])
     assert reqs[0]['intent'] == 'CONFIRM_LOADED' and o.state == 'TO_DROPOFF'
     assert any(row['channel'] == 'HMI' for row in store.audit_log())
+
+
+def start_order(app, bridge):
+    client(app, 'an').post('/api/request', json={
+        'intent': 'CREATE_DELIVERY', 'source_station': 'A', 'destination_station': 'B'},
+        headers=H)
+    return bridge.core.orders[bridge.core.active]
+
+
+def test_button_4_never_undoes_a_web_pause(setup):
+    """R19.1: button pause -> web resume -> web pause: button 4 must not resume."""
+    app, bridge, store, _ = setup
+    o = start_order(app, bridge)
+    bridge.hmi_buttons([False, False, False, True])
+    bridge.hmi_buttons([False, False, False, False])
+    assert o.state == 'PAUSED' and bridge.snapshot()['paused_here']
+    client(app, 'an').post('/api/request', json={'intent': 'RESUME'}, headers=H)
+    client(app, 'an').post('/api/request', json={'intent': 'PAUSE'}, headers=H)
+    assert o.state == 'PAUSED' and not bridge.snapshot()['paused_here']
+    bridge.clock = lambda: 1e9                    # past the debounce
+    assert bridge.hmi_buttons([False, False, False, True]) == []
+    assert o.state == 'PAUSED'
+
+
+def test_gesture_wait_then_ok_goes_on(setup):
+    app, bridge, store, _ = setup
+    o = start_order(app, bridge)
+    assert bridge.gesture({'gesture': 'OPEN_PALM'})['intent'] == 'PAUSE'
+    assert o.state == 'PAUSED'
+    assert bridge.gesture({'gesture': 'THUMB_UP'})['intent'] == 'RESUME'
+    assert o.state == 'TO_PICKUP'
+    assert bridge.gesture({'gesture': 'THUMB_UP'}) is None        # driving: 👍 does nothing
+    assert any(row['channel'] == 'GESTURE' for row in store.audit_log())
+    assert bridge.snapshot()['hmi_ack'][0] == 'OK'
+
+
+def test_lift_stops_a_dock_trip_and_localize(setup):
+    """R19.2: lifted while going to the dock: the trip ends; localize is refused."""
+    app, bridge, store, _ = setup
+    core = bridge.core
+    core.power.update(task='TO_DOCK', task_since=0.0)
+    bridge.set_kidnap(True)
+    assert core.power['task'] is None
+    bridge.on_localize = lambda on, near=None: None
+    r = client(app, 'an').post('/api/robot/localize', json={'on': True}, headers=H)
+    assert r.status_code == 400 and 'nhấc' in r.json()['detail']
+    r = client(app, 'an').post('/api/robot/moved/clear', headers=H)
+    assert r.status_code == 409                    # R19.5: still in the air
+    bridge.set_kidnap(False)
+    assert client(app, 'an').post('/api/robot/moved/clear', headers=H).status_code == 200

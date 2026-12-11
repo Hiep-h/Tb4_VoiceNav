@@ -223,7 +223,8 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
     @app.post('/api/robot/moved/clear')
     def moved_clear(actor: Actor = Depends(operator)):
         """An operator says the robot's pose is fine after it was lifted."""
-        bridge.clear_moved()
+        if not bridge.clear_moved():
+            raise HTTPException(409, 'Robot vẫn đang bị nhấc khỏi sàn: đặt robot xuống trước')
         store.audit(actor, {'intent': 'CLEAR_MOVED'}, {'decision': 'ACCEPTED', 'reason': ''})
         return {'ok': True}
 

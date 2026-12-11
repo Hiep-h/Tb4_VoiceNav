@@ -9,6 +9,7 @@ VOICE_INTENT_TOPIC = '/voice/intent'  # docs/interfaces.md section 2 (team contr
 PERSON_TOPIC = '/person_detections'
 ASR_MUTE_TOPIC = '/asr_mute'
 ASR_STATUS_TOPIC = '/asr_status'
+GESTURE_TOPIC = '/hri/gesture'  # gesture_node -> mission_manager: 👍 / ✋ held at the camera
 ASR_LISTEN_TOPIC = '/asr_listen'  # push-to-talk: True = listen for one sentence, False = cancel
 
 # asr_node states shown by voice_gui
@@ -71,6 +72,11 @@ def make_voice_intent(request_id, stamp, text, intent, source_station, destinati
         'candidates': candidates,
         'stamp': round(stamp, 3),
     }
+
+
+def make_gesture(stamp, gesture, score):
+    return {'v': SCHEMA_VERSION, 'stamp': round(stamp, 3), 'gesture': gesture,
+            'score': round(float(score), 2)}
 
 
 def make_person(track_id, distance_m, bearing_deg, confidence, approaching, source=None):

@@ -9,11 +9,17 @@ Checked against turtlebot4_node (Humble):
 - <ns>/hmi/buttons (turtlebot4_msgs/UserButton, bool[4]): the default turtlebot4.yaml
   gives button 1 Select, 2 Back, 3 Scroll Up, 4 Scroll Down. Buttons 3 and 4 at most move
   the menu cursor, they never run Dock/Undock/EStop, so they are the ones used here:
-  3 = goods loaded / received, 4 = pause (and go on after a pause made with it).
+  3 = goods loaded / received, 4 = pause (and go on after a pause made at the robot).
 - <ns>/hmi/led (turtlebot4_msgs/UserLed): LED 1 is green only, LED 2 red/green/yellow.
+
+Hand gestures (gesture_node, /hri/gesture) do the same as the buttons: 👍 = button 3 (or go
+on after a pause made at the robot), ✋ = pause. A pause made from the web, by an emergency
+stop or by the robot being lifted is never undone at the robot (R19.1).
 """
 
 import unicodedata
+
+ROBOT_CHANNELS = ('HMI', 'GESTURE')     # someone standing at the robot
 
 LINES, WIDTH = 5, 18
 
@@ -70,9 +76,11 @@ def lines_for(snap, now):
                     lines.append(f'Tu di sau {left}s')
             return lines
         if state == 'BLOCKED':
-            return [title, 'XIN NHUONG DUONG', 'Co nguoi phia truoc']
+            return [title, 'XIN NHUONG DUONG', 'Nguoi o phia truoc']
         if state == 'PAUSED':
-            return [title, 'DANG TAM DUNG', 'Di tiep: nut 4', '(neu dung bang', 'nut 4) hoac web']
+            if snap.get('paused_here'):
+                return [title, 'DANG TAM DUNG', 'Di tiep: nut 4', 'hoac gio ngon cai']
+            return [title, 'DANG TAM DUNG', 'Nhan vien da dung', 'Di tiep tren web']
         if state == 'TO_PICKUP':
             return [title, 'DANG TOI LAY HANG', _distance(snap.get('nav'))]
         if state == 'TO_DROPOFF':
@@ -85,6 +93,13 @@ def lines_for(snap, now):
         return ['DANG ROI DOCK']
     # idle: a fixed text, so after "Back" (button 2) the robot's menu stays
     return ['SAN SANG', 'Cho don moi', '', 'Menu robot: nut 2']
+
+
+def with_ack(lines, ack, now, show_s=2.0):
+    """'Da nhan: OK' on the first line for a moment after a button / gesture worked."""
+    if not ack or now - ack[1] > show_s:
+        return lines
+    return [f'DA NHAN: {ack[0]}'] + list(lines)[1:]
 
 
 def leds_for(snap):
@@ -102,13 +117,34 @@ def leds_for(snap):
     return {LED_1: led1, LED_2: led2}
 
 
+def robot_request(action, active, paused_here):
+    """What a press / gesture at the robot asks for now, or None.
+    action: 'confirm' (button 3), 'toggle' (button 4), 'ok' (👍), 'wait' (✋).
+    paused_here: the active order was paused at the robot (button 4 / ✋)."""
+    if not active:
+        return None
+    did, state = active['delivery_id'], active['state']
+    waiting = state in ('WAIT_LOADING', 'WAIT_UNLOADING')
+    if action in ('confirm', 'ok') and waiting:
+        intent = 'CONFIRM_LOADED' if state == 'WAIT_LOADING' else 'CONFIRM_UNLOADED'
+        return {'intent': intent, 'delivery_id': did}
+    if state == 'PAUSED':
+        # go on only after a pause made at the robot: a pause from the web (the
+        # operator's decision), an emergency stop or a lift is not undone here
+        if action in ('toggle', 'ok') and paused_here:
+            return {'intent': 'RESUME', 'delivery_id': did}
+        return None
+    if action in ('toggle', 'wait'):
+        return {'intent': 'PAUSE', 'delivery_id': did}
+    return None
+
+
 class Buttons:
-    """Rising edges of buttons 3 and 4 with a debounce -> requests for the core."""
+    """Rising edges of buttons 3 and 4 with a debounce."""
 
     def __init__(self):
         self._last = [False] * 4
         self._at = [-1e9] * 4
-        self.paused_by_button = None       # delivery_id paused with button 4
 
     def press(self, buttons, now):
         """Indexes of buttons just pressed (debounced)."""
@@ -121,22 +157,6 @@ class Buttons:
             self._last[i] = down
         return out
 
-    def request(self, index, active):
-        """The request a press means now, or None (nothing to do)."""
-        if not active:
-            return None
-        did, state = active['delivery_id'], active['state']
-        if index == BTN_CONFIRM and state in ('WAIT_LOADING', 'WAIT_UNLOADING'):
-            intent = 'CONFIRM_LOADED' if state == 'WAIT_LOADING' else 'CONFIRM_UNLOADED'
-            return {'intent': intent, 'delivery_id': did}
-        if index == BTN_PAUSE:
-            if state == 'PAUSED':
-                # go on only after a pause made with this button: a pause from the web
-                # (the operator's decision) is not undone by whoever stands at the robot
-                if self.paused_by_button == did:
-                    self.paused_by_button = None
-                    return {'intent': 'RESUME', 'delivery_id': did}
-                return None
-            self.paused_by_button = did
-            return {'intent': 'PAUSE', 'delivery_id': did}
-        return None
+    @staticmethod
+    def action(index):
+        return {BTN_CONFIRM: 'confirm', BTN_PAUSE: 'toggle'}.get(index)

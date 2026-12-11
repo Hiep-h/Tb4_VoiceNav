@@ -1,0 +1,92 @@
+"""Hand gestures in front of the robot's camera -> /hri/gesture (see gesture.py).
+
+    ros2 run voice_person_perception gesture_node --ros-args \
+        -p image_topic:=/oakd/rgb/preview/image_raw
+    (demo.launch.py gesture:=true starts it with the same camera topic as the
+     person detector)
+
+Publishes std_msgs/String JSON {"v":1,"stamp":..,"gesture":"THUMB_UP"|"OPEN_PALM",
+"score":..} once per held gesture. mission_manager turns it into "goods loaded / received"
+(👍 while the robot waits at a station) or "pause" (✋).
+"""
+
+import threading
+import time
+
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Image
+from std_msgs.msg import String
+
+from voice_person_perception import contract, robot_ns
+from voice_person_perception.gesture import DEFAULT_MODEL, GestureHold, Recognizer
+from voice_person_perception.ros_image import image_to_numpy
+
+
+class GestureNode(Node):
+
+    def __init__(self):
+        super().__init__('gesture_node')
+        self.declare_parameter('image_topic', '/oakd/rgb/preview/image_raw')
+        self.declare_parameter('robot_ns', '')
+        self.declare_parameter('model_path', DEFAULT_MODEL)
+        self.declare_parameter('rate_hz', 8.0)
+        self.declare_parameter('hold_s', 1.0)
+        self.declare_parameter('min_score', 0.6)
+        # hand height / picture height: 0.25 = hand held ~0.5 m from the lens or closer
+        self.declare_parameter('min_size', 0.25)
+        get = lambda name: self.get_parameter(name).value  # noqa: E731
+        self._period = 1.0 / max(float(get('rate_hz')), 0.5)
+        self._recognize = Recognizer(get('model_path'), log=self.get_logger().info)
+        self._hold = GestureHold(hold_s=float(get('hold_s')), min_score=float(get('min_score')),
+                                 min_size=float(get('min_size')))
+        self._frame = None
+        self._lock = threading.Lock()
+        topic = robot_ns.name(robot_ns.resolve(get('robot_ns')), get('image_topic'))
+        self.create_subscription(Image, topic, self._on_image, qos_profile_sensor_data)
+        self._pub = self.create_publisher(String, contract.GESTURE_TOPIC, 10)
+        self.create_timer(self._period, self._step)
+        self.get_logger().info(f'gesture_node: ảnh {topic}, 👍 = xong, ✋ = chờ '
+                               f"(giữ {get('hold_s')} s, tay gần camera)")
+
+    def _on_image(self, msg):
+        with self._lock:
+            self._frame = msg
+
+    def _step(self):
+        with self._lock:
+            msg, self._frame = self._frame, None
+        if msg is None:
+            return
+        try:
+            frame = image_to_numpy(msg)
+        except ValueError as exc:
+            self.get_logger().warn(f'Ảnh không đọc được: {exc}', throttle_duration_sec=10.0)
+            return
+        if frame.ndim != 3:
+            return
+        gesture, score, size = self._recognize(frame)
+        fired = self._hold.feed(time.monotonic(), gesture, score, size)
+        if fired:
+            stamp = self.get_clock().now().nanoseconds * 1e-9
+            self._pub.publish(String(data=contract.dumps(
+                contract.make_gesture(stamp, fired, score))))
+            self.get_logger().info(f'Cử chỉ: {fired} ({score:.2f})')
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = GestureNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

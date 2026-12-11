@@ -153,3 +153,16 @@ Gõ tay một câu (đi qua đúng bộ hiểu lệnh thật):
 ```bash
 ros2 topic pub --once /speech_text std_msgs/msg/String "{data: 'mang hàng từ trạm A đến trạm B'}"
 ```
+
+
+## `/hri/gesture` (thêm ở vòng 19, nội bộ của dự án)
+
+`gesture_node` → `mission_manager`, `std_msgs/String` JSON, phát **một lần** mỗi khi một cử chỉ
+được giữ đủ lâu (mặc định 1 s, tay gần camera):
+
+```json
+{"v":1,"stamp":12.35,"gesture":"THUMB_UP","score":0.88}
+```
+
+`gesture`: `THUMB_UP` (👍: xong / đi tiếp sau khi dừng ở robot) hoặc `OPEN_PALM` (✋: tạm dừng).
+mission_manager xử lý như nút 3/4 trên robot; nhật ký ghi kênh `GESTURE`.

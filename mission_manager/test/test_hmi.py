@@ -36,25 +36,49 @@ def test_safety_states_come_first_and_idle_text_is_fixed():
     assert idle == hmi.lines_for({'power': {'percent': 20}}, 99)   # battery not in it
 
 
-def test_button_3_confirms_only_while_waiting_and_debounces():
+def test_buttons_debounce():
     b = hmi.Buttons()
     assert b.press([False, False, True, False], 0.0) == [hmi.BTN_CONFIRM]
     assert b.press([False, False, True, False], 0.1) == []          # still held
     assert b.press([False, False, False, False], 0.2) == []
     assert b.press([False, False, True, False], 0.3) == []          # bounce
-    assert b.request(hmi.BTN_CONFIRM, order('WAIT_LOADING')) == {
+    assert [b.action(i) for i in b.press([True, True, False, False], 1.0)] == [None, None]
+
+
+def test_robot_requests():
+    r = hmi.robot_request
+    assert r('confirm', order('WAIT_LOADING'), False) == {
         'intent': 'CONFIRM_LOADED', 'delivery_id': 'D1'}
-    assert b.request(hmi.BTN_CONFIRM, order('TO_PICKUP')) is None
-    assert b.request(hmi.BTN_CONFIRM, None) is None
-    for i in b.press([True, True, False, False], 1.0):             # Select / Back: not ours
-        assert b.request(i, order('WAIT_LOADING')) is None
+    assert r('ok', order('WAIT_UNLOADING'), False)['intent'] == 'CONFIRM_UNLOADED'
+    assert r('confirm', order('TO_PICKUP'), False) is None
+    assert r('ok', order('TO_PICKUP'), False) is None              # 👍 while driving: nothing
+    assert r('toggle', order('TO_PICKUP'), False)['intent'] == 'PAUSE'
+    assert r('wait', order('WAIT_LOADING'), False)['intent'] == 'PAUSE'
+    assert r('toggle', order('PAUSED'), True)['intent'] == 'RESUME'
+    assert r('ok', order('PAUSED'), True)['intent'] == 'RESUME'
+    assert r('toggle', order('PAUSED'), False) is None             # paused from the web
+    assert r('wait', order('PAUSED'), True) is None
+    assert r('confirm', None, False) is None
 
 
-def test_button_4_resumes_only_its_own_pause():
-    b = hmi.Buttons()
-    assert b.request(hmi.BTN_PAUSE, order('TO_PICKUP'))['intent'] == 'PAUSE'
-    assert b.request(hmi.BTN_PAUSE, order('PAUSED'))['intent'] == 'RESUME'
-    assert b.request(hmi.BTN_PAUSE, order('PAUSED')) is None       # paused from the web
+def test_paused_screen_says_who_can_go_on():
+    snap = {'active': order('PAUSED'), 'paused_here': True}
+    assert 'nut 4' in hmi.lines_for(snap, 0)[2]
+    snap['paused_here'] = False
+    assert hmi.lines_for(snap, 0)[3] == 'Di tiep tren web'
+
+
+def test_every_screen_line_fits():
+    states = ['TO_PICKUP', 'TO_DROPOFF', 'WAIT_LOADING', 'WAIT_UNLOADING', 'BLOCKED',
+              'PAUSED']
+    snaps = [{'active': order(s, wait_since=0.0), 'auto_confirm_s': 30, 'paused_here': p,
+              'nav': {'distance_remaining_m': 12.3, 'eta_s': 85}, 'person': {}}
+             for s in states for p in (True, False)]
+    snaps += [{'estop': True}, {'wheels': False}, {'moved': True}, {},
+              {'power': {'task': 'TO_DOCK'}}, {'power': {'task': 'UNDOCKING'}}]
+    for snap in snaps:
+        for line in hmi.with_ack(hmi.lines_for(snap, 5.0), ('NUT 3', 5.0), 5.0):
+            assert len(hmi.ascii_vi(line)) <= hmi.WIDTH, line        # R19.4
 
 
 def test_leds():

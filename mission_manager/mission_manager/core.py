@@ -910,6 +910,20 @@ class MissionCore:
             self._say('Không rời được dock.')
         self.idle_since = now
 
+    def abort_power_task(self, why):
+        """Stop a trip to / onto / off the dock (robot lifted, R19.2). True if one ran."""
+        task = self.power['task']
+        if not task:
+            return False
+        if task == 'TO_DOCK':
+            self._stop_nav()
+        elif task in ('DOCKING', 'UNDOCKING'):
+            self.outbox.append({'action': 'CANCEL_DOCK'})   # Create 3 /dock, /undock
+        self.power.update(task=None, task_since=None, paused=False)
+        self._dock_retry_at = self.clock() + 60.0           # no automatic retry at once
+        self._log(why)
+        return True
+
     def _dock_failed(self, text):
         self.power.update(task=None, task_since=None, paused=False)
         self._dock_retry_at = self.clock() + 60.0
@@ -943,8 +957,9 @@ class MissionCore:
             # step back, then gives AUTO_HOLD_S more before the robot drives off
             if now - order.wait_since > self.auto_confirm_s - AUTO_HOLD_S:
                 order.wait_since = now - self.auto_confirm_s + AUTO_HOLD_S
-            if order.delivery_id not in self._auto_held:
-                self._auto_held.add(order.delivery_id)
+            key = (order.delivery_id, order.state)    # loading and unloading: each noted
+            if key not in self._auto_held:
+                self._auto_held.add(key)
                 self._event(order, 'Có người sát robot: chờ người lùi ra rồi mới tự đi')
         elif self.auto_confirm_s > 0 and order.state in (WAIT_LOADING, WAIT_UNLOADING) and \
                 order.wait_since is not None and now - order.wait_since >= self.auto_confirm_s:
@@ -1073,6 +1088,7 @@ class MissionCore:
         self._event(order, f'Bắt đầu: đi tới trạm {order.source}')
 
     def _finish(self, order, state, text):
+        self._auto_held -= {k for k in self._auto_held if k[0] == order.delivery_id}
         if order.state in MOVING:
             self._stop_nav()
         if order.delivery_id in self.queue:

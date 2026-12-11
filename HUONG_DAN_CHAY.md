@@ -460,8 +460,52 @@ Người đứng ở trạm không cần mở web:
   trí nào cũng xóa dải này. Chắc vị trí vẫn đúng thì bấm "Vị trí vẫn đúng".
 - **Đang tự đi tiếp (`auto_confirm_s`) mà có người đứng sát robot** (dưới 0,8 m phía trước): robot
   không tự chạy, chờ người lùi ra rồi thêm khoảng 3 giây mới đi. Màn hình hiện `Cho nguoi lui ra`.
+- **Cử chỉ tay** (tùy chọn, xem dưới): 👍 = như nút 3, ✋ = tạm dừng.
 - Không muốn dùng màn hình và nút: `robot_hmi:=false`. Laptop không có gói `turtlebot4_msgs` thì
   chỉ có màn hình, không có nút và đèn.
+
+### Cử chỉ tay trước camera (tùy chọn)
+
+Dùng khi tay bận hoặc đeo găng, không tiện bấm nút. **Cúi xuống**, đưa bàn tay ra trước camera
+OAK-D (ở mũi robot, thấp khoảng 24 cm), cách khoảng **0,3–0,5 m**, giữ yên **1 giây**:
+
+| Cử chỉ | Khi nào | Robot làm gì |
+|---|---|---|
+| 👍 ngón cái | Robot đang chờ ở trạm | Bỏ hàng lên xong / đã nhận hàng (như nút 3) |
+| 👍 ngón cái | Robot đang dừng **do ✋ hoặc nút 4** | Đi tiếp |
+| ✋ xòe bàn tay | Có đơn đang chạy | Tạm dừng (như nút 4) |
+
+Nhận được thì màn hình robot hiện `DA NHAN: OK` (hoặc `DA NHAN: CHO`) khoảng 2 giây, web ghi kênh
+"Cử chỉ tay". Tay ở xa (nhỏ trong ảnh), giơ chưa đủ 1 giây, hay cử chỉ khác (✌️, ✊) thì bỏ qua.
+Một lần giữ 👍 chỉ tính một lần (sau đó nghỉ 3 giây). Dừng từ web, dừng khẩn hay robot bị nhấc
+thì 👍 **không** cho đi tiếp được.
+
+**Cài một lần trên laptop** (MediaPipe đòi `opencv-contrib-python` bản mới, cần numpy 2, sẽ làm
+hỏng ROS Humble; nên cài không kèm phụ thuộc rồi thêm từng gói):
+
+```bash
+pip install --no-deps "mediapipe==0.10.21"
+pip install absl-py attrs "flatbuffers>=2.0" matplotlib "protobuf>=4.25.3,<5" sentencepiece
+python3 -c "from mediapipe.tasks.python import vision; print('ok')"
+# báo thiếu jax: pip install "jax<0.5" "jaxlib<0.5"
+```
+
+Lần chạy đầu tự tải mô hình (~8 MB) về `~/.cache/tb4_gesture/` (cần mạng).
+
+**Thử trước bằng webcam laptop**, nhất là với đúng loại găng của lab:
+
+```bash
+ros2 run voice_person_perception gesture_check      # q để thoát
+```
+
+Cửa sổ ghi cử chỉ, độ tin cậy và cỡ tay (`tay=0.30`); giữ đủ lâu thì in `==> THUMB_UP`. Găng
+trắng / trong suốt có thể nhận kém (mô hình học trên tay trần). Webcam ở gần hơn camera robot
+nên có thể cần `--min-size 0.15`.
+
+**Chạy cùng hệ thống**: thêm `gesture:=true` vào lệnh `demo.launch.py`. `gesture_node` đọc cùng
+ảnh với bộ nhận diện người (`image_topic`), chạy trên laptop. Ảnh preview của OAK-D chỉ
+250×250: nếu tay ở 0,5 m vẫn báo "xa quá" thì đưa tay gần hơn, hoặc chạy riêng
+`ros2 run voice_person_perception gesture_node --ros-args -p min_size:=0.18`.
 
 ---
 

@@ -351,6 +351,11 @@ tiếp nếu dừng bằng nút 4); đèn USER 1/2 báo đang đi / đang chờ 
 tạm dừng và web nhắc đặt lại vị trí. Chi tiết: mục 11 của `HUONG_DAN_CHAY.md`; tắt bằng
 `robot_hmi:=false`.
 
+**Cử chỉ tay** (`gesture:=true`, cần `mediapipe`): cúi xuống, giơ tay gần camera OAK-D (khoảng
+0,5 m) và giữ 1 giây: 👍 = xong (như nút 3) hoặc đi tiếp sau khi đã dừng ở robot, ✋ = tạm dừng.
+Thử trước trên laptop: `ros2 run voice_person_perception gesture_check`. Cài đặt và giới hạn:
+mục 11 của `HUONG_DAN_CHAY.md`.
+
 **Robot lạc vị trí khi chạy web** (không có cửa sổ trạm), dưới bản đồ web:
 - Biết robot đứng đúng ở trạm nào: chọn ở **"Robot đang đứng ở"**, bấm **Đặt vị trí robot**.
 - Không biết: bấm **Tự dò vị trí** (robot xoay chậm tại chỗ, tối đa 2 vòng, như phím L).
@@ -697,7 +702,7 @@ thì xóa khỏi bảng.
 | S3 (vòng 19) | Chạm cản trước: phát âm báo | Chỉ ghi sự kiện (tối đa 1 lần / 3 s) | Create 3 tự kêu và tự lùi khi chạm cản; phát thêm tiếng ở laptop thì trùng và không ở cạnh robot |
 | S4 ý 2 (vòng 19) | Người bước tới trạm thì robot nhắc lại lời mời | Để sau | Câu mời đã nói khi tới trạm và màn hình hiện liên tục. Nhắc lại theo khoảng cách camera (dao động ±0,3 m) dễ nói lặp, cần thử ở trạm thật |
 | S5 (vòng 19) | Vòng đèn Create 3 chạy "đuổi" lúc tự dò | Không làm | Phải gửi `/cmd_lightring` 5–10 lần/giây qua wifi (Discovery Server) chỉ để trang trí; xanh dương nháy hiện có đã báo đang tự dò |
-| S6a (vòng 19) | Xác nhận bằng mã QR / cử chỉ tay (👍, ✋) trước OAK-D | Để sau | Camera đặt thấp (~0,24 m), nhìn dọc khoảng ±27°: người đứng cách 0,7 m thì camera chỉ thấy tới cao ~0,6 m, tay giơ ngang ngực nằm ngoài khung, phải cúi xuống ngang khay. Nhận cử chỉ cần thêm mô hình bàn tay (MediaPipe), chưa đo trên Pi/laptop. Nút 3/4 (S2) đã cho cách xác nhận một chạm, không cần mở web |
+| S6a (vòng 19) | Xác nhận bằng mã QR trước OAK-D | Để sau | Đã làm cử chỉ tay (👍 / ✋, `gesture:=true`) và nút 3/4, cả hai không cần in thẻ. QR chỉ cần khi phải biết **ai** nhận hàng |
 | S6b (vòng 19) | Nút Y/R1 tay cầm Bluetooth lưu trạm trong cửa sổ trạm | Để sau | Nhóm chưa dùng tay cầm khi vẽ map (đang lái bằng bàn phím laptop) |
 
 ## Phát triển và cập nhật lên repo nhóm
