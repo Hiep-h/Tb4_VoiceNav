@@ -522,6 +522,22 @@ Mỗi giây in `Thấy: THUMB_UP 0.85 tay=0.31 ảnh 250x250`; giữ đủ lâu 
 250×250: nếu tay ở 0,5 m vẫn báo "xa quá" thì đưa tay gần hơn, hoặc chạy riêng
 `ros2 run voice_person_perception gesture_node --ros-args -p min_size:=0.18`.
 
+**Tách camera cho cử chỉ** (`gesture_camera:=`): mặc định cử chỉ đọc chung ảnh OAK-D với nhận
+diện người, ảnh này chỉ 250×250 và hướng ra phía trước robot. Có thể cho cử chỉ dùng một camera
+riêng, ví dụ webcam USB đặt ở bàn nhận hàng. Hai việc khi đó độc lập nhau: camera robot chỉ
+nhận diện người (dừng, proxemics), webcam chỉ đọc 👍/✋.
+
+```bash
+ros2 launch mission_manager demo.launch.py stations_file:=$DEST gesture:=true gesture_camera:=webcam    # webcam số 0
+ros2 launch mission_manager demo.launch.py ... gesture:=true gesture_camera:=webcam:1   # webcam thứ hai
+ros2 launch mission_manager demo.launch.py ... gesture:=true gesture_camera:=/usb_cam/image_raw   # topic ảnh có sẵn
+```
+
+Webcam riêng phát lên `/gesture_cam/image_raw` (không thêm namespace robot). Ô camera trên web
+vẫn là ảnh nhận diện người của robot. Muốn xem cử chỉ nhận được gì thì chạy riêng
+`ros2 run voice_person_perception gesture_node --ros-args -p image_topic:=/gesture_cam/image_raw
+-p robot_ns:=none -p verbose:=true`, hoặc thử trước bằng `gesture_check`.
+
 ---
 
 ## 12. File nằm ở đâu, dùng map của người khác

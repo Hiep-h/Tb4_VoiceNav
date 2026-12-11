@@ -1,10 +1,47 @@
 """Real pipeline: microphone + speech recognition + intent + person detection."""
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
+
+
+GESTURE_CAM_TOPIC = '/gesture_cam/image_raw'
+
+
+def gesture_source(camera, image_topic, robot_ns_value):
+    """gesture_camera -> (image topic, robot_ns for gesture_node, webcam device or None).
+    robot: the same OAK-D picture as the person detector (under the robot namespace);
+    webcam / webcam:1: a camera of its own on the laptop (USB webcam at the drop-off
+    point), never namespaced; /some/topic: any other image topic, as given."""
+    cam = (camera or 'robot').strip()
+    if cam.lower() == 'robot':
+        return image_topic, robot_ns_value, None
+    if cam.lower().startswith('webcam'):
+        _, _, dev = cam.partition(':')
+        return GESTURE_CAM_TOPIC, 'none', int(dev or 0)
+    if cam.startswith('/'):
+        return cam, 'none', None
+    raise ValueError(f'gesture_camera không hiểu: {camera} (robot | webcam | webcam:1 | /topic)')
+
+
+def _gesture(context):
+    get = lambda name: context.launch_configurations[name]  # noqa: E731
+    topic, ns, device = gesture_source(get('gesture_camera'), get('image_topic'),
+                                       get('robot_ns'))
+    actions = []
+    if device is not None:
+        actions.append(Node(
+            package='voice_person_perception', executable='webcam_node',
+            name='gesture_webcam', output='screen',
+            parameters=[{'device': device, 'frame_id': 'gesture_cam'}],
+            remappings=[('/webcam/image_raw', GESTURE_CAM_TOPIC),
+                        ('/webcam/camera_info', '/gesture_cam/camera_info')]))
+    actions.append(Node(
+        package='voice_person_perception', executable='gesture_node', name='gesture_node',
+        output='screen', parameters=[{'image_topic': topic, 'robot_ns': ns}]))
+    return actions
 
 
 def generate_launch_description():
@@ -42,6 +79,10 @@ def generate_launch_description():
                               description='Chạy person_detector_node (cần camera OAK-D)'),
         DeclareLaunchArgument('gesture', default_value='false',
                               description='Cử chỉ tay 👍/✋ trước camera (cần mediapipe)'),
+        DeclareLaunchArgument('gesture_camera', default_value='robot',
+                              description='Camera cho cử chỉ: robot (chung OAK-D với nhận diện '
+                                          'người) | webcam | webcam:1 (camera riêng cắm '
+                                          'laptop) | /topic ảnh khác'),
         DeclareLaunchArgument('image_topic', default_value='/oakd/rgb/preview/image_raw',
                               description='Ảnh màu (lấy theo camera_check)'),
         DeclareLaunchArgument('depth_topic', default_value='/oakd/stereo/image_raw',
@@ -85,13 +126,7 @@ def generate_launch_description():
                  'debug_image': LaunchConfiguration('debug_image'),
                  'robot_ns': LaunchConfiguration('robot_ns'),
              }]),
-        Node(package='voice_person_perception', executable='gesture_node',
-             name='gesture_node', output='screen',
-             condition=IfCondition(LaunchConfiguration('gesture')),
-             parameters=[{
-                 'image_topic': LaunchConfiguration('image_topic'),
-                 'robot_ns': LaunchConfiguration('robot_ns'),
-             }]),
+        OpaqueFunction(function=_gesture, condition=IfCondition(LaunchConfiguration('gesture'))),
         Node(package='voice_person_perception', executable='voice_gui', name='voice_gui',
              output='screen', condition=IfCondition(LaunchConfiguration('gui')),
              parameters=[{

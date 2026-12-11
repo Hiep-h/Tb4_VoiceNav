@@ -86,6 +86,9 @@ def generate_launch_description():
         DeclareLaunchArgument('gesture', default_value='false',
                               description='Cử chỉ tay trước camera: 👍 = xong, ✋ = chờ '
                                           '(cần mediapipe, thử trước bằng gesture_check)'),
+        DeclareLaunchArgument('gesture_camera', default_value='robot',
+                              description='robot: cử chỉ đọc chung ảnh OAK-D; webcam / webcam:1: '
+                                          'camera riêng cắm laptop, tách khỏi nhận diện người'),
         DeclareLaunchArgument('push_to_talk', default_value='false',
                               description='true: chỉ nghe khi bấm nút trên voice_gui (gui:=true)'),
         DeclareLaunchArgument('backend', default_value='google',
@@ -163,6 +166,7 @@ def generate_launch_description():
             'gui': arg('gui'),
             'person': arg('person'),
             'gesture': arg('gesture'),
+            'gesture_camera': arg('gesture_camera'),
             'image_topic': arg('image_topic'),
             'depth_topic': arg('depth_topic'),
             'camera_info_topic': arg('camera_info_topic'),
