@@ -1,0 +1,40 @@
+# OAK-D Pro on the TurtleBot 4 (depthai_ros_driver, ROS 2 Humble) with the person
+# detector running ON the camera (Myriad X): the stock turtlebot4_bringup oakd_pro.yaml
+# plus RGBD pipeline + spatial NN. Publishes /oakd/nn/spatial_detections
+# (vision_msgs/Detection3DArray, 3D position of each box from the stereo depth); the
+# preview (/oakd/rgb/preview/image_raw, 250x250) stays for the web and the gestures.
+# Install on the robot: scripts/oakd_nn_robot.sh <robot-ip> on   (HUONG_DAN_CHAY mục 15)
+/oakd:
+  ros__parameters:
+    camera:
+      i_enable_imu: false
+      i_enable_ir: true           # IR dot projector: depth on plain walls / in the dark
+      i_floodlight_brightness: 0
+      i_laser_dot_brightness: 100
+      i_nn_type: spatial          # was: none
+      i_pipeline_type: RGBD       # was: RGB (spatial NN needs the stereo pair)
+      i_usb_speed: SUPER_PLUS
+    rgb:
+      i_board_socket_id: 0
+      i_fps: 30.0
+      i_height: 720
+      i_interleaved: false
+      i_max_q_size: 10
+      i_preview_size: 250
+      i_enable_preview: true
+      i_low_bandwidth: true
+      i_keep_preview_aspect_ratio: true
+      i_publish_topic: false
+      i_resolution: '1080'
+      i_width: 1280
+    stereo:
+      i_publish_topic: false      # depth used on the camera only: nothing over Wi-Fi
+      i_align_depth: true         # depth aligned to the colour camera (boxes match)
+    nn:
+      # YOLO (COCO, person = class 0, 416x416 input) shipped with depthai_ros_driver;
+      # depthai_ros_driver/mobilenet is lighter (VOC, person = 15, 300x300): then give
+      # oakd_person_node person_labels:="['15']" nn_input_size:=300
+      i_nn_config_path: depthai_ros_driver/yolo
+      i_disable_resize: false
+      i_enable_passthrough: false
+    use_sim_time: false

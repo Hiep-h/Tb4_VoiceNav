@@ -84,6 +84,7 @@
       <article class="card" id="card-active">
         <div class="card-head"><h2>Đơn đang chạy</h2><span id="active-id" class="muted mono"></span></div>
         <div id="active-empty" class="empty">Robot đang rảnh. Tạo đơn mới ở bên dưới.</div>
+        <div id="voice-question" class="warn" hidden></div>
         <div id="active-body" hidden>
           <div class="state-row">
             <span id="active-state" class="state"></span>
@@ -91,6 +92,7 @@
           </div>
           <ol id="active-steps" class="steps"></ol>
           <div id="active-nav" class="nav-line muted"></div>
+          <div id="active-recipient" class="nav-line" hidden></div>
           <div id="person-warn" class="warn" hidden></div>
           <div id="active-event" class="event"></div>
           <div class="actions operator-only">

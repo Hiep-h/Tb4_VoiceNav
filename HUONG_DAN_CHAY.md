@@ -676,3 +676,83 @@ ros2 run mission_manager hri_report --since 2026-12-15      # thời gian xác n
 | Robot không nằm trên dock | File trạm không có S: cho `x:= y:= yaw:=` |
 | Robot không đi, AMCL chưa có vị trí | Tăng `initialpose_delay_s:=40` hoặc bấm "Đặt vị trí" trên web |
 | Costmap không thấy vùng quanh người | `ros2 topic echo /proxemics_grid_updates --once`: nếu trống thì xem `/person_detections` có người không, và TF `map→base_link` |
+
+---
+
+## 15. Nhận diện người chạy ngay trên chip OAK-D
+
+Camera OAK-D Pro có chip AI riêng (Myriad X). Bật lên thì nhận diện người chạy trên camera:
+laptop và Raspberry Pi không phải chạy YOLO, không có ảnh nào phải gửi qua wifi để nhận
+diện, mỗi người có luôn toạ độ 3D từ camera stereo. **Chưa thử trên robot thật.**
+
+**Bật trên robot** (thay file cấu hình camera của TB4, file gốc được giữ lại làm `.orig`):
+
+```bash
+cd ~/ros2_ws/src/tb4_voicenav
+bash scripts/oakd_nn_robot.sh <IP robot> on      # hỏi mật khẩu robot (user ubuntu)
+ros2 topic hz /oakd/nn/spatial_detections          # chờ ~30 s; phải có nhịp đều, kể cả lúc không có ai
+```
+
+**Chạy demo dùng nhận diện trên chip:**
+
+```bash
+ros2 launch mission_manager demo.launch.py stations_file:=$DEST person_backend:=oakd
+```
+
+Không cần thêm gì khác: web, Mission Manager và proxemics vẫn đọc `/person_detections` như cũ,
+ô camera trên web vẫn có khung người.
+
+| Kiểm tra | Cách làm |
+|---|---|
+| Hướng trái/phải đúng | Đứng lệch sang **trái** robot: `ros2 topic echo /person_detections` phải ra `bearing_deg` **dương** |
+| Khoảng cách đúng | Đứng cách 2 m (đo bằng thước): `distance_m` ≈ 2 |
+| Khung người lệch trên web | Dùng mobilenet thì cho thêm `-p nn_input_size:=300` (yolo 416) |
+
+Tắt (trả file gốc): `bash scripts/oakd_nn_robot.sh <IP robot> off`. Muốn dùng model nhẹ hơn,
+sửa `nn.i_nn_config_path` trong `robot_bringup/config/oakd_pro_spatial.yaml` thành
+`depthai_ros_driver/mobilenet` rồi chạy lại `oakd_nn_robot.sh <IP> on`, và cho `oakd_person_node`
+`person_labels:="['15']"`.
+
+---
+
+## 16. Đặt đơn hoàn toàn bằng giọng nói, xác minh khuôn mặt người nhận
+
+`demo.launch.py` giờ mặc định `voice_policy:=voice`: không có bước duyệt trên web.
+
+| Bạn nói | Robot |
+|---|---|
+| "Giao từ trạm A tới trạm B cho anh Hùng" | Tạo đơn, đi luôn |
+| "Giao tới trạm B cho chị Lan" (không nói lấy ở đâu) | Robot đứng ở trạm nào thì lấy ở đó; không đứng ở trạm nào thì hỏi "Lấy hàng ở trạm nào?" → nói "trạm A" |
+| Câu nghe không rõ (vd. "giao cho C" không dấu) | Hỏi lại "Lấy hàng ở trạm A, giao tới trạm C, đúng không?" → nói "đúng rồi" / "không" (chờ 20 s) |
+| Ở trạm lấy: "đã bỏ hàng lên" / "xong rồi" | Chở hàng đi |
+| Ở trạm giao: "đã nhận hàng" / "xong rồi" | Xong đơn |
+| "Dừng lại", "đi tiếp", "hủy", "về sạc", "pin còn bao nhiêu" | Như trước |
+
+Web vẫn xem được mọi thứ; câu robot đang hỏi hiện ở đầu thẻ "Đơn đang chạy". Muốn quay lại
+cách cũ: `voice_policy:=trust` (nghe không rõ thì chờ duyệt web) hoặc `confirm`.
+
+**Xác minh khuôn mặt người nhận** (`face:=true`). Đơn có tên người nhận ("cho anh Hùng") và
+người đó có ảnh mặt thì ở trạm giao robot nói "Mời Hùng cúi xuống nhìn vào camera…"; chỉ
+khi camera nhận ra đúng Hùng (2 lần liên tiếp) mới cho xác nhận nhận hàng (lời nói, 👍, nút 3
+đều bị từ chối trước đó). Người khác đứng vào thì robot nói "Đơn này giao cho Hùng, không phải
+Lan". Quản trị đăng nhập web vẫn xác nhận thay được (ghi vào lịch sử đơn).
+
+1. Thêm ảnh: mỗi người một thư mục, tên thư mục là tên sẽ nói trong lệnh:
+   ```
+   ~/.tb4_mission/faces/Hùng/1.jpg 2.jpg 3.jpg ...   (3–10 ảnh: thẳng, hơi trái, hơi phải, đủ sáng)
+   ~/.tb4_mission/faces/Lan/...
+   ```
+   Hoặc chụp bằng chính camera robot (giống lúc dùng thật nhất):
+   `ros2 run voice_person_perception face_enroll --capture "Hùng" --shots 6`
+2. Tạo dữ liệu và kiểm tra: `ros2 run voice_person_perception face_enroll` rồi
+   `ros2 run voice_person_perception face_enroll --check` (ảnh nào bị nhận nhầm thì chụp lại).
+   Lần đầu tự tải 2 model OpenCV (YuNet + SFace, ~38 MB) vào `~/.tb4_mission/models`.
+3. Chạy: `ros2 launch mission_manager demo.launch.py stations_file:=$DEST gesture:=true face:=true`
+
+Ghi chú:
+- Camera robot đặt thấp (~0,3 m) và ảnh xem trước chỉ 250×250: người nhận phải **cúi xuống
+  ngang ống kính, cách khoảng 0,5 m**. Đứng thẳng thì camera không thấy mặt.
+- Tên không có ảnh mặt ("cho Minh") vẫn tạo đơn, robot báo "Chưa có dữ liệu khuôn mặt của Minh"
+  và giao không kiểm tra.
+- Ảnh mặt là dữ liệu cá nhân: chỉ chụp người đã đồng ý, không đưa thư mục `faces` lên git.
+- `auto_confirm_s` cũng chờ xác minh xong mới tự đi.

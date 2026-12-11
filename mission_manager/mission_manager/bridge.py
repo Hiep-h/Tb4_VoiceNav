@@ -163,14 +163,17 @@ class Bridge:
     def feed_voice(self, msg):
         with self.lock:
             self.seen['voice'] = self.clock()
+            asking = (self.core.voice_question or {}).get('kind') == 'source'
             if isinstance(msg, dict) and str(msg.get('intent', '')).upper() == 'CREATE_DELIVERY' \
-                    and not msg.get('source_station'):
+                    and not msg.get('source_station') and not asking:
                 source = self.robot_station() or self.default_source
                 if source and source != msg.get('destination_station'):
                     msg = dict(msg, source_station=source)
             out = self.core.handle_voice(msg)
             if not out.get('duplicate'):
-                self.store.audit(Actor('voice', VOICE, 'VOICE'), msg, out)
+                # "đúng rồi" / "xong rồi" at a station is logged as the step it confirmed
+                logged = dict(msg, intent=out['confirmed']) if out.get('confirmed') else msg
+                self.store.audit(Actor('voice', VOICE, 'VOICE'), logged, out)
                 if isinstance(msg, dict):
                     self.voice_log.appendleft({
                         't': self.clock(), 'request_id': out['request_id'],
@@ -437,6 +440,13 @@ class Bridge:
                 if req:
                     reqs.append(req)
         return reqs
+
+    def face(self, msg):
+        """/hri/face from face_node: whose face the robot camera sees at the drop-off."""
+        with self.lock:
+            self.seen['face'] = self.clock()
+            self.core.on_face(msg)
+            self._flush()
 
     def gesture(self, msg):
         """/hri/gesture from gesture_node: 👍 = OK (as button 3, or go on after a pause

@@ -42,6 +42,9 @@ setup(
             'gesture_node = voice_person_perception.gesture_node:main',
             'gesture_check = voice_person_perception.gesture_check:main',
             'proxemics_node = voice_person_perception.proxemics_node:main',
+            'oakd_person_node = voice_person_perception.oakd_person_node:main',
+            'face_node = voice_person_perception.face_node:main',
+            'face_enroll = voice_person_perception.face_enroll:main',
         ],
     },
 )

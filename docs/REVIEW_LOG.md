@@ -1136,3 +1136,33 @@ Những điểm nên soi kỹ:
 4. chính sách chỉ dừng có thể kẹt mãi trước người đứng yên trong vùng 0,8 m / ±35° (không có hạn chờ). Chưa sửa vì đây là đường so sánh A/B: nếu kẹt thì đó là kết quả cần ghi lại.
 
 Trạng thái: chờ Antigravity review vòng 20
+
+## Vòng 21 — Đặt đơn chỉ bằng giọng nói, xác minh khuôn mặt người nhận, nhận diện người trên chip OAK-D (Claude, theo yêu cầu Hiệp)
+
+Hiệp yêu cầu:
+1. Viết phần nhận diện người chạy trên OAK-D.
+2. Bỏ duyệt đơn trên web: tương tác hoàn toàn bằng giọng nói, nói xong là robot tự chạy.
+3. Ở điểm trả, chỉ đúng người nhận mới được lấy hàng; dữ liệu khuôn mặt do nhóm thêm.
+
+| Phần | Thay đổi |
+|---|---|
+| Giọng nói | Thêm `voice_policy: voice` (mặc định trong `demo.launch.py`). Đơn nghe rõ thì chạy luôn. Nghe không rõ thì robot đọc lại và chờ "đúng" / "không" trong 20 s. Thiếu trạm lấy hàng (và robot không đứng ở trạm nào) thì robot hỏi "Lấy hàng ở trạm nào?". Ở trạm, nói "đã bỏ hàng lên" / "đã nhận hàng" / "xong rồi" để xác nhận. Lệnh "đúng / xong rồi" được ghi vào audit dưới tên bước nó xác nhận, để `hri_report` tính được |
+| intent.py | Thêm `CONFIRM_LOADED`, `CONFIRM_UNLOADED`, `YES`, `NO` (chỉ khi cả câu là câu trả lời ngắn). Thêm `find_recipient` ("cho anh Hùng" → "Hùng", "cho C" không tính là tên). "…cho Hùng ở B" thì B là trạm giao |
+| Khuôn mặt | `face_id` (OpenCV YuNet + SFace, cosine 0,363, người đứng nhất phải hơn người thứ hai 0,05), `face_node`, `face_enroll` (ảnh theo thư mục hoặc `--capture` bằng camera robot, `--check`). Core: `on_face` (đúng người 2 lần liên tiếp → `face_ok`; người khác thì robot nói ra, tối đa 8 s một lần). Mọi xác nhận nhận hàng bị chặn khi chưa xác minh, trừ quản trị trên web. `auto_confirm` chờ xác minh xong. `camera_mode` có thêm `face` |
+| OAK-D | `oakd_persons` (lọc nhãn người, ghép id theo người gần nhất, `PersonSmoother`), `oakd_person_node` (`/oakd/nn/spatial_detections` → `/person_detections` + ảnh có khung). `oakd_pro_spatial.yaml` (RGBD + spatial NN, yolo) và `scripts/oakd_nn_robot.sh on/off`. Launch arg `person_backend:=yolo|oakd` |
+| Web | Thẻ đơn hiện người nhận và trạng thái khuôn mặt; hiện câu robot đang hỏi |
+| Test | Thêm `test_voice_only` (17), `test_oakd_persons` (7), `test_face_id` (6), test ý định / người nhận, test bridge. Bốn gói: voice 352 passed / 5 skipped, mission 192, robot_bringup 36, navigation_client 25. flake8 sạch |
+
+**Chưa kiểm chứng** (không có ROS, robot hay model ở đây):
+- Giả định về `depthai_ros_driver` Humble chưa kiểm tra trên robot:
+  - `Detection3D.results[0].pose` là toạ độ mét, x sang phải;
+  - `bbox` là khung 2D theo pixel đầu vào của NN;
+  - driver vẫn phát mảng rỗng khi không có người. Nếu không phát, `healthy` sẽ tắt khi vắng người.
+- Model YuNet / SFace chưa tải được trong sandbox nên chưa chạy thật. Ảnh 250×250 có thể nhỏ cho nhận diện mặt.
+
+Những điểm nên soi:
+1. Câu trả lời "có" / "được" quá dễ khớp? Đã giới hạn: cả câu ≤ 4 từ sau khi bỏ trợ từ, và bản không dấu chỉ nhận cụm không thể hiểu khác.
+2. Tắt duyệt web là bỏ một lớp kiểm soát: ai nói cũng tạo được đơn. Nhóm đã chọn vậy (Hiệp yêu cầu). Còn lại: dừng khẩn, an toàn người, và xác minh mặt lúc giao.
+3. Lời "đã đặt hàng lên" có thể hiểu là "đặt một đơn"; ngoài lúc robot chờ ở trạm thì bị từ chối kèm lời nói.
+
+Trạng thái: chờ Antigravity review vòng 21

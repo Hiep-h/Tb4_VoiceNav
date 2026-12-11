@@ -316,7 +316,19 @@ function renderActive() {
     : 'Robot đang rảnh. Tạo đơn mới ở bên dưới.';
   $('#active-body').hidden = !o;
   $('#active-id').textContent = o ? o.delivery_id : '';
+  // voice only: the robot asked something back and waits for "đúng / không"
+  const q = snap.voice_question;
+  $('#voice-question').hidden = !q;
+  $('#voice-question').textContent = q ? `Robot đang hỏi: “${q}” — trả lời “đúng” hoặc “không”` : '';
   if (!o) return;
+  const rec = $('#active-recipient');
+  rec.hidden = !o.recipient;
+  if (o.recipient) {
+    const face = !o.face_required ? ' (không có ảnh mặt, không kiểm tra)'
+      : o.face_ok ? ' — đã xác minh khuôn mặt ✓'
+        : o.state === 'WAIT_UNLOADING' ? ' — chờ camera nhận ra mặt' : ' — sẽ kiểm tra khuôn mặt khi giao';
+    rec.textContent = `Người nhận: ${o.recipient}${face}`;
+  }
   const st = $('#active-state');
   st.className = `state ${STATE_CLASS[o.state] || ''}`;
   st.textContent = STATE_TEXT[o.state] || o.state;

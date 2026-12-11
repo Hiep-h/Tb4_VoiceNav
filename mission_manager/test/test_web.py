@@ -203,6 +203,20 @@ def test_voice_order_without_pickup_uses_station_robot_stands_at(setup):
     assert bridge.core.voice_requests['v2']['source_station'] == 'A'
 
 
+def test_voice_only_answer_to_which_pickup_is_not_overwritten_by_robot_position(setup):
+    _, bridge, _, _ = setup
+    bridge.core.voice_policy = 'voice'
+    bridge.set_robot(9.0, 9.0, 0.0)                      # far from every station
+    bridge.feed_voice({'request_id': 'v1', 'intent': 'CREATE_DELIVERY',
+                       'destination_station': 'C', 'text': 'giao tới C'})
+    assert bridge.core.voice_question['kind'] == 'source'
+    bridge.set_robot(1.1, 0.0, 0.0)                      # robot now next to B
+    bridge.feed_voice({'request_id': 'v2', 'intent': 'CREATE_DELIVERY',
+                       'destination_station': 'A', 'text': 'trạm A'})
+    o = bridge.core.orders[bridge.core.active]
+    assert (o.source, o.destination) == ('A', 'C')      # the answer, not where it stands
+
+
 def test_without_login_everyone_controls_the_robot(setup):
     _, bridge, store, _ = setup
     app = create_app(bridge, store, STATIC, require_login=False)

@@ -20,20 +20,24 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from rapidfuzz import fuzz
 
 from voice_person_perception.contract import (
     INTENT_CANCEL,
     INTENT_CHANGE_DESTINATION,
+    INTENT_CONFIRM_LOADED,
+    INTENT_CONFIRM_UNLOADED,
     INTENT_CREATE_DELIVERY,
     INTENT_GET_BATTERY,
     INTENT_GET_STATUS,
     INTENT_GO_DOCK,
+    INTENT_NO,
     INTENT_PAUSE,
     INTENT_RESUME,
     INTENT_UNKNOWN,
+    INTENT_YES,
 )
 
 
@@ -73,6 +77,36 @@ _STATUS_RE = _words('trạng thái', 'đến đâu', 'tới đâu', 'ở đâu',
                     'bao lâu', 'xong chưa', 'đến chưa', 'tới chưa', 'giao chưa', 'thế nào rồi')
 _STATUS_PLAIN_RE = _words('trang thai', 'den dau', 'toi dau', 'bao gio', 'khi nao',
                           'bao lau', 'xong chua')
+
+# confirming at a station by voice: said when it is done ("đã", "xong", "rồi")
+_LOADED_RE = _words('đã bỏ hàng', 'bỏ hàng xong', 'bỏ hàng rồi', 'đã đặt hàng lên',
+                    'đặt hàng xong', 'đặt hàng rồi', 'đã để hàng', 'để hàng xong',
+                    'để hàng rồi', 'xếp hàng xong', 'chất hàng xong', 'hàng lên rồi',
+                    'đã cho hàng lên', 'bỏ lên rồi', 'đặt lên rồi')
+_LOADED_PLAIN_RE = _words('da bo hang', 'bo hang xong', 'bo hang roi', 'dat hang xong',
+                          'de hang xong', 'xep hang xong', 'hang len roi')
+_UNLOADED_RE = _words('đã nhận hàng', 'nhận hàng rồi', 'nhận hàng xong', 'đã lấy hàng',
+                      'lấy hàng rồi', 'lấy hàng xong', 'nhận được hàng', 'đã nhận được',
+                      'nhận được rồi', 'lấy xong rồi', 'lấy ra rồi', 'đã lấy ra')
+_UNLOADED_PLAIN_RE = _words('da nhan hang', 'nhan hang roi', 'nhan hang xong',
+                            'da lay hang', 'lay hang roi', 'lay hang xong')
+# a short answer to the robot's question ("Lấy ở A giao tới C, đúng không?"): the whole
+# sentence must be one of these (a particle around it allowed), never a word inside an order
+YES_PHRASES = ('đúng', 'đúng rồi', 'đúng vậy', 'phải', 'phải rồi', 'chính xác', 'có', 'ừ',
+               'ừ đúng', 'ok', 'oke', 'okay', 'đồng ý', 'xác nhận', 'được', 'được rồi',
+               'vâng', 'vâng đúng rồi', 'chuẩn', 'chuẩn rồi', 'xong', 'xong rồi', 'rồi')
+NO_PHRASES = ('không', 'không phải', 'không đúng', 'sai', 'sai rồi', 'nhầm', 'nhầm rồi',
+              'chưa', 'chưa xong', 'chưa đúng')
+_PARTICLES = {'ạ', 'à', 'nhé', 'nha', 'nhá', 'ơi', 'em', 'anh', 'chị', 'robot', 'rô', 'bốt',
+              'đi', 'mà', 'luôn', 'nhỉ', 'đó', 'đấy'}
+
+# who the goods are for: "giao tới B cho anh Hùng", "người nhận là chị Lan"
+HONORIFICS = {'anh', 'chị', 'em', 'bạn', 'cô', 'thầy', 'chú', 'ông', 'bà', 'bác', 'cậu',
+              'dì', 'mợ'}
+_NOT_A_NAME = {'tôi', 'mình', 'tao', 'tớ', 'ở', 'tại', 'đến', 'tới', 'sang', 'về', 'ra',
+               'vào', 'qua', 'trạm', 'điểm', 'vị', 'nhé', 'ạ', 'với', 'và', 'luôn', 'nha',
+               'cho', 'từ', 'giao', 'hàng', 'đồ', 'người', 'nhận', 'là', 'robot', 'ấy', 'đó',
+               'này', 'kia', 'được', 'không', 'nhanh', 'ngay', 'gấp', 'cái', 'chuyến'}
 
 # Word right before a station that says what the station is for.
 SOURCE_MARKERS = {'từ', 'ở', 'tại'}
@@ -115,6 +149,57 @@ def normalize(text):
     text = ''.join(c for c in text if unicodedata.category(c) != 'Mn')
     text = re.sub(r'[^a-z0-9\s]', ' ', text)
     return ' '.join(text.split())
+
+
+# without accents only the phrases that cannot be anything else ("dung roi" may be
+# "dừng rồi", stopped)
+_YES_PLAIN = {'ok', 'oke', 'okay', 'dong y', 'xac nhan', 'chinh xac', 'vang', 'vang dung roi'}
+_NO_PLAIN = {'khong', 'khong phai', 'khong dung', 'sai roi'}
+
+
+def _short_answer(text):
+    """'YES', 'NO' or None for a sentence that is only a yes / no answer."""
+    accented = [t for t in re.sub(r'[^\w\s]', ' ', _nfc_lower(text)).split()
+                if t not in _PARTICLES]
+    if not accented or len(accented) > 4:
+        return None
+    said = ' '.join(accented)
+    plain = normalize(said)
+    if said in YES_PHRASES or (said == plain and plain in _YES_PLAIN):
+        return INTENT_YES
+    if said in NO_PHRASES or (said == plain and plain in _NO_PLAIN):
+        return INTENT_NO
+    return None
+
+
+def find_recipient(text):
+    """(name, index of the last token of the name) after "cho" / "người nhận (là)",
+    or (None, None). "giao tới B cho anh Hùng" -> "Hùng"; "giao cho C" -> None (a station
+    letter is not a name); "cho tôi" -> None."""
+    words = re.sub(r'[^\w\s]', ' ', _nfc_lower(text)).split()
+    original = re.sub(r'[^\w\s]', ' ', unicodedata.normalize('NFC', text)).split()
+    for i, w in enumerate(words):
+        if w == 'cho':
+            j = i + 1
+        elif w == 'nhận' and i > 0 and words[i - 1] == 'người':
+            j = i + 2 if i + 1 < len(words) and words[i + 1] == 'là' else i + 1
+        else:
+            continue
+        if j < len(words) and words[j] in HONORIFICS and j + 1 < len(words):
+            j += 1
+        name = []
+        k = j
+        while k < len(words) and len(name) < 2 and words[k] not in _NOT_A_NAME and \
+                not words[k].isdigit():
+            name.append(original[k])
+            k += 1
+        if not name:
+            continue
+        if len(name) == 1 and len(normalize(name[0])) <= 2 and \
+                normalize(name[0]) in {r for rs in SPOKEN_LETTERS.values() for r in rs}:
+            continue          # "giao cho C", "cho bê": a station, not a person
+        return ' '.join(n[:1].upper() + n[1:] for n in name), k - 1
+    return None, None
 
 
 def _tokens(text):
@@ -253,6 +338,7 @@ class ParseResult:
     needs_confirm: bool
     candidates: list = field(default_factory=list)
     source: str | None = None
+    recipient: str | None = None
 
 
 def _has_accents(text):
@@ -280,16 +366,30 @@ def parse_utterance(text, destinations, asr_conf=1.0, accept=0.75,
 
     if _search(_PAUSE_RE, _PAUSE_PLAIN_RE, text):
         return keyword(INTENT_PAUSE)
+    answer = _short_answer(text)
+    if answer:
+        return keyword(answer)
+    if _search(_UNLOADED_RE, _UNLOADED_PLAIN_RE, text):
+        return keyword(INTENT_CONFIRM_UNLOADED)
+    if _search(_LOADED_RE, _LOADED_PLAIN_RE, text):
+        return keyword(INTENT_CONFIRM_LOADED)
 
+    recipient, name_end = find_recipient(text)
     matches = match_stations(text, destinations)
+    if recipient is not None:
+        # "giao cho anh Hùng ở B": "ở B" right after the name is where Hùng is, i.e.
+        # the destination (on its own "ở B" would read as the pickup station)
+        matches = [replace(m, role='dest') if m.role == 'source' and m.start == name_end + 2
+                   else m for m in matches]
     found = [m for m in matches if m.score >= accept and m.start is not None]
     candidates = [{'station': m.id, 'score': round(m.score, 2)}
                   for m in matches[:3] if m.score > 0]
 
     if found and _search(_CHANGE_RE, _CHANGE_PLAIN_RE, text):
         dest = _pick_destination(found, change=True)
-        return _station_result(INTENT_CHANGE_DESTINATION, None, dest, found, matches,
-                               candidates, asr_conf, confident, margin, min_asr_conf)
+        return replace(_station_result(INTENT_CHANGE_DESTINATION, None, dest, found, matches,
+                                       candidates, asr_conf, confident, margin, min_asr_conf),
+                       recipient=recipient)
     if _search(_BATTERY_RE, _BATTERY_PLAIN_RE, text):
         return keyword(INTENT_GET_BATTERY)
     # before stations ("về trạm sạc" docks), after cancel words ("hủy đi sạc" cancels)
@@ -307,8 +407,9 @@ def parse_utterance(text, destinations, asr_conf=1.0, accept=0.75,
 
     dest = _pick_destination(found)
     source = _pick_source(found, dest)
-    return _station_result(INTENT_CREATE_DELIVERY, source, dest, found, matches, candidates,
-                           asr_conf, confident, margin, min_asr_conf)
+    return replace(_station_result(INTENT_CREATE_DELIVERY, source, dest, found, matches,
+                                   candidates, asr_conf, confident, margin, min_asr_conf),
+                   recipient=recipient)
 
 
 def _pick_destination(found, change=False):

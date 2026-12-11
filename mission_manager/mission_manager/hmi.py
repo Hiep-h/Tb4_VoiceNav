@@ -103,12 +103,15 @@ def with_ack(lines, ack, now, show_s=2.0):
 
 
 def camera_mode(snap):
-    """'gesture' while someone is expected at the robot (order waiting for loading /
+    """'face' at the drop-off until the recipient's face is checked, then
+    'gesture' while someone is expected at the robot (order waiting for loading /
     unloading, or paused at the robot with button 4 / ✋, which 👍 can undo), otherwise
     'person'. Sent to the camera nodes on /hri/camera_mode: one robot camera, used for
     person detection on the way and for 👍 / ✋ at the station."""
     active = snap.get('active') or {}
     state = active.get('state')
+    if state == 'WAIT_UNLOADING' and active.get('face_required') and not active.get('face_ok'):
+        return 'face'        # recipient's face first (gestures stay on as well)
     if state in ('WAIT_LOADING', 'WAIT_UNLOADING'):
         return 'gesture'
     if state == 'PAUSED' and snap.get('paused_here'):

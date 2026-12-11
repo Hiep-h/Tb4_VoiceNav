@@ -185,3 +185,19 @@ mission_manager xử lý như nút 3/4 trên robot; nhật ký ghi kênh `GESTUR
 - `person`: các lúc còn lại. YOLO chạy đủ tốc độ, cử chỉ tắt.
 
 Khi chưa nhận được tin nào (chạy riêng, không có mission), `gesture_node` đọc cử chỉ liên tục.
+
+## Vòng 21: đặt đơn chỉ bằng giọng nói, khuôn mặt người nhận (nội bộ của dự án)
+
+`/voice/intent` có thêm (ngoài docs/interfaces.md, giống GO_DOCK / GET_BATTERY):
+- `intent`: `CONFIRM_LOADED` ("đã bỏ hàng lên"), `CONFIRM_UNLOADED` ("đã nhận hàng"), `YES` / `NO` (cả câu chỉ là "đúng rồi", "không"…; trả lời câu robot hỏi, hoặc "xong" ở trạm);
+- khoá `recipient`: tên sau "cho" / "người nhận là" ("cho anh Hùng" → "Hùng"), hoặc `null`.
+
+Chỉ `voice_policy: voice` nhận các intent mới; `trust` / `confirm` coi chúng là lệnh không hợp lệ như trước.
+
+`/delivery/status` có thêm `recipient`, `face_required`, `face_ok`.
+
+`/hri/camera_mode` có thêm `face`: đơn ở trạm giao, người nhận có ảnh mặt, chưa nhận ra. `face_node` chỉ đọc ảnh lúc này; cử chỉ vẫn bật, YOLO chậm lại.
+
+`/hri/face` (`std_msgs/String` JSON, `face_node`): `{"v", "stamp", "name": tên đã đăng ký hoặc null, "score": cosine, "face_px"}`; mặt lớn nhất trong ảnh, ~3 lần/s.
+
+`/person_detections` từ `oakd_person_node` giống hệt `person_detector_node`, `"source": "oakd"`.

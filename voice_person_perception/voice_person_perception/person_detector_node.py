@@ -109,7 +109,7 @@ class PersonDetectorNode(Node):
     def _rate(self):
         rate = float(self.get_parameter('infer_rate_hz').value)
         slow = float(self.get_parameter('station_infer_rate_hz').value)
-        if self._mode == contract.MODE_GESTURE and slow > 0:
+        if self._mode != contract.MODE_PERSON and slow > 0:
             rate = min(rate, slow)
         return max(rate, 0.1)
 

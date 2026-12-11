@@ -26,6 +26,28 @@ def gesture_source(camera, image_topic, robot_ns_value):
     raise ValueError(f'gesture_camera không hiểu: {camera} (robot | webcam | webcam:1 | /topic)')
 
 
+def _person(context):
+    """person_backend yolo: YOLO on this computer (person_detector_node); oakd: the
+    detector runs on the OAK-D itself (oakd_person_node reads its spatial detections)."""
+    get = lambda name: context.launch_configurations[name]  # noqa: E731
+    backend = get('person_backend').strip().lower()
+    if backend == 'oakd':
+        return [Node(package='voice_person_perception', executable='oakd_person_node',
+                     name='oakd_person_node', output='screen',
+                     parameters=[{'image_topic': get('image_topic'),
+                                  'robot_ns': get('robot_ns'),
+                                  'debug_image': get('debug_image') == 'true'}])]
+    if backend != 'yolo':
+        raise ValueError(f'person_backend: yolo | oakd, không phải {backend}')
+    return [Node(package='voice_person_perception', executable='person_detector_node',
+                 name='person_detector_node', output='screen',
+                 parameters=[{'image_topic': get('image_topic'),
+                              'depth_topic': get('depth_topic'),
+                              'camera_info_topic': get('camera_info_topic'),
+                              'debug_image': get('debug_image') == 'true',
+                              'robot_ns': get('robot_ns')}])]
+
+
 def _gesture(context):
     get = lambda name: context.launch_configurations[name]  # noqa: E731
     topic, ns, device = gesture_source(get('gesture_camera'), get('image_topic'),
@@ -77,6 +99,13 @@ def generate_launch_description():
                               description='Bản đồ cho voice_gui (map_saver .yaml); none = radar'),
         DeclareLaunchArgument('person', default_value='true',
                               description='Chạy person_detector_node (cần camera OAK-D)'),
+        DeclareLaunchArgument('person_backend', default_value='yolo',
+                              description='yolo: YOLO trên máy này; oakd: nhận diện chạy '
+                                          'trên chip của OAK-D (cần oakd_pro_spatial.yaml '
+                                          'trên robot)'),
+        DeclareLaunchArgument('face', default_value='false',
+                              description='Xác minh khuôn mặt người nhận ở điểm trả'),
+        DeclareLaunchArgument('faces_dir', default_value='~/.tb4_mission/faces'),
         DeclareLaunchArgument('gesture', default_value='false',
                               description='Cử chỉ tay 👍/✋ trước camera (cần mediapipe)'),
         DeclareLaunchArgument('gesture_camera', default_value='robot',
@@ -116,15 +145,13 @@ def generate_launch_description():
              name='intent_resolver_node', output='screen', parameters=[{
                  'destinations_file': LaunchConfiguration('destinations_file'),
              }]),
-        Node(package='voice_person_perception', executable='person_detector_node',
-             name='person_detector_node', output='screen',
-             condition=IfCondition(LaunchConfiguration('person')),
+        OpaqueFunction(function=_person, condition=IfCondition(LaunchConfiguration('person'))),
+        Node(package='voice_person_perception', executable='face_node', name='face_node',
+             output='screen', condition=IfCondition(LaunchConfiguration('face')),
              parameters=[{
                  'image_topic': LaunchConfiguration('image_topic'),
-                 'depth_topic': LaunchConfiguration('depth_topic'),
-                 'camera_info_topic': LaunchConfiguration('camera_info_topic'),
-                 'debug_image': LaunchConfiguration('debug_image'),
                  'robot_ns': LaunchConfiguration('robot_ns'),
+                 'faces_dir': LaunchConfiguration('faces_dir'),
              }]),
         OpaqueFunction(function=_gesture, condition=IfCondition(LaunchConfiguration('gesture'))),
         Node(package='voice_person_perception', executable='voice_gui', name='voice_gui',

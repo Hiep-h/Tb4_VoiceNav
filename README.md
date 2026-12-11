@@ -634,6 +634,18 @@ nếu không hai nguồn cùng publish một topic. Thu một bag cho từng tì
 (đi bình thường, người chắn đường, nói sai/không hiểu, mất camera) để người kia kiểm tra
 từng trường hợp.
 
+## Đặt đơn bằng giọng nói, xác minh khuôn mặt, nhận diện người trên OAK-D (vòng 21)
+
+| Phần | File | Việc |
+|---|---|---|
+| Chỉ dùng giọng nói | `mission_manager/core.py` (`voice_policy: voice`, mặc định trong demo), `intent.py` | Đơn chạy luôn; nghe không rõ hoặc thiếu trạm lấy thì robot hỏi lại và chờ "đúng / không" / tên trạm; xác nhận hàng bằng lời ("đã bỏ hàng lên", "đã nhận hàng", "xong rồi") |
+| Người nhận | `intent.find_recipient`, `core` | "… cho anh Hùng": tên người nhận trong đơn, hiện trên web |
+| Khuôn mặt | `face_id.py`, `face_node.py`, `face_enroll.py` (OpenCV YuNet + SFace) | Ở trạm giao chỉ cho nhận hàng khi camera nhận ra đúng người nhận; quản trị web xác nhận thay được |
+| OAK-D NN | `oakd_persons.py`, `oakd_person_node.py`, `robot_bringup/config/oakd_pro_spatial.yaml`, `scripts/oakd_nn_robot.sh` | Nhận diện người chạy trên chip của camera (`person_backend:=oakd`), cùng định dạng `/person_detections` |
+
+Cách dùng: HUONG_DAN_CHAY mục 15 và 16. **Chưa chạy trên robot/laptop có ROS**: mới có test logic
+(hỏi lại, trả lời, người nhận, chặn xác nhận khi chưa nhận ra mặt, ghép id người từ OAK-D).
+
 ## Mô phỏng Gazebo, proxemics và đánh giá (gắn bài báo)
 
 Thêm cho yêu cầu môn học (mô phỏng 3D, gắn với nghiên cứu gần đây, có kết quả đo). Chi tiết ở
@@ -665,6 +677,7 @@ message. Các node ROS được kiểm tra bằng bản giả (stub) của `rclp
 
 ## Chưa kiểm chứng (cần làm trên robot thật)
 
+- **Vòng 21**: `oakd_person_node` với NN trên OAK-D (dấu của `bearing_deg`, `distance_m`, driver có phát mảng rỗng khi không có ai), `face_node` với ảnh 250×250 của robot (mặt đủ lớn không), `face_enroll --capture`, hội thoại hỏi lại bằng giọng nói với micro thật.
 - **Mô phỏng Gazebo, lớp proxemics trong Nav2, `proxemics_node`, `sim_people`, `hri_metrics`**:
   chưa chạy trên máy có ROS. Mới có test logic thuần: hàm chi phí, lưới, map → SDF, kịch bản
   người, chỉ số, báo cáo. Cần chạy `sim.launch.py` trên laptop có `ros-humble-turtlebot4-simulator`.

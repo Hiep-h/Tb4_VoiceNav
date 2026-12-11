@@ -73,9 +73,11 @@ def generate_launch_description():
                                           'không cần RViz'),
         DeclareLaunchArgument('auto_confirm_s', default_value='0.0',
                               description='> 0: tới trạm chờ ngần ấy giây rồi tự đi tiếp'),
-        DeclareLaunchArgument('voice_policy', default_value='trust',
-                              description='trust: lệnh thoại chạy luôn (demo); confirm: chờ '
-                                          'duyệt trên web'),
+        DeclareLaunchArgument('voice_policy', default_value='voice',
+                              description='voice: chỉ dùng giọng nói (đơn chạy luôn, nghe '
+                                          'không rõ thì robot hỏi lại "đúng không?", xác nhận '
+                                          'hàng bằng lời); trust: chạy luôn, nghe không rõ thì '
+                                          'chờ duyệt web; confirm: mọi lệnh chờ duyệt web'),
         DeclareLaunchArgument('default_source', default_value='none',
                               description='Trạm lấy hàng khi nói "giao tới B" mà robot '
                                           'không đứng ở trạm nào'),
@@ -83,6 +85,13 @@ def generate_launch_description():
                               description='Chạy perception.launch.py (micro + nhận diện người)'),
         DeclareLaunchArgument('person', default_value='true',
                               description='Nhận diện người bằng OAK-D'),
+        DeclareLaunchArgument('person_backend', default_value='yolo',
+                              description='yolo: YOLO trên laptop; oakd: nhận diện chạy trên '
+                                          'chip OAK-D (bật bằng scripts/oakd_nn_robot.sh)'),
+        DeclareLaunchArgument('face', default_value='false',
+                              description='Xác minh khuôn mặt người nhận ở điểm trả '
+                                          '(face_enroll trước)'),
+        DeclareLaunchArgument('faces_dir', default_value='~/.tb4_mission/faces'),
         DeclareLaunchArgument('gesture', default_value='false',
                               description='Cử chỉ tay trước camera: 👍 = xong, ✋ = chờ '
                                           '(cần mediapipe, thử trước bằng gesture_check)'),
@@ -165,6 +174,9 @@ def generate_launch_description():
             'device_index': arg('device_index'),
             'gui': arg('gui'),
             'person': arg('person'),
+            'person_backend': arg('person_backend'),
+            'face': arg('face'),
+            'faces_dir': arg('faces_dir'),
             'gesture': arg('gesture'),
             'gesture_camera': arg('gesture_camera'),
             'image_topic': arg('image_topic'),
@@ -187,6 +199,8 @@ def generate_launch_description():
             'open_browser': arg('open_browser'),
             'robot_ns': arg('robot_ns'),
             'use_sim_time': arg('use_sim_time'),
+            'faces_dir': arg('faces_dir'),
+            'face_verify': arg('face'),
         }),
         Node(package='voice_person_perception', executable='proxemics_node',
              name='proxemics_node', output='screen', condition=IfCondition(arg('proxemics')),

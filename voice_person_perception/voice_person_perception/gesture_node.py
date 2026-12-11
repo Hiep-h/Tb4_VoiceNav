@@ -68,13 +68,13 @@ class GestureNode(Node):
 
     def _on_mode(self, msg):
         if msg.data != self._mode:
-            on = msg.data == contract.MODE_GESTURE
+            on = msg.data != contract.MODE_PERSON
             what = 'BẬT (robot chờ ở trạm)' if on else 'tắt (robot đang đi / rảnh)'
             self.get_logger().info('Đọc cử chỉ: ' + what)
         self._mode = msg.data
 
     def active(self):
-        return self._mode is None or self._mode == contract.MODE_GESTURE
+        return self._mode is None or self._mode != contract.MODE_PERSON
 
     def _on_image(self, msg):
         with self._lock:

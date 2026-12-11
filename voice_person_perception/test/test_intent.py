@@ -84,8 +84,8 @@ def test_pause_wins_over_everything():
 
 def test_dung_without_accent_is_not_a_bare_stop():
     # "đúng" / "dùng" lose their accents too; only the phrase counts.
-    assert say('dung roi').intent == 'UNKNOWN'
-    assert say('đúng rồi').intent == 'UNKNOWN'
+    assert say('dung roi').intent == 'UNKNOWN'    # "dừng rồi" or "đúng rồi": neither
+    assert say('đúng rồi').intent == 'YES'        # an answer, never a stop
 
 
 @pytest.mark.parametrize('text', [
@@ -221,3 +221,39 @@ def test_giao_tuyen_c_reads_as_destination_but_asks():
 def test_cho_does_not_make_ordinary_words_stations():
     # "cho ạ" (polite particle) is not station A
     assert say('mang đến trạm B cho ạ').destination == 'B'
+
+
+# ----- ordering by voice only: answers, confirming at a station, recipient -----
+
+@pytest.mark.parametrize('text, intent', [
+    ('đúng rồi', 'YES'), ('vâng ạ', 'YES'), ('ok', 'YES'), ('xong rồi', 'YES'),
+    ('có', 'YES'), ('đồng ý', 'YES'), ('không', 'NO'), ('sai rồi', 'NO'),
+    ('không phải', 'NO'), ('khong', 'NO'), ('dong y', 'YES'),
+    ('đã nhận hàng', 'CONFIRM_UNLOADED'), ('tôi lấy hàng rồi', 'CONFIRM_UNLOADED'),
+    ('đã bỏ hàng lên', 'CONFIRM_LOADED'), ('bỏ hàng xong rồi nhé', 'CONFIRM_LOADED'),
+])
+def test_answers_and_confirming_by_voice(text, intent):
+    assert say(text).intent == intent
+
+
+@pytest.mark.parametrize('text', [
+    'có người đứng trước robot không', 'không biết robot ở đâu', 'đúng là trời đẹp thật đấy',
+    'lấy hàng ở trạm A giao tới trạm B',
+])
+def test_yes_no_only_as_a_whole_short_answer(text):
+    assert say(text).intent not in ('YES', 'NO')
+
+
+@pytest.mark.parametrize('text, source, dest, who', [
+    ('giao từ trạm A tới trạm B cho anh Hùng', 'A', 'B', 'Hùng'),
+    ('giao cho anh Hùng ở trạm B', None, 'B', 'Hùng'),
+    ('lấy hàng ở A giao cho chị Lan ở C', 'A', 'C', 'Lan'),
+    ('giao tới B cho Đức Anh nhé', None, 'B', 'Đức Anh'),
+    ('người nhận là bạn Minh, giao tới trạm D từ trạm A', 'A', 'D', 'Minh'),
+    ('giao cho C', None, 'C', None),
+    ('giao cho tôi tới trạm B', None, 'B', None),
+])
+def test_recipient(text, source, dest, who):
+    r = say(text)
+    assert (r.intent, r.source, r.destination, r.recipient) == \
+        ('CREATE_DELIVERY', source, dest, who)

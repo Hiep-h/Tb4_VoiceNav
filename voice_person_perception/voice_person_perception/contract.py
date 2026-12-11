@@ -14,6 +14,8 @@ GESTURE_TOPIC = '/hri/gesture'  # gesture_node -> mission_manager: 👍 / ✋ he
 CAMERA_MODE_TOPIC = '/hri/camera_mode'
 MODE_PERSON = 'person'    # driving / idle: person detection at full rate, gestures off
 MODE_GESTURE = 'gesture'  # waiting at a station: gestures on, person detection slowed
+MODE_FACE = 'face'        # at the drop-off, recipient not checked yet: faces + gestures on
+FACE_TOPIC = '/hri/face'  # face_node -> mission_manager: whose face the camera sees
 ASR_LISTEN_TOPIC = '/asr_listen'  # push-to-talk: True = listen for one sentence, False = cancel
 
 # asr_node states shown by voice_gui
@@ -36,6 +38,11 @@ INTENT_UNKNOWN = 'UNKNOWN'
 # extra, outside interfaces.md 0.1 (like mission_manager's GO_DOCK/UNDOCK): "về sạc"
 INTENT_GO_DOCK = 'GO_DOCK'
 INTENT_GET_BATTERY = 'GET_BATTERY'   # extra: "pin còn bao nhiêu"
+# extra, for ordering by voice only (mission_manager voice_policy 'voice'):
+INTENT_CONFIRM_LOADED = 'CONFIRM_LOADED'      # "đã bỏ hàng lên"
+INTENT_CONFIRM_UNLOADED = 'CONFIRM_UNLOADED'  # "đã nhận hàng"
+INTENT_YES = 'YES'   # "đúng rồi": answer to the robot's question, or "done" at a station
+INTENT_NO = 'NO'     # "không", "sai rồi": answer to the robot's question
 STATION_INTENTS = (INTENT_CREATE_DELIVERY, INTENT_CHANGE_DESTINATION)
 INPUT_CHANNEL_VOICE = 'VOICE'
 
@@ -60,7 +67,7 @@ def make_speech_text(stamp, text, asr_conf, latency_s, engine=None, audio_s=None
 
 
 def make_voice_intent(request_id, stamp, text, intent, source_station, destination_station,
-                      confidence, needs_confirm, candidates):
+                      confidence, needs_confirm, candidates, recipient=None):
     """Message on /voice/intent. The first six keys are the team contract
     (docs/interfaces.md section 2); the rest are extra information."""
     return {
@@ -75,6 +82,8 @@ def make_voice_intent(request_id, stamp, text, intent, source_station, destinati
         'needs_confirm': bool(needs_confirm),
         'candidates': candidates,
         'stamp': round(stamp, 3),
+        # extra: who the goods are for ("giao tới B cho anh Hùng"), checked by face
+        'recipient': recipient,
     }
 
 
@@ -121,3 +130,9 @@ def make_asr_status(stamp, state, level, threshold, backend, fallback, backup_re
         'backup_failed': bool(backup_failed),
         'push_to_talk': push_to_talk,
     }
+
+
+def make_face(stamp, name, score, face_px):
+    """name: registered person or None (a face nobody registered / too unsure)."""
+    return {'v': SCHEMA_VERSION, 'stamp': round(stamp, 3), 'name': name,
+            'score': round(float(score), 3), 'face_px': int(face_px)}
