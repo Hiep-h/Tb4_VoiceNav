@@ -88,9 +88,10 @@ def generate_launch_description():
                               description='Chạy perception.launch.py (micro + nhận diện người)'),
         DeclareLaunchArgument('person', default_value='true',
                               description='Nhận diện người bằng OAK-D'),
-        DeclareLaunchArgument('person_backend', default_value='yolo',
-                              description='yolo: YOLO trên laptop; oakd: nhận diện chạy trên '
-                                          'chip OAK-D (bật bằng scripts/oakd_nn_robot.sh)'),
+        DeclareLaunchArgument('person_backend', default_value='auto',
+                              description='auto: chip OAK-D khi camera robot chạy NN (bật một '
+                                          'lần bằng scripts/oakd_nn_robot.sh), không thì YOLO '
+                                          'trên laptop, tự chuyển; oakd; yolo'),
         DeclareLaunchArgument('camera_on_demand', default_value='true',
                               description='Ở trạm camera chỉ đọc 👍 / mã QR sau khi bấm nút 4 '
                                           '(false: đọc suốt lúc chờ ở trạm)'),

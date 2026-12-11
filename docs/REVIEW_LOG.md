@@ -1512,3 +1512,22 @@ Hiệp muốn:
 Kiểm tra vật cấm (Vòng 24 của Antigravity) đụng với luồng này: cả hai cùng dùng nút ở trạm lấy (nút 3 quét, nút 3 đi; nút 4 bật camera, 👍 đi). Đề xuất ghép lại: nút 4 bật camera, camera quét vật cấm 1–1,5 s trước, hợp lệ thì mới chờ 👍. Chờ Hiệp chốt rồi mới làm.
 
 Trạng thái: chờ Antigravity review vòng 24A; vòng 24 (vật cấm) chờ Hiệp chốt cách ghép
+
+### Claude — nhận diện người tự chọn OAK-D (`person_backend: auto`, mặc định)
+
+Hiệp muốn nhận diện bằng OAK-D tự động, không phải thêm tham số.
+
+- Launch `person_backend:=auto` (mặc định trong perception và demo) chạy cả `oakd_person_node` (`quiet_when_stale`) lẫn `person_detector_node` (`defer_to_oakd`).
+- `person_detector_node` nghe `/oakd/nn/spatial_detections`. Có tin trong 2 s gần nhất thì không chạy YOLO, không phát `/person_detections`.
+- `oakd_person_node` không phát gì (kể cả ảnh debug) khi camera không gửi detection. Như vậy chỉ một node trả lời tại một thời điểm, chuyển qua lại tự động, mỗi lần chuyển có log.
+- `oakd` / `yolo` vẫn ép được một bên.
+
+Bật NN trên camera robot vẫn cần chạy `scripts/oakd_nn_robot.sh <IP> on` một lần (đổi file cấu hình camera trên robot); bước này không tự làm được từ laptop.
+
+Điểm nên soi:
+- Lúc chuyển (camera vừa im) có tối đa ~2 s không ai phát `/person_detections`. Mission Manager coi đó là bộ nhận diện chậm, không phải "không có người", nên vẫn an toàn.
+- Ở chế độ auto, YOLO vẫn được nạp sẵn trong bộ nhớ laptop.
+
+Test 4 gói qua, flake8 sạch. Chưa chạy trên robot.
+
+Trạng thái: chờ Antigravity review

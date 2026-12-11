@@ -44,6 +44,9 @@ class OakdPersonNode(Node):
         self.declare_parameter('result_ttl_s', 0.5)
         self.declare_parameter('approach_speed', 0.2)
         self.declare_parameter('max_depth_m', 8.0)
+        # auto (with person_detector_node defer_to_oakd): say nothing while the camera
+        # sends no detections, so YOLO on the laptop can answer instead
+        self.declare_parameter('quiet_when_stale', False)
         get = lambda name: self.get_parameter(name).value  # noqa: E731
         try:
             from vision_msgs.msg import Detection3DArray
@@ -103,6 +106,8 @@ class OakdPersonNode(Node):
         h, w = frame.shape[:2]
         nn = int(self.get_parameter('nn_input_size').value)
         fresh = self._rx is not None and now - self._rx < 1.0
+        if not fresh and self.get_parameter('quiet_when_stale').value:
+            return                      # the YOLO node draws the picture meanwhile
         boxes, persons = [], []
         for person, bbox in zip(self._persons if fresh else [], self._boxes if fresh else []):
             box = box_on_image(bbox.center.position.x, bbox.center.position.y,
@@ -130,6 +135,8 @@ class OakdPersonNode(Node):
         stale = float(self.get_parameter('stale_after_s').value)
         ttl = float(self.get_parameter('result_ttl_s').value)
         healthy = age is not None and age < stale
+        if not healthy and self.get_parameter('quiet_when_stale').value:
+            return
         persons = self._persons if healthy and age < max(ttl, stale) else []
         stamp = self.get_clock().now().nanoseconds * 1e-9
         self._pub.publish(String(data=contract.dumps(

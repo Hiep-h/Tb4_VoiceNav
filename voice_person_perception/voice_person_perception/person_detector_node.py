@@ -60,6 +60,9 @@ class PersonDetectorNode(Node):
         # camera lens height above the floor (TB4 OAK-D, measure yours); 0 = off
         self.declare_parameter('camera_height_m', 0.24)
         self.declare_parameter('debug_image', False)
+        # auto: stay quiet while the OAK-D publishes its own detections (oakd_person_node)
+        self.declare_parameter('defer_to_oakd', False)
+        self.declare_parameter('oakd_topic', '/oakd/nn/spatial_detections')
         # TurtleBot 4 started with namespace:=/robot2: '' = $ROBOT_NAMESPACE, 'none' = none.
         # Only the camera topics move under it; /person_detections stays where it is.
         self.declare_parameter('robot_ns', '')
@@ -104,7 +107,29 @@ class PersonDetectorNode(Node):
         self.create_subscription(String, contract.CAMERA_MODE_TOPIC,
                                  lambda m: setattr(self, '_mode', m.data), latched)
         self.create_timer(1.0 / float(get('publish_rate_hz')), self._publish)
+        # person_backend auto: the OAK-D's own detector answers -> this node stays quiet
+        # (no YOLO on the laptop); it takes over as soon as the camera's answers stop
+        self._oakd_rx = None
+        self._deferring = False
+        if get('defer_to_oakd'):
+            try:
+                from vision_msgs.msg import Detection3DArray
+                self.create_subscription(
+                    Detection3DArray, R(get('oakd_topic')),
+                    lambda _m: setattr(self, '_oakd_rx', time.monotonic()), 10)
+            except ImportError:
+                self.get_logger().warn('Không có vision_msgs: không nhường cho OAK-D được')
         self.get_logger().info(f"person_detector_node sẵn sàng (model {get('model')})")
+
+    def deferring(self):
+        """The OAK-D detects people itself right now (its detections are recent)."""
+        on = self._oakd_rx is not None and time.monotonic() - self._oakd_rx < 2.0
+        if on != self._deferring:
+            self._deferring = on
+            self.get_logger().info('Nhận diện người: ' + (
+                'chip OAK-D đang làm, YOLO trên máy này nghỉ' if on
+                else 'OAK-D không trả lời, YOLO trên máy này làm thay'))
+        return on
 
     def _rate(self):
         rate = float(self.get_parameter('infer_rate_hz').value)
@@ -131,6 +156,8 @@ class PersonDetectorNode(Node):
     def _on_image(self, msg):
         now_mono = time.monotonic()
         self._last_frame_rx = now_mono
+        if self.deferring():
+            return
         if now_mono - self._last_infer < 1.0 / self._rate():
             return
         self._last_infer = now_mono
@@ -244,6 +271,8 @@ class PersonDetectorNode(Node):
             image, 'bgr8', header.frame_id if header else '', header.stamp if header else None))
 
     def _publish(self):
+        if self.deferring():
+            return                      # oakd_person_node publishes /person_detections
         now_mono = time.monotonic()
         frame_age = None if self._last_frame_rx is None else now_mono - self._last_frame_rx
         result_age = now_mono - self._persons_rx

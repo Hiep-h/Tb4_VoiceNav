@@ -27,25 +27,31 @@ def gesture_source(camera, image_topic, robot_ns_value):
 
 
 def _person(context):
-    """person_backend yolo: YOLO on this computer (person_detector_node); oakd: the
-    detector runs on the OAK-D itself (oakd_person_node reads its spatial detections)."""
+    """person_backend
+    auto (default): the OAK-D's own detector when the robot camera runs it
+        (scripts/oakd_nn_robot.sh on), else YOLO on this computer, switching by itself;
+    oakd: only the OAK-D; yolo: only YOLO on this computer (person_detector_node)."""
     get = lambda name: context.launch_configurations[name]  # noqa: E731
     backend = get('person_backend').strip().lower()
-    if backend == 'oakd':
-        return [Node(package='voice_person_perception', executable='oakd_person_node',
-                     name='oakd_person_node', output='screen',
-                     parameters=[{'image_topic': get('image_topic'),
-                                  'robot_ns': get('robot_ns'),
-                                  'debug_image': get('debug_image') == 'true'}])]
-    if backend != 'yolo':
-        raise ValueError(f'person_backend: yolo | oakd, không phải {backend}')
-    return [Node(package='voice_person_perception', executable='person_detector_node',
-                 name='person_detector_node', output='screen',
-                 parameters=[{'image_topic': get('image_topic'),
-                              'depth_topic': get('depth_topic'),
-                              'camera_info_topic': get('camera_info_topic'),
-                              'debug_image': get('debug_image') == 'true',
-                              'robot_ns': get('robot_ns')}])]
+    if backend not in ('auto', 'oakd', 'yolo'):
+        raise ValueError(f'person_backend: auto | oakd | yolo, không phải {backend}')
+    debug = get('debug_image') == 'true'
+    nodes = []
+    if backend in ('auto', 'oakd'):
+        nodes.append(Node(package='voice_person_perception', executable='oakd_person_node',
+                          name='oakd_person_node', output='screen',
+                          parameters=[{'image_topic': get('image_topic'),
+                                       'robot_ns': get('robot_ns'), 'debug_image': debug,
+                                       'quiet_when_stale': backend == 'auto'}]))
+    if backend in ('auto', 'yolo'):
+        nodes.append(Node(package='voice_person_perception', executable='person_detector_node',
+                          name='person_detector_node', output='screen',
+                          parameters=[{'image_topic': get('image_topic'),
+                                       'depth_topic': get('depth_topic'),
+                                       'camera_info_topic': get('camera_info_topic'),
+                                       'debug_image': debug, 'robot_ns': get('robot_ns'),
+                                       'defer_to_oakd': backend == 'auto'}]))
+    return nodes
 
 
 def _gesture(context):
@@ -99,10 +105,9 @@ def generate_launch_description():
                               description='Bản đồ cho voice_gui (map_saver .yaml); none = radar'),
         DeclareLaunchArgument('person', default_value='true',
                               description='Chạy person_detector_node (cần camera OAK-D)'),
-        DeclareLaunchArgument('person_backend', default_value='yolo',
-                              description='yolo: YOLO trên máy này; oakd: nhận diện chạy '
-                                          'trên chip của OAK-D (cần oakd_pro_spatial.yaml '
-                                          'trên robot)'),
+        DeclareLaunchArgument('person_backend', default_value='auto',
+                              description='auto: chip OAK-D nếu camera robot đang chạy NN, '
+                                          'không thì YOLO trên máy này; oakd; yolo'),
         DeclareLaunchArgument('qr', default_value='false',
                               description='Đọc mã QR người nhận ở trạm giao (qr_node)'),
         DeclareLaunchArgument('gesture', default_value='false',

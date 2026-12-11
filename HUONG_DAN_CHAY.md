@@ -729,11 +729,13 @@ bash scripts/oakd_nn_robot.sh <IP robot> on      # hỏi mật khẩu robot (use
 ros2 topic hz /oakd/nn/spatial_detections          # chờ ~30 s; phải có nhịp đều, kể cả lúc không có ai
 ```
 
-**Chạy demo dùng nhận diện trên chip:**
+**Chạy demo:** không cần thêm gì. Mặc định `person_backend:=auto`:
+- camera robot đang chạy NN thì dùng chip OAK-D, YOLO trên laptop nghỉ;
+- camera không trả lời (chưa bật NN, hoặc đã tắt bằng `off`) thì YOLO trên laptop tự làm thay;
+- camera trả lời lại thì tự chuyển về OAK-D.
 
-```bash
-ros2 launch mission_manager demo.launch.py stations_file:=$DEST person_backend:=oakd
-```
+Log in ra mỗi lần chuyển: "Nhận diện người: chip OAK-D đang làm…" hoặc "…YOLO trên máy này làm
+thay". Muốn ép một bên: `person_backend:=oakd` hoặc `person_backend:=yolo`.
 
 Không cần thêm gì khác: web, Mission Manager và proxemics vẫn đọc `/person_detections` như cũ,
 ô camera trên web vẫn có khung người.
