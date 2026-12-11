@@ -3,7 +3,8 @@
 Tài liệu này dành cho người **chưa từng chạy** phần của Hiệp. Làm lần lượt từ trên xuống. Phần
 đầu chỉ làm một lần trên mỗi laptop; phần sau làm mỗi buổi chạy robot.
 
-> Người phụ trách: Hiệp. Robot: TurtleBot 4 **Lite** (Create 3 + RPLIDAR + OAK-D Lite), ROS 2
+> Người phụ trách: Hiệp. Robot: TurtleBot 4 **Standard** (Create 3 + RPLIDAR + OAK-D Pro, màn hình
+> OLED + 4 nút trên thân), ROS 2
 > **Humble**, Ubuntu 22.04. Mọi lệnh chạy trên **laptop**, không cần SSH vào robot.
 
 Mục lục
@@ -420,7 +421,7 @@ báo đỏ.
 
 ## 11. Đèn và tiếng bíp của robot
 
-TurtleBot 4 Lite không có loa đọc chữ. Câu nói phát ra **loa laptop**. Robot chỉ có tiếng bíp và
+TurtleBot 4 (kể cả bản Standard) không có loa đọc chữ. Câu nói phát ra **loa laptop**. Robot chỉ có tiếng bíp và
 vòng đèn 6 bóng.
 
 | Đèn | Nghĩa |

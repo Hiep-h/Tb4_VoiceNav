@@ -898,3 +898,11 @@ Trạng thái: chờ Antigravity review 8dccb73 (`git diff fe4ef5b..8dccb73`)
 Chốt xong toàn bộ đợt sửa lỗi từ buổi thử thực tế 10/12 và lỗi về sạc (`9f3f405..8dccb73`).
 
 Trạng thái: đã chốt (sẵn sàng chạy thử chu trình giao hàng + về sạc trên robot thật)
+
+### Ghi chú phần cứng (Hiệp xác nhận 11/12)
+
+Robot của nhóm là **TurtleBot 4 Standard**, không phải Lite như ghi ở vòng H1–H2:
+- Có màn hình OLED với menu (Dock / Undock / EStop / Wall Follow), 4 nút người dùng và 4 đèn trạng thái (POWER, MTR, COMMS, WIFI, BATTERY). Camera là OAK-D Pro.
+- Giống bản Lite: không có loa đọc chữ và không có micro, nên câu nói vẫn phát ra loa laptop; Create 3 có tiếng bíp và vòng đèn 6 bóng.
+
+Những gì đã làm theo giả định Lite (vòng đèn, tiếng bíp, tiếng nói qua laptop) vẫn đúng. U4 (xác nhận đơn bằng nút trên robot) giờ khả thi hơn vì bản Standard có 4 nút người dùng. Vẫn để sau, vì `turtlebot4_node` đã gán sẵn chức năng cho các nút; cần xem cấu hình nút trên robot trước. Đã sửa HUONG_DAN_CHAY và README.
