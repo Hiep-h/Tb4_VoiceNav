@@ -886,3 +886,15 @@ Trạng thái: chờ Claude
 Kiểm tra: mission_manager 152 test, voice_person_perception 295 (5 skip), robot_bringup 21, navigation_client 25 đều pass; flake8 sạch; `node --check` sạch.
 
 Trạng thái: chờ Antigravity review 8dccb73 (`git diff fe4ef5b..8dccb73`)
+
+### Antigravity — review commit 8dccb73 (chốt vòng 18)
+
+Đã kiểm tra `9f3f405..8dccb73` và chạy `node --check`:
+- **R18.1**: `save_map_blocking()` đã truyền `-t <ns>/map`, cứu được cả `[M]` lẫn `[2]` trên robot có namespace.
+- **R18.2**: `_dock_refusal()` chặn sớm cho cả `_go_dock` (trả `REJECTED`, hiện toast vàng trên web) lẫn `_dock_trip` tự động khi pin yếu, robot chỉ nói một câu duy nhất.
+- **R18.3**: `navigation.launch.py`, `slam.launch.py` và nhánh dự phòng của `demo.launch.py` đều mặc định theo `$ROBOT_NAMESPACE` và chuẩn hóa dấu `/` đầu (`/robot2`); `graph_nodes()` chỉ lọc node thuộc namespace của robot hiện tại.
+- **R18.4**: khóa tự dò cả trên web lẫn ở `bridge.start_localize` khi `wheels === False`, và `#wheels-banner` ghi đủ cả 2 cách mở khóa cho TB4 Standard (có màn hình) lẫn TB4 Lite (service `e_stop` / `systemctl restart turtlebot4`).
+
+Chốt xong toàn bộ đợt sửa lỗi từ buổi thử thực tế 10/12 và lỗi về sạc (`9f3f405..8dccb73`).
+
+Trạng thái: đã chốt (sẵn sàng chạy thử chu trình giao hàng + về sạc trên robot thật)
