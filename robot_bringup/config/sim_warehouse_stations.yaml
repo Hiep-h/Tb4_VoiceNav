@@ -1,0 +1,24 @@
+# Trạm cho mô phỏng Gazebo world "warehouse" của TurtleBot 4 (map
+# turtlebot4_navigation/maps/warehouse.yaml). Mỗi trạm cách vật cản >= 1,5 m.
+# S: robot rời dock ở gốc toạ độ (dock tại x = +0,157) lùi ra và quay lưng lại dock.
+destinations:
+- id: S
+  name: trạm sạc
+  aliases: [trạm sạc, chỗ sạc, dock]
+  pose: {x: -0.4, y: 0.0, yaw: 3.1416}
+- id: A
+  name: trạm A
+  aliases: [điểm A, vị trí A]
+  pose: {x: -6.0, y: 3.0, yaw: 0.0}
+- id: B
+  name: trạm B
+  aliases: [điểm B, vị trí B, trạm bê, trạm bờ, điểm bê]
+  pose: {x: 2.0, y: -8.0, yaw: 0.0}
+- id: C
+  name: trạm C
+  aliases: [điểm C, vị trí C, trạm xê, trạm cê, trạm xi, điểm xê]
+  pose: {x: 9.0, y: 14.0, yaw: 1.5708}
+- id: D
+  name: trạm D
+  aliases: [điểm D, vị trí D, trạm đê, trạm dê, điểm đê]
+  pose: {x: -12.5, y: -10.0, yaw: 3.1416}

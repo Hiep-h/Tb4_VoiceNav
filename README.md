@@ -643,7 +643,7 @@ Thêm cho yêu cầu môn học (mô phỏng 3D, gắn với nghiên cứu gần
 |---|---|---|
 | Proxemics | `voice_person_perception/proxemics.py`, `proxemics_node.py` | Vùng riêng quanh người: Gaussian không đối xứng theo hướng đi. Phát lên `/proxemics_grid` cho Nav2 |
 | Lớp costmap | `robot_bringup/nav_params.add_proxemics`, `navigation.launch.py proxemics:=true` | Thêm StaticLayer `proxemics_layer` vào global và local costmap |
-| Mô phỏng | `robot_bringup/map_to_world.py`, `sim_scenario.py`, `sim_people.py`, `mission_manager/launch/sim.launch.py` | Biến map thật thành thế giới Gazebo, thêm người ảo, TB4 nằm trên dock, chạy cả hệ thống với `use_sim_time` |
+| Mô phỏng | `robot_bringup/map_to_world.py`, `sim_scenario.py`, `sim_people.py`, `mission_manager/launch/sim.launch.py` | World nhà kho có sẵn của TB4 (`world:=warehouse`, có file trạm sẵn) hoặc biến map thật thành thế giới Gazebo; thêm người ảo, TB4 nằm trên dock, chạy cả hệ thống với `use_sim_time` |
 | Đo | `robot_bringup/hri_metrics.py`, `hri_eval.py` | Chỉ số an toàn, thoải mái, hiệu quả; bảng so sánh A/B |
 | Khảo sát | `mission_manager/hri_report.py` | Thời gian xác nhận theo kênh (web / nút / 👍 / giọng nói) |
 

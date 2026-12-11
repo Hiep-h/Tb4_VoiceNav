@@ -589,7 +589,19 @@ sudo apt install ros-humble-turtlebot4-simulator ros-humble-map-msgs
 cd ~/ros2_ws && colcon build --symlink-install && source install/setup.bash
 ```
 
-**Chạy mô phỏng trên map thật của lab** (map + file trạm phải có S):
+**Cách 1: world có sẵn của TurtleBot 4 (nhà kho `warehouse`)**. Không cần chuẩn bị gì: map 2D của
+nó lấy từ `turtlebot4_navigation`, file trạm S, A–D có sẵn ở `robot_bringup/config/sim_warehouse_stations.yaml`.
+Tạo đơn, ra lệnh thoại, về sạc đều như thật:
+
+```bash
+ros2 launch mission_manager sim.launch.py world:=warehouse
+```
+
+`world:=depot` hoặc `world:=maze` cũng chạy được, nhưng phải tự làm file trạm có S (đặt trạm
+bằng `station_marker_gui` trên map đó) rồi cho thêm `stations_file:=<file>`.
+
+**Cách 2: map thật của lab**. Không cần quét 3D: tường được dựng cao 0,5 m từ các ô đen
+của map 2D, đủ cho lidar và Nav2. Cần map + file trạm có S:
 
 ```bash
 ros2 launch mission_manager sim.launch.py map:=$HOME/maps/lab.yaml stations_file:=$DEST
@@ -599,7 +611,7 @@ ros2 launch mission_manager sim.launch.py map:=$HOME/maps/lab.yaml stations_file
 - Robot hiện ra trên dock, sau S. Khoảng 20 s sau, vị trí ban đầu được gửi tự động.
 - Web và lệnh thoại dùng như robot thật (micro laptop).
 - Có 2 người ảo: một người đứng giữa A→B, một người đi ngang B→C.
-- Kịch bản người nằm ở `~/maps/sim/lab_sim_people.yaml`. Muốn đổi thì chép ra file khác, sửa, rồi chạy thêm `people:=<file>`:
+- Kịch bản người nằm ở `~/maps/sim/warehouse_hri_people.yaml` (cách 1) hoặc `~/maps/sim/lab_sim_people.yaml` (cách 2). Muốn đổi thì chép ra file khác, sửa, rồi chạy thêm `people:=<file>`:
 
 ```yaml
 people:

@@ -177,3 +177,29 @@ def test_write_and_eval_table(tmp_path):
     assert 'proxemics (n=2)' in table and 'stop_only (n=1)' in table
     line = next(x for x in table.splitlines() if x.startswith('| Gần người nhất'))
     assert '**1.10 ± 0.14**' in line                  # larger distance is better
+
+
+def test_ready_made_world_gets_the_people_and_keeps_its_name(tmp_path):
+    base = tmp_path / 'warehouse.sdf'
+    base.write_text("<?xml version='1.0'?>\n<sdf version='1.8'>\n  <world name='warehouse'>\n"
+                    "    <model name='shelf'/>\n  </world>\n</sdf>\n")
+    st = tmp_path / 'dest.yaml'
+    st.write_text(yaml.safe_dump({'destinations': [
+        {'id': sid, 'pose': {'x': x, 'y': y, 'yaw': 0.0}} for sid, x, y in STATIONS]}))
+    out = tmp_path / 'warehouse_hri.sdf'
+    assert map_to_world.main(['unused.yaml', '--base-world', str(base), '--out', str(out),
+                              '--stations', str(st)]) == 0
+    world = ET.parse(out).getroot().find('world')
+    assert world.get('name') == 'warehouse'
+    assert map_to_world.world_name(out.read_text()) == 'warehouse'
+    assert world.find("model[@name='shelf']") is not None
+    assert world.find('actor') is not None and world.find("model[@name='lab_walls']") is None
+
+
+def test_warehouse_stations_spawn_at_the_simulator_default_pose():
+    import os
+    path = os.path.join(os.path.dirname(__file__), '..', 'config', 'sim_warehouse_stations.yaml')
+    ids = [s[0] for s in map_to_world.stations_from(path)]
+    assert ids == ['S', 'A', 'B', 'C', 'D']
+    x, y, yaw = map_to_world.dock_spawn(path)
+    assert abs(x) < 1e-3 and abs(y) < 1e-3 and abs(yaw) < 1e-3   # TB4 sim default (0, 0, 0)

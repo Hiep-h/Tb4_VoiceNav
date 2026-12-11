@@ -4,6 +4,9 @@ the same map, the same stations and the same coordinates as the real robot.
     ros2 run robot_bringup map_to_world ~/maps/lab.yaml --stations $DEST \
         --out ~/maps/sim/lab_sim.sdf                # people: auto_scenario
     ros2 run robot_bringup map_to_world ~/maps/lab.yaml --people nguoi.yaml --out ...
+    # a ready-made world (no walls from the map), only the people added
+    ros2 run robot_bringup map_to_world warehouse.yaml --base-world warehouse.sdf \
+        --stations sim_warehouse_stations.yaml --out ~/maps/sim/warehouse_hri.sdf
 
 - Walls: every occupied cell of the map (like map_server: p = (255 - v) / 255 >=
   occupied_thresh, or v itself when negate) becomes wall, merged into rectangles (runs
@@ -149,6 +152,22 @@ def world_sdf(name, walls, people, fuel=False):
 """  # noqa: E501 - SDF plugin lines
 
 
+def add_people(world_text, people, fuel=False):
+    """A ready-made Gazebo world (e.g. TurtleBot 4's warehouse.sdf) + the virtual people,
+    put just before </world>; the world keeps its name (the ROS-Gazebo bridge uses it)."""
+    at = world_text.rfind('</world>')
+    if at < 0:
+        raise ValueError('không thấy </world> trong file world')
+    persons = ''.join(person_sdf(p, fuel) for p in people)
+    return world_text[:at] + persons + '\n  ' + world_text[at:]
+
+
+def world_name(world_text):
+    import re
+    m = re.search(r"<world\s+name=['\"]([^'\"]+)['\"]", world_text)
+    return m.group(1) if m else None
+
+
 def stations_from(path):
     with open(os.path.expanduser(path), encoding='utf-8') as f:
         data = yaml.safe_load(f) or {}
@@ -184,10 +203,10 @@ def main(argv=None):
     ap.add_argument('--people-out', help='ghi kịch bản người đã dùng ra file này')
     ap.add_argument('--no-people', action='store_true')
     ap.add_argument('--fuel', action='store_true', help='người đứng = mô hình người từ Fuel')
+    ap.add_argument('--base-world', help='dùng world Gazebo có sẵn (vd. warehouse.sdf của TB4) '
+                    'thay cho tường dựng từ map; chỉ thêm người ảo vào')
     args = ap.parse_args(argv)
 
-    rows, res, ox, oy = read_map(os.path.expanduser(args.map_yaml))
-    rects = rectangles(rows)
     people = []
     if not args.no_people:
         if args.people:
@@ -196,13 +215,22 @@ def main(argv=None):
             people = sim_scenario.auto_scenario(stations_from(args.stations))
     out = os.path.expanduser(args.out)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    name = os.path.splitext(os.path.basename(out))[0]
+    if args.base_world:
+        with open(os.path.expanduser(args.base_world), encoding='utf-8') as f:
+            text = add_people(f.read(), people, args.fuel)
+        rects = []
+    else:
+        rows, res, ox, oy = read_map(os.path.expanduser(args.map_yaml))
+        rects = rectangles(rows)
+        name = os.path.splitext(os.path.basename(out))[0]
+        text = world_sdf(name, walls_sdf(rects, res, ox, oy, len(rows)), people, args.fuel)
     with open(out, 'w', encoding='utf-8') as f:
-        f.write(world_sdf(name, walls_sdf(rects, res, ox, oy, len(rows)), people, args.fuel))
+        f.write(text)
     people_out = args.people_out or os.path.splitext(out)[0] + '_people.yaml'
     with open(people_out, 'w', encoding='utf-8') as f:
         f.write(sim_scenario.dump(people))
-    print(f'{out}: {len(rects)} khối tường, {len(people)} người ảo; kịch bản người: {people_out}')
+    walls = f'world {args.base_world}' if args.base_world else f'{len(rects)} khối tường'
+    print(f'{out}: {walls}, {len(people)} người ảo; kịch bản người: {people_out}')
     if args.stations:
         spawn = dock_spawn(args.stations)
         if spawn:

@@ -3,6 +3,9 @@ lab's own map and stations, with virtual people: Nav2 (+ proxemics layer), Missi
 Manager, web, voice from the laptop's microphone, metrics.
 
     sudo apt install ros-humble-turtlebot4-simulator          # once
+    # ready-made TurtleBot 4 warehouse world + its map + stations S, A-D: nothing to prepare
+    ros2 launch mission_manager sim.launch.py world:=warehouse
+    # the lab's own map: walls raised 0.5 m from the 2D map (no 3D scan needed)
     ros2 launch mission_manager sim.launch.py map:=$HOME/maps/lab.yaml stations_file:=$DEST
     # the baseline for comparison: no personal space, the robot only stops for people
     ros2 launch mission_manager sim.launch.py map:=... stations_file:=$DEST proxemics:=false
@@ -11,7 +14,8 @@ Manager, web, voice from the laptop's microphone, metrics.
 
 What it does:
 1. map_to_world: map + people -> ~/maps/sim/<map>_sim.sdf (walls 0.5 m from the
-   occupied cells, walking people = actors, standing people = cylinders).
+   occupied cells, walking people = actors, standing people = cylinders); with
+   world:=warehouse|depot|maze: TB4's own world + map, only the people added.
 2. Gazebo + TurtleBot 4 Standard spawned ON the dock, 0.4 m behind station S facing it,
    so "Về sạc" / Undock work as on the real robot (needs station S in the stations file;
    otherwise x/y/yaw).
@@ -35,6 +39,9 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
 
 
+BUILTIN = ('warehouse', 'depot', 'maze')     # worlds of turtlebot4_ignition_bringup
+
+
 def _share(pkg):
     from ament_index_python.packages import get_package_share_directory
     return get_package_share_directory(pkg)
@@ -50,16 +57,34 @@ def _setup(context):
     from robot_bringup import map_to_world
     get = lambda name: context.launch_configurations[name]  # noqa: E731
     exp = lambda path: os.path.expanduser(path)  # noqa: E731
-    map_yaml, stations = exp(get('map')), exp(get('stations_file'))
     world_dir = exp(get('world_dir'))
-    name = Path(map_yaml).stem + '_sim'
-    sdf = os.path.join(world_dir, name + '.sdf')
-    people_yaml = os.path.join(world_dir, name + '_people.yaml')
-    argv = [map_yaml, '--out', sdf, '--stations', stations, '--people-out', people_yaml]
-    if get('people').lower() not in ('', 'auto'):
+    tb4, create = _share('turtlebot4_ignition_bringup'), _share('irobot_create_ignition_bringup')
+    world = get('world').strip().lower()
+    base = []
+    if world in BUILTIN:
+        # TurtleBot 4's own world: its map from turtlebot4_navigation, our stations
+        map_yaml = os.path.join(_share('turtlebot4_navigation'), 'maps', world + '.yaml')
+        stations = get('stations_file')
+        if stations in ('', 'auto'):
+            stations = os.path.join(_share('robot_bringup'), 'config',
+                                    f'sim_{world}_stations.yaml')
+            if not os.path.isfile(stations):
+                raise RuntimeError(f'Chưa có file trạm cho world {world}: cho stations_file:=')
+        base = ['--base-world', os.path.join(tb4, 'worlds', world + '.sdf')]
+        name, file_stem = world, world + '_hri'      # the world keeps its name
+    else:
+        map_yaml, stations = exp(get('map')), get('stations_file')
+        if stations in ('', 'auto'):
+            raise RuntimeError('Map riêng cần stations_file:=$DEST (file trạm có S)')
+        name = file_stem = Path(map_yaml).stem + '_sim'
+    stations = exp(stations)
+    sdf = os.path.join(world_dir, file_stem + '.sdf')
+    people_yaml = os.path.join(world_dir, file_stem + '_people.yaml')
+    argv = [map_yaml, '--out', sdf, '--stations', stations, '--people-out', people_yaml] + base
+    if get('people').lower() not in ('', 'auto', 'none'):
         argv += ['--people', exp(get('people'))]
     if get('people').lower() == 'none':
-        argv = [map_yaml, '--out', sdf, '--no-people', '--people-out', people_yaml]
+        argv += ['--no-people']
     map_to_world.main(argv)
 
     if get('x').lower() == 'auto':
@@ -70,7 +95,6 @@ def _setup(context):
         spawn = (float(get('x')), float(get('y')), float(get('yaw')))
     x, y, yaw = spawn
 
-    tb4, create = _share('turtlebot4_ignition_bringup'), _share('irobot_create_ignition_bringup')
     resources = ':'.join([world_dir, os.path.join(tb4, 'worlds'), os.path.join(create, 'worlds'),
                           str(Path(_share('turtlebot4_description')).parent),
                           str(Path(_share('irobot_create_description')).parent)])
@@ -119,9 +143,13 @@ def _setup(context):
 def generate_launch_description():
     home = os.path.expanduser('~')
     args = [
+        DeclareLaunchArgument('world', default_value='map',
+                              description='map: dựng tường từ map:= ; warehouse / depot / maze: '
+                                          'world có sẵn của TurtleBot 4 (kèm map của nó)'),
         DeclareLaunchArgument('map', default_value=os.path.join(home, 'maps', 'lab.yaml')),
-        DeclareLaunchArgument('stations_file',
-                              description='destinations.yaml của map này (cần trạm S)'),
+        DeclareLaunchArgument('stations_file', default_value='auto',
+                              description='destinations.yaml của map này (cần trạm S); '
+                                          'warehouse đã có sẵn file trạm'),
         DeclareLaunchArgument('people', default_value='auto',
                               description='auto: tự đặt theo trạm; none: không có người; '
                                           'hoặc file kịch bản .yaml'),

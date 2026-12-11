@@ -61,7 +61,9 @@ bộ lập đường né vùng chi phí cao: đi vòng, rộng hơn ở phía tr
   của tường.
 - **Vẫn giữ luật dừng** của `mission_manager` (người trong 0,8 m, ±35° phía trước):
   proxemics làm robot ít phải dừng hơn, nhưng không thay luật an toàn.
-- **Mô phỏng** (`sim.launch.py`):
+- **Mô phỏng** (`sim.launch.py`), có hai lựa chọn world:
+  - `world:=warehouse`: world nhà kho có sẵn của TurtleBot 4, kèm map và file trạm S, A–D có sẵn (dùng cho thí nghiệm A/B, ai chạy cũng ra cùng kết quả);
+  - map thật của lab (cách dựng ở dưới):
   - `map_to_world` biến map thật (`.pgm`) thành thế giới Gazebo: mỗi ô có vật cản thành tường 0,5 m, gộp thành khối chữ nhật;
   - người đi là `<actor>` đi qua đi lại, người đứng là hình trụ;
   - robot TB4 Standard xuất hiện **đang nằm trên dock**, sau trạm S 0,4 m;
