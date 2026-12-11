@@ -634,6 +634,26 @@ nếu không hai nguồn cùng publish một topic. Thu một bag cho từng tì
 (đi bình thường, người chắn đường, nói sai/không hiểu, mất camera) để người kia kiểm tra
 từng trường hợp.
 
+## Mô phỏng Gazebo, proxemics và đánh giá (gắn bài báo)
+
+Thêm cho yêu cầu môn học (mô phỏng 3D, gắn với nghiên cứu gần đây, có kết quả đo). Chi tiết ở
+[docs/HRI_DANH_GIA.md](docs/HRI_DANH_GIA.md); cách chạy ở HUONG_DAN_CHAY mục 14.
+
+| Phần | File | Việc |
+|---|---|---|
+| Proxemics | `voice_person_perception/proxemics.py`, `proxemics_node.py` | Vùng riêng quanh người: Gaussian không đối xứng theo hướng đi. Phát lên `/proxemics_grid` cho Nav2 |
+| Lớp costmap | `robot_bringup/nav_params.add_proxemics`, `navigation.launch.py proxemics:=true` | Thêm StaticLayer `proxemics_layer` vào global và local costmap |
+| Mô phỏng | `robot_bringup/map_to_world.py`, `sim_scenario.py`, `sim_people.py`, `mission_manager/launch/sim.launch.py` | Biến map thật thành thế giới Gazebo, thêm người ảo, TB4 nằm trên dock, chạy cả hệ thống với `use_sim_time` |
+| Đo | `robot_bringup/hri_metrics.py`, `hri_eval.py` | Chỉ số an toàn, thoải mái, hiệu quả; bảng so sánh A/B |
+| Khảo sát | `mission_manager/hri_report.py` | Thời gian xác nhận theo kênh (web / nút / 👍 / giọng nói) |
+
+Nguồn:
+- Hall 1966;
+- Kirby, Simmons, Forlizzi 2009;
+- Singamaneni và cs., IJRR 2024;
+- Nahum, Edan, Oron-Gilad 2025 (arXiv:2503.14931);
+- Chhetri và cs. 2025 (arXiv:2510.22448).
+
 ## Kiểm thử
 
 ```bash
@@ -645,6 +665,9 @@ message. Các node ROS được kiểm tra bằng bản giả (stub) của `rclp
 
 ## Chưa kiểm chứng (cần làm trên robot thật)
 
+- **Mô phỏng Gazebo, lớp proxemics trong Nav2, `proxemics_node`, `sim_people`, `hri_metrics`**:
+  chưa chạy trên máy có ROS. Mới có test logic thuần: hàm chi phí, lưới, map → SDF, kịch bản
+  người, chỉ số, báo cáo. Cần chạy `sim.launch.py` trên laptop có `ros-humble-turtlebot4-simulator`.
 - Độ chính xác nhận dạng tiếng Việt của Vosk và Whisper trong môi trường ồn: cần tự đo
   (tỉ lệ nhận đúng điểm đến trên 30-50 câu).
 - Tên topic camera (`/oakd/rgb/preview/...`) và đơn vị depth (mặc định mm) theo TB4 của nhóm.

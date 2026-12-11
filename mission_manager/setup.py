@@ -25,6 +25,7 @@ setup(
         'console_scripts': [
             'mission_manager = mission_manager.mission_manager_node:main',
             'mission_users = mission_manager.mission_users:main',
+            'hri_report = mission_manager.hri_report:main',
         ],
     },
 )

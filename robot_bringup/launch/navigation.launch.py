@@ -49,8 +49,12 @@ def setup(context):
     source = get('nav2_params')
     source = nav.tb4_nav2_yaml() if source in ('', 'default') else os.path.expanduser(source)
     target = os.path.expanduser('~/.ros/robot_bringup/nav2_limited.yaml')
+    ns = robot_namespace(get('namespace'))
+    # people's personal space as a costmap layer (proxemics_node must run: demo.launch.py
+    # proxemics:=true starts both)
+    prox = f'{ns}/proxemics_grid' if get('proxemics').lower() == 'true' else None
     changed = nav.write_limited(
-        source, target, max_speed=nav.optional_float(get('max_speed')),
+        source, target, proxemics_topic=prox, max_speed=nav.optional_float(get('max_speed')),
         max_turn=nav.optional_float(get('max_turn')),
         max_accel=nav.optional_float(get('max_accel')),
         max_turn_accel=nav.optional_float(get('max_turn_accel')),
@@ -59,7 +63,6 @@ def setup(context):
     sim = get('use_sim_time')
     loc_args = {'map': map_yaml, 'use_sim_time': sim}
     nav_args = {'params_file': target, 'use_sim_time': sim}
-    ns = robot_namespace(get('namespace'))
     if ns:
         loc_args['namespace'] = nav_args['namespace'] = ns
     amcl_note = 'AMCL: localization.yaml của TB4'
@@ -114,6 +117,9 @@ def generate_launch_description():
         DeclareLaunchArgument('amcl_max_particles', default_value=str(nav.AMCL_MAX_PARTICLES),
                               description='Số hạt AMCL tối đa (TB4 gốc 2000)'),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
+        DeclareLaunchArgument('proxemics', default_value='false',
+                              description='Lớp vùng riêng quanh người trong costmap (cần '
+                                          'proxemics_node chạy)'),
         DeclareLaunchArgument('namespace', default_value=EnvironmentVariable(
             'ROBOT_NAMESPACE', default_value=''),
             description='Namespace của robot, vd. /robot2; mặc định $ROBOT_NAMESPACE, '

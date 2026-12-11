@@ -574,3 +574,70 @@ Tài liệu chi tiết hơn cho từng phần nằm trong README của từng pa
 > **Chưa kiểm chứng trên robot thật:** tự lưu và tự đặt trạm S khi rời dock, phím L và "Khớp
 > tường", vòng đèn. Gặp chỗ không đúng như tài liệu thì báo Hiệp kèm ảnh màn hình cửa sổ trạm và
 > log terminal.
+
+---
+
+## 14. Mô phỏng Gazebo, proxemics và đo kết quả
+
+Thiết kế, nguồn bài báo và cách làm thí nghiệm: [docs/HRI_DANH_GIA.md](docs/HRI_DANH_GIA.md).
+**Chưa chạy thử trên máy có ROS**: lần đầu chạy, gặp lỗi gì thì gửi log.
+
+**Cài một lần** (Gazebo Ignition Fortress + TB4 simulator):
+
+```bash
+sudo apt install ros-humble-turtlebot4-simulator ros-humble-map-msgs
+cd ~/ros2_ws && colcon build --symlink-install && source install/setup.bash
+```
+
+**Chạy mô phỏng trên map thật của lab** (map + file trạm phải có S):
+
+```bash
+ros2 launch mission_manager sim.launch.py map:=$HOME/maps/lab.yaml stations_file:=$DEST
+```
+
+- Lần đầu Gazebo tải mô hình người từ Fuel nên cần Internet và hơi lâu.
+- Robot hiện ra trên dock, sau S. Khoảng 20 s sau, vị trí ban đầu được gửi tự động.
+- Web và lệnh thoại dùng như robot thật (micro laptop).
+- Có 2 người ảo: một người đứng giữa A→B, một người đi ngang B→C.
+- Kịch bản người nằm ở `~/maps/sim/lab_sim_people.yaml`. Muốn đổi thì chép ra file khác, sửa, rồi chạy thêm `people:=<file>`:
+
+```yaml
+people:
+  - {name: dung_cua, stand: [1.2, 0.5, 3.14]}          # x, y, hướng mặt (rad)
+  - {name: di_ngang, walk: [[2.0, -1.0], [2.0, 1.5]], speed: 0.8}
+```
+
+**So sánh có/không proxemics** (mỗi bên ≥ 5 lần, cùng một đơn):
+
+```bash
+ros2 launch mission_manager sim.launch.py ... proxemics:=true  auto_confirm_s:=5   # nhãn proxemics
+ros2 launch mission_manager sim.launch.py ... proxemics:=false auto_confirm_s:=5   # nhãn stop_only
+# Ctrl+C khi đơn xong: hri_metrics ghi ~/hri_runs/<nhãn>_<giờ>.csv và một dòng vào summary.csv
+ros2 run robot_bringup hri_eval --out ~/hri_runs/bang.md
+```
+
+Các tuỳ chọn khác:
+
+| Tuỳ chọn | Tác dụng |
+|---|---|
+| `gazebo_gui:=false` | Chạy Gazebo không có cửa sổ (máy yếu) |
+| `rviz:=true` | Mở RViz |
+| `voice:=false` | Tắt micro |
+
+Xem lớp proxemics trong RViz: thêm Map với topic `/proxemics_grid`, hoặc xem
+`/global_costmap/costmap`.
+
+**Trên robot thật**:
+
+```bash
+ros2 launch mission_manager demo.launch.py stations_file:=$DEST initial_station:=S proxemics:=true
+ros2 run robot_bringup hri_metrics --ros-args -p people_source:=camera -p label:=that_proxemics
+ros2 run mission_manager hri_report --since 2026-12-15      # thời gian xác nhận theo kênh
+```
+
+| Hiện tượng | Xử lý |
+|---|---|
+| Gazebo báo không tìm thấy mô hình `walk.dae` / `Standing person` | Máy không vào được Fuel: chạy lại khi có mạng, hoặc dùng kịch bản chỉ có người đứng (hình trụ, không cần Fuel) |
+| Robot không nằm trên dock | File trạm không có S: cho `x:= y:= yaw:=` |
+| Robot không đi, AMCL chưa có vị trí | Tăng `initialpose_delay_s:=40` hoặc bấm "Đặt vị trí" trên web |
+| Costmap không thấy vùng quanh người | `ros2 topic echo /proxemics_grid_updates --once`: nếu trống thì xem `/person_detections` có người không, và TF `map→base_link` |

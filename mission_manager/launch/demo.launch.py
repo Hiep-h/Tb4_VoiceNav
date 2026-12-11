@@ -25,6 +25,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import (EnvironmentVariable, LaunchConfiguration, PathJoinSubstitution,
                                   PythonExpression)
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
@@ -50,7 +51,9 @@ def nav_actions(arg, condition):
                         condition)]
     return [include('robot_bringup', 'navigation.launch.py',
                     {'map': arg('map'), 'max_speed': arg('max_speed'),
-                     'max_turn': arg('max_turn'), 'namespace': arg('robot_ns')}, condition)]
+                     'max_turn': arg('max_turn'), 'namespace': arg('robot_ns'),
+                     'use_sim_time': arg('use_sim_time'), 'proxemics': arg('proxemics')},
+                    condition)]
 
 
 def generate_launch_description():
@@ -133,6 +136,11 @@ def generate_launch_description():
         DeclareLaunchArgument('sim', default_value='false',
                               description='Nav2 giả trên laptop, không cần robot/map'),
         DeclareLaunchArgument('rviz', default_value='false', description='Mở RViz'),
+        DeclareLaunchArgument('proxemics', default_value='false',
+                              description='Robot đi vòng giữ vùng riêng quanh người (lớp '
+                                          'proxemics trong costmap Nav2 + proxemics_node)'),
+        DeclareLaunchArgument('use_sim_time', default_value='false',
+                              description='true: chạy với Gazebo (đồng hồ mô phỏng)'),
     ]
     # start TB4's own localization + Nav2 only on the real robot and when nobody else runs Nav2
     real = IfCondition(PythonExpression(["'", arg('nav'), "'.lower() == 'true' and '",
@@ -174,7 +182,13 @@ def generate_launch_description():
             'dock_when_idle_s': arg('dock_when_idle_s'),
             'open_browser': arg('open_browser'),
             'robot_ns': arg('robot_ns'),
+            'use_sim_time': arg('use_sim_time'),
         }),
+        Node(package='voice_person_perception', executable='proxemics_node',
+             name='proxemics_node', output='screen', condition=IfCondition(arg('proxemics')),
+             parameters=[{'robot_ns': arg('robot_ns'),
+                          'use_sim_time': ParameterValue(arg('use_sim_time'),
+                                                         value_type=bool)}]),
         Node(package='voice_person_perception', executable='tts_node', name='tts_node',
              output='screen', condition=IfCondition(arg('tts')),
              parameters=[{'engine': arg('tts_engine')}]),

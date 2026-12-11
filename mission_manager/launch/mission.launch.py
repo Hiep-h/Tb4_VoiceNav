@@ -11,6 +11,7 @@ from launch.actions import DeclareLaunchArgument
 from launch.conditions import IfCondition
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
@@ -61,6 +62,8 @@ def generate_launch_description():
         DeclareLaunchArgument('sim', default_value='false',
                               description='Nav2 giả (fake_nav2_server), không cần robot'),
         DeclareLaunchArgument('speed', default_value='0.4', description='Tốc độ robot giả (m/s)'),
+        DeclareLaunchArgument('use_sim_time', default_value='false',
+                              description='true: chạy với Gazebo (đồng hồ mô phỏng)'),
         DeclareLaunchArgument('robot_ns', default_value=EnvironmentVariable(
             'ROBOT_NAMESPACE', default_value=''),
             description='Namespace của robot (vd. robot2); mặc định lấy $ROBOT_NAMESPACE, '
@@ -68,6 +71,7 @@ def generate_launch_description():
 
         Node(package='mission_manager', executable='mission_manager', name='mission_manager',
              output='screen', parameters=[{
+                 'use_sim_time': ParameterValue(arg('use_sim_time'), value_type=bool),
                  'stations_file': arg('stations_file'),
                  'port': arg('port'),
                  'voice_policy': arg('voice_policy'),
@@ -92,7 +96,9 @@ def generate_launch_description():
              name='navigation_client', output='screen',
              condition=IfCondition(arg('nav_client')),
              parameters=[{'stations_file': arg('stations_file'),
-                          'robot_ns': arg('robot_ns')}]),
+                          'robot_ns': arg('robot_ns'),
+                          'use_sim_time': ParameterValue(arg('use_sim_time'),
+                                                         value_type=bool)}]),
         Node(package='navigation_client', executable='fake_nav2_server', name='fake_nav2_server',
              output='screen', condition=IfCondition(arg('sim')),
              parameters=[{'speed': arg('speed')}]),

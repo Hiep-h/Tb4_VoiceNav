@@ -1108,3 +1108,31 @@ Nguyên nhân gần như chắc chắn: mission đang đọc file trạm khác v
 - HUONG_DAN_CHAY có thêm dòng xử lý lỗi này. Thêm test.
 
 Trạng thái: chờ Antigravity review 121c9ef và 9876ab9
+
+
+## Vòng 20 — Proxemics trong Nav2, mô phỏng Gazebo trên map thật, đo và khảo sát (Claude, theo yêu cầu môn học)
+
+Hiệp yêu cầu ("Làm 1+4"): thêm phần gắn với nghiên cứu gần đây, gồm (1) lớp proxemics để robot
+đi vòng giữ vùng riêng quanh người, (4) chỉ số đánh giá và khảo sát người dùng để so sánh các
+kênh xác nhận. Kèm theo đó là chạy được trên mô phỏng 3D (yêu cầu 2 của môn).
+
+### Claude — commit (xem `git log`, vòng 20)
+
+| Phần | Thay đổi |
+|---|---|
+| Proxemics | `voice_person_perception/proxemics.py` (hàm chi phí, lưới, `Tracks`) + `proxemics_node.py` (`/person_detections` + TF → `/proxemics_grid` + `_updates`, dùng đồng hồ của node nên chạy được với `use_sim_time`) |
+| Nav2 | `nav_params.add_proxemics` chèn `proxemics_layer` (StaticLayer) sau `static_layer` ở cả hai costmap. Thêm `navigation.launch.py proxemics:=`, `demo.launch.py proxemics:= use_sim_time:=`, `mission.launch.py use_sim_time:=` |
+| Mô phỏng | `map_to_world` (map → SDF, gộp ô tường thành khối; actor / hình trụ), `sim_scenario`, `sim_people`, `mission_manager/launch/sim.launch.py` (TB4 Standard nằm trên dock sau S, tự gửi `/initialpose`) |
+| Đo | `hri_metrics` (CSV từng mẫu + `summary.csv`), `hri_eval` (bảng trung bình ± độ lệch chuẩn), `mission_manager/hri_report` (thời gian chờ xác nhận theo kênh, đọc từ CSDL mission) |
+| Tài liệu | `docs/HRI_DANH_GIA.md`, HUONG_DAN_CHAY mục 14, INTERFACE, README, `docs/references.md` |
+| Test | `test_proxemics.py` (10), `test_sim.py` (10), thêm 2 test `nav_params`, `test_hri_report.py` (3). Bốn gói: voice 310 passed / 5 skipped, mission 173, robot_bringup 34, navigation_client 25; flake8 sạch |
+
+**Chưa kiểm chứng**: Gazebo, Nav2 với lớp proxemics và các node ROS mới chưa chạy (máy phát triển không có ROS).
+
+Những điểm nên soi kỹ:
+1. StaticLayer trong local costmap (rolling window) có đọc đúng lưới cỡ `/map` không;
+2. thứ tự lớp (trước obstacle / inflation);
+3. `sim.launch.py` không gọi `ignition.launch.py` mà tự dựng lại phần đó, vì `ignition.launch.py` ghi đè `IGN_GAZEBO_RESOURCE_PATH`, làm Gazebo không tìm thấy world sinh ra. Tên world phải trùng tên file để `ros_ign_bridge` nối đúng topic;
+4. chính sách chỉ dừng có thể kẹt mãi trước người đứng yên trong vùng 0,8 m / ±35° (không có hạn chờ). Chưa sửa vì đây là đường so sánh A/B: nếu kẹt thì đó là kết quả cần ghi lại.
+
+Trạng thái: chờ Antigravity review vòng 20
