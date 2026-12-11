@@ -112,6 +112,9 @@ def test_no_answer_is_an_error_not_a_hang(clock):
     check_id(mm)
     clock.t += 7
     mm.tick()
+    assert mm.snapshot()['inspecting']                        # first YOLO load (R24.6)
+    clock.t += 6
+    mm.tick()
     assert not mm.snapshot()['inspecting']
     assert 'camera không trả lời' in mm.speech[-1]
     assert 'KIEM TRA HANG' in hmi.lines_for(mm.snapshot(), clock.t)
@@ -139,3 +142,15 @@ def test_off_by_default(clock):
     mm.on_nav_status({'request_id': mm.nav['request_id'], 'state': 'SUCCEEDED'})
     assert not o.inspect_required
     assert hmi.robot_request('confirm', o.status(), False)['intent'] == 'CONFIRM_LOADED'
+
+
+def test_cancel_during_check_frees_the_next_order(clock):
+    mm = make(clock)
+    o = at_pickup(mm)
+    press3(mm, o)
+    check_id(mm)
+    mm.handle({'intent': 'CANCEL', 'delivery_id': o.delivery_id}, AN)
+    assert not mm.snapshot()['inspecting']                    # R24.6
+    o2 = at_pickup(mm)
+    _, r = press3(mm, o2)
+    assert r['decision'] == c.ACCEPTED

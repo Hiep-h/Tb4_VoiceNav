@@ -1305,6 +1305,14 @@ class MissionCore:
                 del self.voice_requests[vid]
                 self._log(f'Lệnh thoại "{item["text"]}" hết hạn, không ai xác nhận')
         self._tick_power(now)
+        # R24.6: the check's own timeout, whatever happened to the order since
+        if self.inspection is not None and now - self.inspection['sent_at'] > INSPECT_TIMEOUT_S:
+            checked = self.orders.get(self.inspection['order'])
+            self.inspection = None
+            if checked is not None and checked.state == WAIT_LOADING:
+                self._event(checked, 'Kiểm tra hàng: camera / item_check_node không trả lời')
+                self._say('Không kiểm tra được hàng: camera không trả lời. '
+                          'Bấm nút 3 để thử lại.')
         if not self.active:
             return
         order = self.orders[self.active]
@@ -1313,10 +1321,6 @@ class MissionCore:
             self.nav['request_id'] = None
             self._finish(order, FAILED, 'Navigation Client không trả lời (chưa chạy?)')
             return
-        if self.inspection is not None and now - self.inspection['sent_at'] > INSPECT_TIMEOUT_S:
-            self.inspection = None
-            self._event(order, 'Kiểm tra hàng: camera / item_check_node không trả lời')
-            self._say('Không kiểm tra được hàng: camera không trả lời. Bấm nút 3 để thử lại.')
         if order.state == WAIT_UNLOADING and order.verify_required and not order.verified:
             # someone at the tray without the code: remind them how (at most every 10 s)
             v = self.verify
@@ -1490,6 +1494,8 @@ class MissionCore:
 
     def _finish(self, order, state, text, quiet=False):
         self._auto_held -= {k for k in self._auto_held if k[0] == order.delivery_id}
+        if self.inspection is not None and self.inspection['order'] == order.delivery_id:
+            self.inspection = None          # R24.6: a cancelled order's check is not pending
         if order.state in MOVING:
             self._stop_nav()
         if order.delivery_id in self.queue:
@@ -1642,7 +1648,7 @@ class MissionCore:
 AUTO_HOLD_S = 3.0      # auto-confirm: seconds after the person at the tray stepped back
 VERIFY_REMIND_AFTER_S = 3.0    # someone at the tray without the code that long: remind
 VERIFY_REMIND_EVERY_S = 10.0
-INSPECT_TIMEOUT_S = 6.0   # no answer from item_check_node: say so, do not hang
+INSPECT_TIMEOUT_S = 12.0  # no answer from item_check_node: say so, do not hang (R24.6)
 CAMERA_ON_S = 60.0     # button 4 at a station: camera on for this long
 THANK_EVERY_S = 15.0   # "Cảm ơn bạn" when people make way: at most this often
 BLOCK_ASK_AGAIN_S = 8.0     # still blocked: ask once more

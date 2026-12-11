@@ -137,12 +137,23 @@ class Library:
     def listing(self):
         return [{'name': n, 'samples': len(s)} for n, s in sorted(self.items.items())]
 
+    def _folder(self, name):
+        """-> (clean name, folder inside self.dir) or (None, None) (R24.5: no '..', '/')."""
+        name = ' '.join(str(name or '').split())[:40]
+        if not name or name in ('.', '..') or '/' in name or '\\' in name or '\0' in name:
+            return None, None
+        root = os.path.realpath(self.dir)
+        folder = os.path.realpath(os.path.join(root, name))
+        if os.path.dirname(folder) != root:
+            return None, None
+        return name, folder
+
     def add_sample(self, name, frame, background=None):
         """-> (ok, message). The object = what differs from `background` (taken without
         it), else the middle of the picture."""
         cv2 = _cv2()
-        name = ' '.join(str(name or '').split())[:40]
-        if not name or name in ('.', '..') or '/' in name:
+        name, folder = self._folder(name)
+        if name is None:
             return False, 'Tên vật không hợp lệ'
         mask = object_mask(frame, background)
         how = 'so với ảnh nền'
@@ -152,7 +163,6 @@ class Library:
         if len(desc) < MIN_KEYPOINTS:
             return False, (f'Chỉ có {len(desc)} điểm đặc trưng: vật trơn quá hoặc xa quá, '
                            'đưa gần hơn / mặt có chữ, hình về phía camera')
-        folder = os.path.join(self.dir, name)
         os.makedirs(folder, exist_ok=True)
         stem = os.path.join(folder, f'sample_{int(time.time() * 1000)}')
         np.savez(stem + '.npz', pts=pts, desc=desc)
@@ -163,7 +173,9 @@ class Library:
         return True, f'Đã lưu mẫu {len(self.items[name])} của "{name}" ({len(desc)} điểm, {how})'
 
     def delete(self, name):
-        folder = os.path.join(self.dir, str(name))
+        name, folder = self._folder(name)
+        if name is None:
+            return False, 'Tên vật không hợp lệ'
         if name not in self.items and not os.path.isdir(folder):
             return False, f'Không có vật "{name}"'
         shutil.rmtree(folder, ignore_errors=True)

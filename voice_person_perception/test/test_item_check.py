@@ -86,3 +86,14 @@ def test_coco_found_threshold_and_list():
     det = [('person', 0.9), ('knife', 0.4), ('scissors', 0.8), ('bottle', 0.6)]
     assert ic.coco_found(det) == {'scissors': 0.8, 'bottle': 0.6}
     assert ic.coco_found(det, banned={'bottle': 'chai'}) == {'bottle': 0.6}
+
+
+def test_delete_cannot_leave_the_items_folder(tmp_path):
+    root = tmp_path / 'banned'
+    keep = tmp_path / 'mission.db'
+    keep.write_text('x')
+    lib = ic.Library(str(root))
+    for bad in ('..', '.', '../banned', '/etc', 'a/b', 'a\\b', '', '  '):
+        ok, _ = lib.delete(bad)
+        assert not ok, bad
+    assert keep.exists()                                     # R24.5

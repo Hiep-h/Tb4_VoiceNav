@@ -61,6 +61,8 @@ class ItemCheckNode(Node):
         self._background, self._background_at = None, 0.0
         self._lock = threading.Lock()
         self._busy = False
+        self._busy_lock = threading.Lock()   # R24.6: one request at a time
+        self._model_lock = threading.Lock()
         topic = robot_ns.name(robot_ns.resolve(get('robot_ns')), get('image_topic'))
         self.create_subscription(Image, topic, self._on_image, qos_profile_sensor_data)
         self.create_subscription(String, REQUEST_TOPIC, self._on_request, 10)
@@ -69,6 +71,8 @@ class ItemCheckNode(Node):
                              durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self._items_pub = self.create_publisher(String, ITEMS_TOPIC, latched)
         self._publish_items()
+        # R24.6: load YOLO now, not on the first button 3 (3-6 s on the CPU)
+        threading.Thread(target=self._warm_up, daemon=True).start()
         self.get_logger().info(f'item_check_node: ảnh {topic}; vật cấm COCO '
                                f'{", ".join(self.banned.values())}; đã dạy '
                                f'{len(self.library.items)} vật')
@@ -79,16 +83,18 @@ class ItemCheckNode(Node):
         with self._lock:
             self._frame, self._frame_at = msg, time.monotonic()
 
-    def _latest(self, max_age=1.0):
+    def _latest(self, max_age=1.0, after=None):
+        """-> (frame, arrival time) or (None, None); `after`: only a picture newer than that
+        (R24.7: a slow camera must not count the same picture twice)."""
         with self._lock:
             msg, at = self._frame, self._frame_at
-        if msg is None or time.monotonic() - at > max_age:
-            return None
+        if msg is None or time.monotonic() - at > max_age or (after is not None and at <= after):
+            return None, None
         try:
             frame = image_to_numpy(msg)
         except ValueError:
-            return None
-        return frame if frame.ndim == 3 else None
+            return None, None
+        return (frame, at) if frame.ndim == 3 else (None, None)
 
     def _on_request(self, msg):
         try:
@@ -97,7 +103,9 @@ class ItemCheckNode(Node):
             return
         action = str(req.get('action', 'check'))
         rid = str(req.get('request_id', ''))
-        if self._busy:
+        with self._busy_lock:
+            busy, self._busy = self._busy, True
+        if busy:
             self._reply(rid, action, False, [], 0, 'Đang bận kiểm tra lần trước')
             return
         # the checks take ~1.5 s of pictures: not in the subscription callback
@@ -105,10 +113,19 @@ class ItemCheckNode(Node):
 
     # ----- work -----
 
+    def _warm_up(self):
+        try:
+            import numpy as np
+            self._yolo(np.zeros((64, 64, 3), np.uint8))
+            self.get_logger().info('YOLO sẵn sàng cho kiểm tra hàng')
+        except Exception as exc:  # noqa: BLE001 - the taught layer still works
+            self.get_logger().warn(f'Chưa nạp được YOLO ({exc}): chỉ dùng vật đã dạy')
+
     def _yolo(self, frame):
-        if self._model is None:
-            from ultralytics import YOLO
-            self._model = YOLO(self.get_parameter('model').value)
+        with self._model_lock:
+            if self._model is None:
+                from ultralytics import YOLO
+                self._model = YOLO(self.get_parameter('model').value)
         res = self._model.predict(frame, verbose=False, conf=0.25)[0]
         names = res.names
         return [(names[int(c)], float(s))
@@ -117,12 +134,13 @@ class ItemCheckNode(Node):
     def _check(self, rid, action):
         get = lambda name: self.get_parameter(name).value  # noqa: E731
         n, window = int(get('frames')), float(get('window_s'))
-        per_frame, taken, end, last = [], 0, time.monotonic() + window, None
+        per_frame, taken, end, last, seen = [], 0, time.monotonic() + window, None, None
         while taken < n and time.monotonic() < end + 1.0:
-            frame = self._latest()
+            frame, at = self._latest(after=seen)
             if frame is None:
                 time.sleep(0.05)
                 continue
+            seen = at
             try:
                 coco = item_check.coco_found(self._yolo(frame), self.banned,
                                              float(get('min_score')))
@@ -136,8 +154,10 @@ class ItemCheckNode(Node):
             per_frame.append({'coco': coco, 'taught': taught})
             taken += 1
             time.sleep(max(0.0, window / n - 0.05))
-        if not per_frame:
-            self._reply(rid, action, False, [], 0, 'Không có ảnh từ camera robot')
+        if len(per_frame) < int(get('min_frames')):
+            # R24.7: one picture is not enough to call it either way
+            self._reply(rid, action, False, [], len(per_frame),
+                        'Camera robot gửi quá ít ảnh (camera chậm hoặc mất kết nối)')
             return
         ok, found = item_check.decide(per_frame, int(get('min_frames')), self.banned)
         text = 'Hàng hợp lệ' if ok else 'Phát hiện: ' + ', '.join(f['name'] for f in found)
@@ -156,12 +176,12 @@ class ItemCheckNode(Node):
             self.get_logger().warn(f'Không lưu được ảnh: {exc}')
 
     def _run(self, rid, action, req):
-        self._busy = True
         try:
+            # R24.6: _busy was set in _on_request
             if action in ('check', 'test'):
                 self._check(rid, action)
             elif action == 'background':
-                frame = self._latest()
+                frame, _ = self._latest()
                 if frame is None:
                     self._reply(rid, action, False, [], 0, 'Không có ảnh từ camera robot')
                     return
@@ -169,7 +189,7 @@ class ItemCheckNode(Node):
                 self._reply(rid, action, True, [], 1, 'Đã chụp nền. Giờ đưa vật vào '
                             'đúng chỗ đó rồi bấm Chụp mẫu')
             elif action == 'sample':
-                frame = self._latest()
+                frame, _ = self._latest()
                 if frame is None:
                     self._reply(rid, action, False, [], 0, 'Không có ảnh từ camera robot')
                     return

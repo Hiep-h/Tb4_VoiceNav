@@ -672,7 +672,7 @@ Bật bằng `demo.launch.py inspect:=true` (mặc định tắt). Cách dùng: 
 |---|---|---|
 | Nhận diện | `voice_person_perception/item_check.py` | Lớp 1: nhãn COCO cấm (`cup`, `wine glass`, `bottle`, `scissors`, `knife`, điểm ≥ 0,5). Lớp 2: vật nhóm tự dạy, so điểm ORB + RANSAC homography (≥ 15 điểm khớp). Một vật phải thấy ở ≥ 2 ảnh |
 | Node | `voice_person_perception/item_check_node.py` | Chỉ chạy khi có yêu cầu: chụp 3–5 ảnh trong 1,5 s, chạy YOLO (nạp lần đầu, `yolov8n.pt`) và so mẫu đã dạy. Dạy: chụp nền, chụp mẫu (tách vật bằng ảnh khác nền), xóa. Lưu ảnh lúc phát hiện cho web |
-| Luồng đơn | `core._inspect`, `core.on_item_check`, `hmi.robot_request`, `hmi.lines_for` | Nút 3 ở trạm lấy, chưa kiểm → `INSPECT_ITEM`. Hợp lệ → `inspected`. Có vật cấm → nói tên, từ chối. 6 s không trả lời → báo lỗi, không kẹt |
+| Luồng đơn | `core._inspect`, `core.on_item_check`, `hmi.robot_request`, `hmi.lines_for` | Nút 3 ở trạm lấy, chưa kiểm → `INSPECT_ITEM`. Hợp lệ → `inspected`. Có vật cấm → nói tên, từ chối. 12 s không trả lời → báo lỗi, không kẹt |
 | Khóa đi | `core._confirm`, `core._camera_on`, auto_confirm | Chưa `inspected` thì không đi (nút 4, 👍, giọng nói, nhân viên, tự xác nhận). Quản trị cho đi được, có ghi lịch sử |
 | Web | `web.py`, `bridge.item_request`, `app.js renderInspect / renderBanned` | Ô kiểm tra trong thẻ đơn (kèm ảnh khi bị từ chối), thẻ "Vật cấm" cho quản trị: chụp nền, chụp mẫu, thử, xóa |
 

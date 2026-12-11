@@ -796,7 +796,7 @@ ros2 launch mission_manager demo.launch.py stations_file:=$DEST gesture:=true ve
 
 - Chưa kiểm tra thì robot **không đi**: nút 4, 👍, giọng nói, nút "Đã bỏ hàng" của nhân viên
   và tự xác nhận đều bị từ chối. Chỉ **quản trị** trên web cho đi được (ghi vào lịch sử đơn).
-- Camera / `item_check_node` không trả lời trong 6 s: robot nói "Không kiểm tra được hàng:
+- Camera / `item_check_node` không trả lời trong 12 s: robot nói "Không kiểm tra được hàng:
   camera không trả lời", bấm nút 3 để thử lại. Không bao giờ kẹt ở "DANG KIEM TRA".
 - Robot tự nhận: cốc, ly thủy tinh, chai, kéo, dao (YOLOv8 COCO, đổi bằng tham số `banned_coco`
   của `item_check_node`, dạng JSON `{"knife": "dao"}`). Phải thấy ở ít nhất 2 ảnh mới tính.

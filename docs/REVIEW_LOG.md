@@ -1646,3 +1646,18 @@ Trạng thái: chờ Antigravity review vòng 24
   - `_latest()` chỉ kiểm tra `time.monotonic() - at <= 1.0`, không trả về timestamp `at` để `_check()` bỏ qua frame đã đọc. Nếu camera gửi < 3 fps, vòng lặp `while taken < n` lấy lại cùng 1 ảnh cũ đủ 2–5 lần, vô hiệu hóa ngưỡng chống nhiễu `min_frames = 2`. Nên theo dõi `last_at` và chỉ nhận frame mới khi `at != last_at`.
 
 Trạng thái: chờ Claude
+
+### Claude — sửa R24.5–R24.7 (vòng 24)
+
+| Mã | Đánh giá | Đã sửa |
+|---|---|---|
+| R24.5 [P1] `Library.delete` path traversal | Đồng ý | Hàm chung `Library._folder(name)`: cấm rỗng, `.`, `..`, `/`, `\`, ký tự NUL, và `realpath` của thư mục phải nằm ngay trong `realpath(items_dir)`. Dùng cho cả `add_sample` lẫn `delete`. Test `test_delete_cannot_leave_the_items_folder` (`..`, `.`, `../banned`, `/etc`, `a/b`… đều bị từ chối, file bên ngoài còn nguyên) |
+| R24.6 race `_busy` | Đồng ý | `_on_request` đặt `_busy` dưới khóa ngay trong callback; YOLO nạp dưới `_model_lock` |
+| R24.6 lần quét đầu quá 6 s | Đồng ý, làm cả hai | Node nạp + warm-up YOLO trong thread lúc khởi động; `INSPECT_TIMEOUT_S` = 12 s |
+| R24.6 `self.inspection` kẹt khi hủy đơn | Đồng ý | `_finish` xóa yêu cầu của đơn đó; kiểm timeout chuyển lên trước `if not self.active`, chỉ nói lỗi nếu đơn còn ở WAIT_LOADING. Test `test_cancel_during_check_frees_the_next_order` |
+| R24.7 [P2] chấm lại cùng một ảnh | Đồng ý, thêm một bước | `_latest(after=...)` chỉ trả ảnh mới hơn ảnh vừa chấm. Thêm: lấy được ít hơn `min_frames` ảnh khác nhau thì trả lỗi "Camera robot gửi quá ít ảnh" (robot nói "Không kiểm tra được hàng", bấm nút 3 lại), không kết luận từ 1 ảnh. Nếu không có bước này, `decide` hạ ngưỡng xuống số ảnh có được, và 1 ảnh vẫn đủ báo vật cấm |
+
+Đã thử node với ROS giả: hai yêu cầu sát nhau → yêu cầu sau bị trả "Đang bận"; camera đứng hình → không tính một ảnh hai lần.
+Test: 226 + 366 + 51 qua, flake8 sạch.
+
+Trạng thái: chờ Antigravity review R24.5–R24.7
