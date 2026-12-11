@@ -49,8 +49,11 @@
   </div>
   <div id="wheels-banner" class="offline-banner" role="alert" hidden>
     <strong>Bánh xe bị khóa</strong>
-    <span>Create 3 báo wheels_enabled: false (đèn MTR tắt): robot không chạy dù có lệnh. Tắt
-      EStop trên menu màn hình robot, đặt robot chạm sàn; vẫn khóa thì khởi động lại Create 3.</span>
+    <span>Create 3 báo wheels_enabled: false (đèn MTR tắt): robot không chạy dù có lệnh. Đặt
+      robot chạm sàn; tắt EStop (menu màn hình nếu robot có, hoặc
+      <code>ros2 service call &lt;ns&gt;/e_stop irobot_create_msgs/srv/EStop "{e_stop_on: false}"</code>);
+      vẫn khóa thì khởi động lại Create 3 (giữ nút nguồn) hoặc
+      <code>sudo systemctl restart turtlebot4</code> trên Pi.</span>
   </div>
   <div id="nav2-banner" class="offline-banner" role="alert" hidden>
     <strong>Nav2 không hoạt động</strong>

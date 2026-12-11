@@ -578,3 +578,13 @@ def test_wheels_locked_shows_in_the_snapshot(setup):
     assert any('bị khóa' in e['text'] for e in bridge.snapshot()['events'])
     bridge.set_wheels(True)
     assert bridge.snapshot()['wheels'] is True
+
+
+def test_localize_refused_while_wheels_are_locked(setup):
+    """R18.4: Spin would fail as "obstacle too close"; say the real reason."""
+    app, bridge, store, _ = setup
+    bridge.on_localize = lambda on, near=None: None
+    bridge.set_wheels(False)
+    r = client(app, 'an').post('/api/robot/localize', json={'on': True}, headers=H)
+    assert r.status_code == 400 and 'Bánh xe' in r.json()['detail']
+    assert not bridge.core.localizing

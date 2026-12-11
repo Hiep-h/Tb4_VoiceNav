@@ -585,6 +585,10 @@ class MissionCore:
             return response(rid, ACCEPTED, 'Robot đang ở trên dock rồi')
         if self.power['task']:
             return response(rid, ACCEPTED, f"Robot {TASK_TEXT[self.power['task']]}")
+        why = self._dock_refusal()
+        if why:          # refused before saying "Robot về trạm sạc" (R18.2)
+            self._dock_failed(why)
+            return response(rid, REJECTED, why)
         self._dock_trip(f'{actor.label} cho robot về sạc', now)
         return response(rid, ACCEPTED, 'Robot về trạm sạc')
 
@@ -608,24 +612,33 @@ class MissionCore:
             return DOCK_ID if self.stations.get(DOCK_ID) else None
         return self._dock_setting
 
+    def _dock_refusal(self):
+        """Why a dock trip cannot start now, or None."""
+        station = self.dock_station
+        if station and not self.stations.get(station):
+            # configured but not marked: docking here would try in the middle of the room
+            return (f'Trạm sạc {station} chưa có vị trí: đánh dấu nó trong cửa sổ trạm '
+                    '(phím K khi robot ở trước dock)')
+        if not station and self.power['dock_visible'] is False:
+            # Create 3's Dock only searches the robot's surroundings: from the middle of
+            # the room it turns on the spot and gives up
+            return ('Chưa đánh dấu trạm sạc S trên bản đồ và robot không thấy tia hồng ngoại '
+                    'của dock: đánh dấu trạm S (cửa sổ trạm, phím K khi robot ở trước dock) '
+                    'hoặc đưa robot tới trước dock')
+        return None
+
     def _dock_trip(self, why, now):
+        refusal = self._dock_refusal()
+        if refusal:                  # one message, not "về trạm sạc" then "không về được"
+            self._dock_failed(refusal)
+            return
         self._log(why)
         self._say('Robot về trạm sạc.')
         self.power.update(task_since=now, paused=False)   # a new trip: person stop armed
         station = self.dock_station
-        if station and self.stations.get(station):
+        if station:
             self.power.update(task='TO_DOCK', via_station=station)
             self._nav_to(station, now)
-        elif station:
-            # configured but not marked: docking here would try in the middle of the room
-            self._dock_failed(f'Trạm sạc {station} chưa có vị trí: đánh dấu nó '
-                              'trong cửa sổ trạm (phím K khi robot ở trước dock)')
-        elif self.power['dock_visible'] is False:
-            # Create 3's Dock only searches the robot's surroundings: from the middle of
-            # the room it turns on the spot and gives up
-            self._dock_failed('Chưa đánh dấu trạm sạc S trên bản đồ và robot không thấy tia '
-                              'hồng ngoại của dock: đánh dấu trạm S (cửa sổ trạm, phím K '
-                              'khi robot ở trước dock) hoặc đưa robot tới trước dock')
         else:
             self.power.update(task='DOCKING', via_station=None)
             self.outbox.append({'action': 'DOCK'})

@@ -254,6 +254,8 @@ class Bridge:
             ok, why = self.core.can_localize()
             if ok and self.nav2 not in (None, 'active'):
                 ok, why = False, f'Nav2 chưa hoạt động (bt_navigator: {self.nav2})'
+            if ok and self.wheels is False:   # Spin would fail as "obstacle too close"
+                ok, why = False, 'Bánh xe Create 3 đang bị khóa (đèn MTR tắt)'
             if not ok:
                 return {'ok': False, 'reason': why}
             self.core.localizing = True

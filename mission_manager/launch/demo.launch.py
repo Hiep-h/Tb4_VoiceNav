@@ -40,9 +40,14 @@ def nav_actions(arg, condition):
     try:
         get_package_share_directory('robot_bringup')
     except PackageNotFoundError:
-        return [include('turtlebot4_navigation', 'localization.launch.py', {'map': arg('map')},
-                        condition),
-                include('turtlebot4_navigation', 'nav2.launch.py', {}, condition)]
+        # TurtleBot 4's own files want namespace:=/robot2 (leading slash) or nothing
+        ns = PythonExpression(["('/' + '", arg('robot_ns'), "'.strip('/')) if '",
+                               arg('robot_ns'), "'.strip('/').lower() not in ('', 'none') "
+                               "else ''"])
+        return [include('turtlebot4_navigation', 'localization.launch.py',
+                        {'map': arg('map'), 'namespace': ns}, condition),
+                include('turtlebot4_navigation', 'nav2.launch.py', {'namespace': ns},
+                        condition)]
     return [include('robot_bringup', 'navigation.launch.py',
                     {'map': arg('map'), 'max_speed': arg('max_speed'),
                      'max_turn': arg('max_turn'), 'namespace': arg('robot_ns')}, condition)]

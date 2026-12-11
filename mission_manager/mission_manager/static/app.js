@@ -541,6 +541,7 @@ function renderLocalize() {
   $('#btn-localize').classList.toggle('danger', running);
   const p = snap.power || {};
   const why = running ? '' : bad ? 'Nav2 chưa hoạt động'
+    : snap.wheels === false ? 'Bánh xe Create 3 đang bị khóa'
     : snap.estop ? 'Đang dừng khẩn' : snap.active ? 'Robot đang giao đơn'
     : p.task ? 'Robot đang về / rời dock' : p.docked ? 'Robot đang trên dock: bấm "Rời dock" trước'
     : (snap.person && snap.person.nearest) ? 'Có người ở gần phía trước robot' : '';

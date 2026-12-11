@@ -713,7 +713,7 @@ def test_dock_station_without_pose_does_not_dock_in_the_middle_of_the_room(clock
     mm = MissionCore({'A': True, 'B': True, 'S': False}, clock=clock, session='t',
                      dock_station='S')
     mm.on_dock_status(False)
-    mm.handle({'intent': 'GO_DOCK'}, AN)
+    assert mm.handle({'intent': 'GO_DOCK'}, AN)['decision'] == c.REJECTED
     assert mm.pop_outbox() == [] and mm.power['task'] is None
 
 
@@ -939,7 +939,11 @@ def test_auto_dock_station_uses_s_once_it_has_a_pose(clock):
 def test_no_dock_station_and_dock_not_visible_does_not_dock_blind(mm):
     """Dock from the middle of the room: Create 3 turns on the spot and gives up."""
     mm.on_dock_status(False, False)
-    mm.handle({'intent': 'GO_DOCK'}, AN)
+    mm.pop_speech()
+    r = mm.handle({'intent': 'GO_DOCK'}, AN)
+    # R18.2: refused (web shows why), and only one sentence spoken
+    assert r['decision'] == c.REJECTED and 'không thấy tia' in r['reason']
+    assert mm.pop_speech() == ['Không về được trạm sạc.']
     assert mm.pop_outbox() == [] and mm.power['task'] is None
     assert 'không thấy tia' in mm.events[-1][1]
     mm.on_dock_status(False, True)                  # in front of the dock: allowed
@@ -957,3 +961,12 @@ def test_failed_dock_after_the_dock_station_says_what_to_check(clock):
     mm.on_dock_result('DOCK', False)
     text = mm.events[-1][1]
     assert 'Đã tới trạm S' in text and 'KHÔNG thấy' in text and 'đánh dấu lại' in text
+
+
+def test_low_battery_dock_trip_refused_says_one_sentence(clock):
+    """R18.2: the automatic trip (low battery) also refuses before "Robot về trạm sạc"."""
+    mm = MissionCore({'A': True}, clock=clock, session='t')
+    mm.on_dock_status(False, False)
+    mm.pop_speech()
+    mm._dock_trip('Pin yếu, robot về sạc', clock.t)
+    assert mm.pop_speech() == ['Không về được trạm sạc.'] and mm.pop_outbox() == []

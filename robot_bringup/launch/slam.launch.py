@@ -14,7 +14,7 @@ import os
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 
 
 def include(package, launch_file, arguments):
@@ -24,11 +24,19 @@ def include(package, launch_file, arguments):
                                     launch_arguments=list(arguments.items()))
 
 
+def robot_namespace(value):
+    """'/robot2' (TurtleBot 4's launch files want the leading slash: localization and slam
+    put it straight into RewrittenYaml(root_key=...)), or '' for none."""
+    text = str(value or '').strip().strip('/')
+    return '' if text.lower() in ('', 'none') else '/' + text
+
+
 def setup(context):
     get = lambda name: LaunchConfiguration(name).perform(context)  # noqa: E731
     args = {'sync': get('sync'), 'use_sim_time': get('use_sim_time')}
-    if get('namespace').strip().lower() not in ('', '/', 'none'):
-        args['namespace'] = get('namespace')         # TurtleBot 4 started with a namespace
+    ns = robot_namespace(get('namespace'))
+    if ns:
+        args['namespace'] = ns                       # TurtleBot 4 started with a namespace
     params = get('slam_params')
     if params == 'clean':
         from ament_index_python.packages import get_package_share_directory
@@ -50,8 +58,10 @@ def generate_launch_description():
                               description='clean = config/slam_clean.yaml (ít nhiễu); '
                                           'default = của turtlebot4_navigation; hoặc đường dẫn'),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
-        DeclareLaunchArgument('namespace', default_value='',
-                              description='Namespace của robot, vd. /robot2 (trống = không có)'),
+        DeclareLaunchArgument('namespace', default_value=EnvironmentVariable(
+            'ROBOT_NAMESPACE', default_value=''),
+            description='Namespace của robot, vd. /robot2; mặc định $ROBOT_NAMESPACE, '
+                        'none = không có'),
         DeclareLaunchArgument('rviz', default_value='false', description='Mở RViz'),
         OpaqueFunction(function=setup),
     ])

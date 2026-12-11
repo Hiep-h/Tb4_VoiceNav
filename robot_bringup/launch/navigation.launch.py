@@ -32,6 +32,13 @@ def include(package, launch_file, arguments):
                                     launch_arguments=list(arguments.items()))
 
 
+def robot_namespace(value):
+    """'/robot2' (TurtleBot 4's launch files want the leading slash: localization and slam
+    put it straight into RewrittenYaml(root_key=...)), or '' for none."""
+    text = str(value or '').strip().strip('/')
+    return '' if text.lower() in ('', 'none') else '/' + text
+
+
 def setup(context):
     get = lambda name: LaunchConfiguration(name).perform(context)  # noqa: E731
     map_yaml = os.path.abspath(os.path.expanduser(get('map')))
@@ -52,8 +59,9 @@ def setup(context):
     sim = get('use_sim_time')
     loc_args = {'map': map_yaml, 'use_sim_time': sim}
     nav_args = {'params_file': target, 'use_sim_time': sim}
-    if get('namespace').strip().lower() not in ('', '/', 'none'):
-        loc_args['namespace'] = nav_args['namespace'] = get('namespace')
+    ns = robot_namespace(get('namespace'))
+    if ns:
+        loc_args['namespace'] = nav_args['namespace'] = ns
     amcl_note = 'AMCL: localization.yaml của TB4'
     if get('localization_params') not in ('', 'default'):
         loc_args['params'] = os.path.expanduser(get('localization_params'))
@@ -106,8 +114,10 @@ def generate_launch_description():
         DeclareLaunchArgument('amcl_max_particles', default_value=str(nav.AMCL_MAX_PARTICLES),
                               description='Số hạt AMCL tối đa (TB4 gốc 2000)'),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
-        DeclareLaunchArgument('namespace', default_value='',
-                              description='Namespace của robot, vd. /robot2 (trống = không có)'),
+        DeclareLaunchArgument('namespace', default_value=EnvironmentVariable(
+            'ROBOT_NAMESPACE', default_value=''),
+            description='Namespace của robot, vd. /robot2; mặc định $ROBOT_NAMESPACE, '
+                        'none = không có'),
         DeclareLaunchArgument('rviz', default_value='false', description='Mở RViz'),
         OpaqueFunction(function=setup),
     ])

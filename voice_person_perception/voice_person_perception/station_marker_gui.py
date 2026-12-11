@@ -727,7 +727,9 @@ class StationMarkerGui(Node):
         target = self.map_target()
         self.saving_map = True
         self.say(f'Đang lưu map vào {target}.yaml ...', gr.BLUE)
-        cmd = ['ros2', 'run', 'nav2_map_server', 'map_saver_cli', '-f', target]
+        # -t: the map topic of a namespaced robot (/robot2/map), else it waits on /map
+        cmd = ['ros2', 'run', 'nav2_map_server', 'map_saver_cli', '-f', target,
+               '-t', self._rn(self.get_parameter('map_topic').value)]
         try:
             done = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
             ok = done.returncode == 0 and os.path.isfile(target + '.yaml')
@@ -755,7 +757,11 @@ class StationMarkerGui(Node):
         now = time.time()
         if now - self._graph_at > 1.0:
             try:
-                self._graph = {name for name, _ in self.get_node_names_and_namespaces()}
+                # only this robot's nodes: another robot's amcl on the same domain is
+                # not "Nav2 runs in another terminal" for this one
+                mine = f'/{self.ns}' if self.ns else '/'
+                self._graph = {name for name, space in self.get_node_names_and_namespaces()
+                               if space.rstrip('/') == mine.rstrip('/')}
             except Exception:  # noqa: BLE001
                 self._graph = set()
             self._graph_at = now

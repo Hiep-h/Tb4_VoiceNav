@@ -686,6 +686,7 @@ thì xóa khỏi bảng.
 | F5 (vòng 18) | `bond_timeout: 20.0` cho `lifecycle_manager` trong `nav2_limited.yaml` | Không sửa | `navigation_launch.py` của nav2_bringup (Humble) chỉ truyền `use_sim_time`, `autostart`, `node_names` cho lifecycle manager, không đọc file params, nên sửa yaml không có tác dụng. Chưa có log sự cố #04 để biết có đúng do bond hết hạn không |
 | F9 (vòng 18) | `robot_check` kiểm trùng `/tf_static` | Để sau | Cần log thật để biết trùng kiểu nào (hai `robot_state_publisher`?). Bánh khóa (`wheels_enabled`) và có node nghe `cmd_vel` đã thêm |
 | F10 (vòng 18) | Ghi chú `power_saver` trên thẻ Camera của web | Chỉ ghi ở `robot_check` và HUONG_DAN | Web không biết robot bật `power_saver` hay không; ghi trên thẻ khi đang ở dock dễ đổ nhầm nguyên nhân mất ảnh |
+| R18.4 (vòng 18) | Dải "Bánh xe bị khóa": bỏ gợi ý menu màn hình vì nhóm dùng TB4 **Lite** (không có màn hình) | Đồng ý một phần: thêm lệnh service `<ns>/e_stop` và khởi động lại `turtlebot4`, vẫn giữ gợi ý menu | Ảnh robot nhóm gửi ngày 10/12 có màn hình với menu Dock/Undock/EStop (bản TB4 thường), nên có ít nhất một robot có menu. Ghi cả hai cách để dùng được cho cả hai loại robot |
 
 ## Phát triển và cập nhật lên repo nhóm
 
