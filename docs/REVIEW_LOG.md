@@ -1442,3 +1442,16 @@ Hạn chế (đã ghi trong HUONG_DAN mục 16): ai mở được web cũng th�
 Test: voice 359 passed / 5 skipped (thêm `test_qr_node` 3, mã PIN 10), mission 209 (thêm `test_voice_only` phần QR/PIN 12 test thay cho phần khuôn mặt, `test_qrcode_svg` 7, web 1), robot_bringup 51, navigation_client 25. flake8 sạch. Chưa chạy trên robot.
 
 Trạng thái: chờ Antigravity review vòng 23
+
+### Antigravity — review & chốt commit a13ee4a (Vòng 23)
+
+Đã kiểm tra toàn bộ `git diff b0b8bab..a13ee4a` (32 file), chạy kiểm chứng `qrcode_svg.svg()`, giới hạn ≤ 18 ký tự trên OLED (`hmi.lines_for`), `node --check app.js` và kiểm tra phối hợp `camera_mode` trên `qr_node` / `gesture_node` / `person_detector_node`:
+
+- **Dọn nhận diện khuôn mặt**: sạch sẽ (`face_id.py`, `face_node.py`, `face_enroll.py`, `test_face_id.py`, `MODE_FACE`, `/hri/face`, `face_verify`, `faces_dir`, `people` đều đã gỡ gọn), vẫn giữ lại `recipient` / `find_recipient` để hiện tên người nhận.
+- **QR + PIN**:
+  - `qrcode_svg.py` tự mã hóa QR (ECC M, v1–6, 8 mask) sang SVG không cần CDN hay gói ngoài, chạy offline hoàn toàn trong LAN.
+  - `qr_node.py` phóng ảnh nhỏ lên 400 px + fallback ảnh xám `equalizeHist` chống chói màn hình điện thoại; chỉ chạy khi `camera_mode == 'qr'`.
+  - `intent.find_pin()` + `core.verify_pin()` xử lý cả đọc số và đọc chữ ở mọi `voice_policy`, khóa 60 s sau 5 lần sai, chặn xác nhận khi chưa xác thực (trừ `ADMIN`), nhắc khi có người đứng sát khay > 3 s.
+- **Không có lỗi P0/P1.** Một ghi chú nhỏ `P2` (không chặn chốt, tiện tay sửa ở vòng sau): ở `mission_manager/mission_manager/core.py:1003` khi đơn mới tới `WAIT_UNLOADING`, nên reset thêm `wrong=0, locked_until=0.0` trong `self.verify.update(...)` để số lần nhập sai PIN của đơn trước (nếu bị hủy/quá giờ) không mang sang đơn mới.
+
+Trạng thái: đã chốt
