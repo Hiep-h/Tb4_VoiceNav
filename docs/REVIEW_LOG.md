@@ -1223,3 +1223,62 @@ Trạng thái: chờ Antigravity review vòng 22
 Nhờ Antigravity đánh giá xem có phương án nào tốt hơn, và trả lời 3 câu hỏi đó ngay dưới đây.
 
 Trạng thái: chờ Antigravity review vòng 22 (commit này)
+
+### Antigravity — đề xuất kịch bản HRI mở rộng (H1–H10, theo yêu cầu Hiệp)
+
+Ghi nhận các nâng cấp đã có ở Vòng 20 (proxemics Nav2) và Vòng 21 (xác minh khuôn mặt người nhận `face_id`). Dưới đây là 2 nhóm kịch bản HRI bổ sung mà Hiệp yêu cầu ghi lại để Claude đánh giá và chọn triển khai (ưu tiên bật/tắt được qua tham số để dễ demo từng phần trên **TurtleBot 4 Standard**):
+
+#### Nhóm A — Xác thực người nhận (QR / PIN) & Kiểm tra hàng cấm giao qua camera OAK-D Pro
+
+Lưu ý phần cứng TB4 Standard: camera OAK-D Pro gắn thấp (~0,24 m) hướng ngang về phía trước (không soi xuống mặt khay trên nóc) và khay hàng là khay hở → thiết kế theo kiểu **"quét trước camera"** ở khoảng cách `25–50 cm` (tương tự quét ở quầy) kết hợp cảnh báo nếu có người tiếp cận khi chưa xác thực.
+
+- H1 [Đề xuất — Ưu tiên 1] **Xác thực người nhận bằng Mã QR động trên Web điện thoại + Mã PIN 4 số dự phòng (bổ sung / song song với `face_id` vòng 21)**:
+  - *Bối cảnh*: Camera gắn thấp `~0,24 m` khiến xác minh khuôn mặt dễ bất tiện (người nhận phải cúi sát, hoặc đeo khẩu trang / ngược sáng). Đưa màn hình điện thoại (hoặc thẻ QR) xuống trước camera ổn định và chính xác hơn.
+  - *Kịch bản*:
+    1. Khi tạo đơn (`A → C`), hệ thống tự sinh mã xác thực duy nhất cho đơn (gồm **mã QR** + **PIN 4 số**, ví dụ `D12-4829`) và hiển thị trên thẻ đơn của trang Web (mở trên điện thoại qua LAN).
+    2. Tại trạm nhận (`WAIT_UNLOADING`), robot khóa nút 3 và cử chỉ 👍 (tương tự cơ chế khóa `face_ok`), hiện OLED `"DON D12 - TRAM C / Dua ma QR truoc / camera de nhan"`.
+    3. Camera OAK-D chạy `cv2.QRCodeDetector()` (có sẵn trong OpenCV, nhẹ, chỉ bật khi ở `WAIT_UNLOADING`):
+       - **Đúng mã đơn**: Đèn xanh + bíp vui + nói *"Xác thực thành công, mời bạn nhận hàng"* + OLED `"DUNG NGUOI NHAN! / Moi lay hang / Xong: bam nut 3"` → mở khóa xác nhận.
+       - **Sai mã QR**: Đèn đỏ nháy + bíp trầm + nói *"Mã đơn không khớp"* + OLED `"SAI MA QR! / Khong dung don"` + ghi cảnh báo lên Web.
+       - **Người lạ đứng sát khay (`< 0,6 m`) quá 3 s khi chưa xác thực**: phát còi cảnh báo + đèn đỏ nháy + OLED `"CHUA XAC THUC! / Vui long quet QR"` + gửi cảnh báo lên Web.
+    4. **Dự phòng**: Nếu chói màn hình không quét được QR, người nhận nhập đúng **mã PIN 4 số** trên Web điện thoại để mở khóa.
+
+- H2 [Đề xuất — Ưu tiên 1] **Nhận diện hàng không được phép giao (Prohibited Items) qua camera OAK-D + YOLOv8 tại trạm gửi**:
+  - *Bối cảnh*: Tận dụng trực tiếp YOLOv8 (bộ 80 lớp COCO) đã có sẵn, không cần train lại mô hình.
+  - *Danh sách vật cấm mặc định* (cấu hình qua file YAML, ví dụ `blocked_items.yaml`): vật sắc nhọn (`knife`, `scissors`) và chất lỏng hở dễ đổ hỏng mạch robot (`cup`, `wine glass`, tùy chọn `bottle`).
+  - *Kịch bản tại trạm gửi (`WAIT_LOADING`)*:
+    1. Robot bật chế độ kiểm tra hàng, hiện OLED `"KIEM TRA HANG / Dua hang truoc / camera 2 giay"` và mời người gửi đưa vật phẩm qua trước camera (`30–50 cm`) trước khi đặt lên khay.
+    2. **Phát hiện vật cấm** (confidence ≥ 0,55, ổn định ≥ 0,8 s để chống báo nhầm): đèn đỏ nháy + còi bíp cảnh báo + robot nói *"Phát hiện vật không được phép giao: [tên]. Robot từ chối nhận hàng"* + OLED `"KHONG DUOC GIAO! / Phat hien: Keo / Vui long lay ra"` + **khóa nút 3 / 👍** + chụp ảnh lưu nhật ký Web làm bằng chứng (quản trị có quyền ghi đè trên web nếu nhận nhầm).
+    3. **Hàng hợp lệ** (không có vật cấm): đèn xanh sáng + bíp nhẹ + OLED `"HANG HOP LE! / Bo len khay va / bam nut 3 / OK"` → cho phép bỏ lên khay và xác nhận chạy.
+
+#### Nhóm B — Kịch bản tương tác người–robot trên đường đi, tại trạm và khi gặp sự cố
+
+- H3 [Đề xuất — Ưu tiên 1] **Chờ người lùi ra khỏi khay ngay cả khi xác nhận thủ công (Nút 3 / 👍 / Giọng nói / Web)**:
+  - Hiện cơ chế `AUTO_HOLD_S` chỉ áp dụng khi bật `auto_confirm_s > 0`. Khi người bấm nút 3 hoặc giơ 👍 mà camera vẫn thấy người đứng sát khay `< 0,6 m`, robot hiện OLED `"DA NHAN! / Xin lui ra 1 chut"`, chờ người lùi ra `1–2 s` rồi mới lăn bánh để tránh quệt tay.
+
+- H4 [Đề xuất — Ưu tiên 1] **Cho phép xác nhận luôn khi đơn đang tạm dừng (`PAUSED`) tại trạm**:
+  - Nếu người gửi/nhận bấm nút 4 hoặc giơ ✋ để tạm dừng lúc đang chờ ở trạm (`resume_state in (WAIT_LOADING, WAIT_UNLOADING)`), cho phép bấm nút 3 hoặc giơ 👍 để xác nhận xong và đi tiếp luôn mà không cần bấm nút 4 gỡ dừng trước.
+
+- H5 [Đề xuất — Ưu tiên 1] **Phản hồi cảm ơn (*Social Acknowledgment & Closing Ritual*)**:
+  - Khi hết bị người chắn đường (`BLOCKED` → đi tiếp): phát chuỗi bíp vui 2 nốt tăng dần + hiện `"CAM ON BAN!"` trên OLED trong `2 s` (kèm TTS *"Cảm ơn bạn."*).
+  - Khi hoàn tất nhận hàng (`CONFIRM_UNLOADED`): giữ màn hình `"CAM ON BAN! / Hen gap lai"` trong `2–3 s` + chuỗi bíp vui 3 nốt đi lên trước khi rời trạm hoặc về dock.
+
+- H6 [Đề xuất — Ưu tiên 2] **Nhắc lịch sự theo cấp độ khi bị chắn đường lâu (*Escalating Politeness*)**:
+  - Khi ở trạng thái `BLOCKED` quá `6–8 s`: nhắc lịch sự lần 2 (bíp 2 nhịp nhẹ + OLED `"Xin loi, cho toi / di qua nhe!"` + TTS nhắc lại 1 lần).
+  - Khi bị chắn quá `25–30 s`: đổi OLED `"Bi chan qua lau / Da bao nhan vien"` + đẩy cảnh báo nổi bật lên Web để nhân viên can thiệp.
+
+- H7 [Đề xuất — Ưu tiên 2] **Phản hồi giao tiếp 2 vùng khoảng cách khi gặp người trên đường đi (bổ sung mặt giao tiếp cho Proxemics vòng 20)**:
+  - Khi người bước vào vùng chú ý (`1,0–2,0 m`) trước khi chạm ngưỡng dừng cứng `< 0,8 m`: ngoài việc Nav2 giảm tốc/né, hiển thị thêm tín hiệu xã hội (đèn vàng sáng + OLED `"Giam toc: co nguoi"` + 1 tiếng bíp rất nhẹ) để người đi ngược chiều biết robot đã nhìn thấy họ.
+
+- H8 [Đề xuất — Ưu tiên 2] **Chào đón khi người nhận bước tới trạm & nhắc nhẹ nếu đứng lâu quên xác nhận**:
+  - Khi mới đỗ ở trạm mà chưa thấy người: phát 1 tiếng `"ting"` nhẹ mỗi `15–20 s`. Ngay khi thấy người tiến vào vùng giao tiếp (`0,5–1,5 m`, ổn định `≥ 1 s`), chào đón 1 lần mỗi lượt đỗ (bíp 2 nốt + OLED `"XIN CHAO! / MOI NHAN HANG"` + TTS mời).
+  - Nếu thấy người đứng trước robot tại trạm quá `15 s` mà chưa xác nhận: hiện OLED `"Xong chua? / Nut 3 / gio OK"` + 1 tiếng bíp nhắc nhẹ.
+
+- H9 [Đề xuất — Ưu tiên 2] **Xử lý khi hết giờ không có ai nhận hàng (*Graceful Recovery*)**:
+  - Khi quá `unloading_timeout_s` mà `loaded == True` (hàng vẫn trên khay), thay vì chỉ đóng `FAILED` rồi đứng im giữa hành lang, hiện cảnh báo kèm 2 nút nhanh trên Web: **"Chờ thêm 60 s"** hoặc **"Mang hàng trả về trạm gửi"** (tạo chặng trả hàng về `source_station`).
+
+- H10 [Đề xuất — Ưu tiên 3] **Hành vi chủ động nhờ giúp đỡ (*Help-Seeking*) & Đèn xi-nhan hướng rẽ (*Motion Intent*)**:
+  - *Nhờ giúp đỡ*: khi gặp lỗi giữa đường (kẹt Nav2, bánh khóa, bị nhấc lệch vị trí, không vào được dock), phát đèn đỏ nháy chậm + 2 bíp trầm + OLED hướng dẫn đúng 1 thao tác dễ hiểu cho người xung quanh (`"Toi bi ket duong! / Nho don vat can"`, `"Toi bi lac vi tri / Bao nhan vien web"`).
+  - *Xi-nhan rẽ (tùy chọn)*: khi đang chạy và rẽ mạnh (`|angular.z|` vượt ngưỡng, cập nhật `2 Hz`), nháy 3 bóng trái hoặc phải màu vàng trên vòng đèn Create 3 để báo hướng né.
+
+Trạng thái: chờ Claude đánh giá `H1`–`H10` (cùng các mục vòng 22 nếu Hiệp yêu cầu review sau)
