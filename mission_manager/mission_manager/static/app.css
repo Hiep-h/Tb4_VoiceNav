@@ -328,3 +328,10 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .verify-pin b { font-size: 1.3em; letter-spacing: .15em; }
 .verify-form { display: flex; gap: 6px; }
 .verify-form input { width: 7em; }
+
+/* goods check (inspect_item) */
+.inspect { display: flex; gap: 8px; align-items: center; margin: 8px 0; padding: 8px;
+  border-radius: 6px; background: var(--surface-2, rgba(127,127,127,.08)); }
+.inspect.ok { color: var(--ok, #1a7f37); }
+.inspect.bad { color: var(--err, #c62828); font-weight: 600; }
+#banned-list li { display: flex; justify-content: space-between; align-items: center; }

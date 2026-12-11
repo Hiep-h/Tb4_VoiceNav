@@ -105,6 +105,11 @@
               </form>
             </div>
           </div>
+          <div id="inspect-box" class="inspect" hidden>
+            <span id="inspect-text"></span>
+            <button id="btn-inspect" class="btn small operator-only" type="button">Kiểm tra hàng</button>
+            <img id="inspect-img" alt="Ảnh lúc phát hiện vật cấm" width="120" hidden>
+          </div>
           <div id="person-warn" class="warn" hidden></div>
           <div id="active-event" class="event"></div>
           <div class="actions operator-only">
@@ -198,6 +203,24 @@
         <div class="card-head"><h2>Camera</h2>
           <label class="switch small"><input type="checkbox" id="cam-on"> Hiện</label></div>
         <img id="cam" alt="Ảnh camera robot" hidden>
+      </article>
+
+      <article class="card admin-only" id="card-banned">
+        <div class="card-head"><h2>Vật cấm</h2></div>
+        <p id="banned-off" class="muted small">item_check_node chưa chạy (demo.launch.py inspect:=true).</p>
+        <div id="banned-on" hidden>
+          <p class="muted small">Robot tự nhận: <span id="banned-coco"></span>. Dạy vật mới:
+            đặt camera nhìn khay, bấm <b>Chụp nền</b> khi khay trống, rồi đưa vật vào cách cam
+            25–40 cm và bấm <b>Chụp mẫu</b> 3–5 lần (xoay vật một chút mỗi lần).</p>
+          <form id="banned-form" class="verify-form">
+            <input id="banned-name" maxlength="40" placeholder="Tên vật (vd: Bật lửa)" aria-label="Tên vật cấm">
+            <button type="button" id="btn-bg" class="btn small">Chụp nền</button>
+            <button type="submit" class="btn small primary">Chụp mẫu</button>
+            <button type="button" id="btn-banned-test" class="btn small">Thử nhận diện</button>
+          </form>
+          <div id="banned-msg" class="nav-line"></div>
+          <ul id="banned-list" class="events"></ul>
+        </div>
       </article>
 
       <article class="card">

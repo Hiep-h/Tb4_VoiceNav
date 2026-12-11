@@ -61,6 +61,9 @@ class Bridge:
         self._jpeg = (None, None)     # (stamp, bytes)
         self.seen = {}                # topic -> last time a message arrived
         self.on_initial_pose = None   # callback(x, y, yaw): tell localization where the robot is
+        self.on_item_request = None   # callback(dict): /hri/item_check/request (teaching)
+        self.item_teach = None        # last teaching / test answer from item_check_node
+        self.banned = None            # /hri/banned_items: taught items + COCO labels
         # "giao tới B" without a pickup station: the station the robot stands at, else this one
         self.default_source = default_source
         self.near_station_m = near_station_m
@@ -449,6 +452,38 @@ class Bridge:
             self.core.on_qr(msg)
             self._flush()
 
+    def item_result(self, msg):
+        """/hri/item_check/result: a goods check (-> the order) or a teaching step."""
+        with self.lock:
+            if isinstance(msg, dict) and msg.get('action') in ('check',):
+                self.core.on_item_check(msg)
+            elif isinstance(msg, dict):
+                self.item_teach = dict(msg, t=self.clock())
+            self._flush()
+
+    def banned_items(self, msg):
+        with self.lock:
+            self.banned = msg if isinstance(msg, dict) else None
+
+    def item_request(self, action, name, actor):
+        """Web: teach / delete / test a banned item (admin)."""
+        if self.on_item_request is None:
+            return {'ok': False, 'reason': 'Không gửi được tới item_check_node'}
+        if action not in ('background', 'sample', 'delete', 'test'):
+            return {'ok': False, 'reason': f'Không hiểu {action}'}
+        if action in ('sample', 'delete') and not str(name or '').strip():
+            return {'ok': False, 'reason': 'Thiếu tên vật'}
+        with self.lock:
+            self._item_seq = getattr(self, '_item_seq', 0) + 1
+            rid = f'teach-{self._item_seq}'
+            self.item_teach = {'request_id': rid, 'action': action, 'text': 'Đang làm…',
+                               'pending': True, 't': self.clock()}
+        self.on_item_request({'request_id': rid, 'action': action,
+                              'name': str(name or '').strip()})
+        self.store.audit(actor, {'intent': f'ITEM_{action.upper()}', 'text': name},
+                         {'decision': 'ACCEPTED', 'reason': ''})
+        return {'ok': True, 'request_id': rid}
+
     def verify_pin(self, delivery_id, pin, actor):
         """PIN typed on the web (recipient's phone)."""
         with self.lock:
@@ -573,6 +608,8 @@ class Bridge:
                 'hmi_ack': self.hmi_ack,
                 'time': now,
             })
+            snap['item_teach'] = self.item_teach
+            snap['banned'] = self.banned
             return snap
 
     def clear_interrupted(self):

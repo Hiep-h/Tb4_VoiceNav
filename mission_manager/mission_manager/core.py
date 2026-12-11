@@ -56,10 +56,11 @@ RELEASE_STOP = 'RELEASE_STOP'
 GO_DOCK = 'GO_DOCK'                 # go to the charging dock
 GET_BATTERY = 'GET_BATTERY'         # asked by voice: how much battery is left
 CAMERA_ON = 'CAMERA_ON'             # button 4 at a station: look for 👍 / the QR code now
+INSPECT_ITEM = 'INSPECT_ITEM'       # button 3 at the pickup: check the goods (inspect_item)
 UNDOCK = 'UNDOCK'
 INTENTS = (CREATE_DELIVERY, GET_STATUS, PAUSE, RESUME, CHANGE_DESTINATION, CANCEL,
            CONFIRM_LOADED, CONFIRM_UNLOADED, EMERGENCY_STOP, RELEASE_STOP, GO_DOCK, UNDOCK,
-           GET_BATTERY, CAMERA_ON)
+           GET_BATTERY, CAMERA_ON, INSPECT_ITEM)
 
 # roles
 ADMIN = 'admin'
@@ -87,6 +88,7 @@ PERMISSIONS = {
     GO_DOCK: {ADMIN, OPERATOR, SYSTEM},
     UNDOCK: {ADMIN, OPERATOR, SYSTEM},
     CAMERA_ON: {ADMIN, OPERATOR, SYSTEM},
+    INSPECT_ITEM: {ADMIN, OPERATOR, SYSTEM},
 }
 TASK_TEXT = {'TO_DOCK': 'đang về trạm sạc', 'DOCKING': 'đang vào dock',
              'UNDOCKING': 'đang rời dock'}
@@ -171,6 +173,9 @@ class Order:
     pin: str | None = None            # 4 digits
     verify_required: bool = False
     verified: bool = False
+    # inspect_item: the goods were checked for things not allowed before loading
+    inspect_required: bool = False
+    inspected: bool = False
 
     @property
     def qr_text(self):
@@ -198,6 +203,8 @@ class Order:
             'recipient': self.recipient,
             'verify_required': self.verify_required,
             'verified': self.verified,
+            'inspect_required': self.inspect_required,
+            'inspected': self.inspected,
             'history': [{'t': round(t, 3), 'text': text} for t, text in self.history[-30:]],
         }
 
@@ -242,7 +249,7 @@ class MissionCore:
                  dock_station=None, low_battery_pct=15.0, resume_battery_pct=30.0,
                  dock_when_idle_s=0.0, task_timeout_s=90.0, approach_stop_distance_m=1.2,
                  verify_recipient=False, camera_on_demand=False, complete_on_verify=False,
-                 dock_after_delivery=False, dock_after_delivery_s=10.0):
+                 dock_after_delivery=False, dock_after_delivery_s=10.0, inspect_item=False):
         if voice_policy not in VOICE_POLICIES:
             raise ValueError(f'voice_policy phải là {VOICE_POLICIES}')
         self.clock = clock
@@ -325,6 +332,10 @@ class MissionCore:
         # ...after this long (time to take the goods off the tray) and nobody in the way
         self.dock_after_delivery_s = dock_after_delivery_s
         self._dock_after = None             # time from which the trip home may start
+        # inspect_item: at the pickup the goods are checked (button 3) before they may go
+        self.inspect_item = inspect_item
+        self.inspection = None              # {'request_id', 'order', 'sent_at'}
+        self.inspection_last = None         # last answer, for the web
         self.verify = {'warned_at': -1e9, 'reminded_at': -1e9, 'near_since': None,
                        'wrong': 0, 'locked_until': -1e9, 'last': None}
         # voice_policy 'voice': the order the robot asked back about, waiting for an answer
@@ -371,6 +382,7 @@ class MissionCore:
             EMERGENCY_STOP: self._estop, RELEASE_STOP: self._release,
             GO_DOCK: self._go_dock, UNDOCK: self._undock_request,
             GET_BATTERY: self._get_battery, CAMERA_ON: self._camera_on,
+            INSPECT_ITEM: self._inspect,
         }[intent]
         return handler(rid, req, actor, now)
 
@@ -399,6 +411,7 @@ class MissionCore:
         order = Order(f'order-{self.session}-{self._seq:03d}', src, dst, actor.label,
                       actor.channel, now, updated_at=now)
         order.recipient = str(req.get('recipient') or '').strip() or None
+        order.inspect_required = bool(self.inspect_item)
         if self.verify_recipient:
             order.pin = f'{secrets.randbelow(10000):04d}'
             order.verify_required = True
@@ -588,6 +601,12 @@ class MissionCore:
         if order.state != waiting and not from_pause:
             return response(rid, REJECTED, f'Robot chưa chờ {what} '
                             f'(đang: {STATE_TEXT[order.state]})', order.delivery_id)
+        if waiting == WAIT_LOADING and order.inspect_required and not order.inspected and \
+                actor.role != ADMIN:
+            self._say('Chưa kiểm tra hàng. Đưa hàng trước camera rồi bấm nút 3.')
+            return response(rid, REJECTED, 'Chưa kiểm tra hàng (bấm nút 3 với hàng trước '
+                            'camera); quản trị có thể xác nhận thay trên web',
+                            order.delivery_id)
         if waiting == WAIT_UNLOADING and order.verify_required and not order.verified and \
                 actor.role != ADMIN:
             self._say('Chưa xác thực người nhận. Mời đưa mã QR trước camera, hoặc đọc mã PIN.')
@@ -597,6 +616,8 @@ class MissionCore:
         if from_pause:
             order.state, order.resume_state = waiting, None
             self._event(order, f'{actor.label} xác nhận xong lúc đang tạm dừng ở trạm')
+        if waiting == WAIT_LOADING and order.inspect_required and not order.inspected:
+            self._event(order, f'Quản trị {actor.label} cho đi, chưa kiểm tra hàng')
         if waiting == WAIT_LOADING:
             order.loaded = True
             self._event(order, f'Đã xác nhận nạp hàng ({actor.label})')
@@ -902,6 +923,10 @@ class MissionCore:
                 order.state not in (WAIT_LOADING, WAIT_UNLOADING):
             return response(rid, REJECTED, error or 'Robot không chờ ở trạm',
                             req.get('delivery_id'))
+        if order.state == WAIT_LOADING and order.inspect_required and not order.inspected:
+            self._say('Chưa kiểm tra hàng. Đưa hàng trước camera rồi bấm nút 3.')
+            return response(rid, REJECTED, 'Chưa kiểm tra hàng: bấm nút 3 trước',
+                            order.delivery_id)
         code = order.state == WAIT_UNLOADING and order.verify_required and not order.verified
         mode = 'qr' if code else 'gesture'
         self.camera = {'mode': mode, 'order': order.delivery_id, 'state': order.state,
@@ -910,6 +935,53 @@ class MissionCore:
         self._say('Mời đưa mã QR của đơn trước camera.' if code
                   else 'Mời giơ ngón cái trước camera để xác nhận.')
         return response(rid, ACCEPTED, 'Đã bật camera', order.delivery_id)
+
+    def _inspect(self, rid, req, actor, now):
+        """Button 3 at the pickup: ~1.5 s of pictures, then 'allowed' or 'not allowed'."""
+        order, error = self._target(req, allow_pending=False)
+        if order is None or order.delivery_id != self.active or order.state != WAIT_LOADING:
+            return response(rid, REJECTED, error or 'Chỉ kiểm tra hàng ở trạm lấy hàng',
+                            req.get('delivery_id'))
+        if self.inspection is not None:
+            return response(rid, REJECTED, 'Đang kiểm tra hàng', order.delivery_id)
+        self._nav_seq += 1
+        check_id = f'check-{self.session}-{self._nav_seq:04d}'
+        self.inspection = {'request_id': check_id, 'order': order.delivery_id, 'sent_at': now}
+        self.outbox.append({'action': 'ITEM_CHECK', 'request_id': check_id})
+        self._event(order, f'Kiểm tra hàng ({actor.label})')
+        self._say('Đang kiểm tra hàng.')
+        return response(rid, ACCEPTED, 'Đang kiểm tra hàng', order.delivery_id)
+
+    def on_item_check(self, msg):
+        """/hri/item_check/result for a check this core asked for."""
+        if not isinstance(msg, dict) or self.inspection is None or \
+                msg.get('request_id') != self.inspection['request_id']:
+            return
+        order = self.orders.get(self.inspection['order'])
+        self.inspection_last = {'order': self.inspection['order'], 'ok': bool(msg.get('ok')),
+                                'found': msg.get('found') or [],
+                                'text': msg.get('text', ''), 't': self.clock()}
+        self.inspection = None
+        if order is None or order.state != WAIT_LOADING:
+            return
+        found = msg.get('found') or []
+        if msg.get('ok'):
+            order.inspected = True
+            order.wait_since = self.clock()
+            self._event(order, 'Kiểm tra hàng: hợp lệ')
+            then = 'bấm nút 4 rồi giơ ngón cái' if self.camera_on_demand else \
+                'bấm nút 3 hoặc giơ ngón cái'
+            self._say(f'Hàng hợp lệ. Mời bỏ hàng lên khay rồi {then}.')
+            return
+        if not found:                       # no pictures / an error: say what happened
+            self._event(order, f"Không kiểm tra được hàng: {msg.get('text', '')}")
+            self._say('Không kiểm tra được hàng. Bấm nút 3 để thử lại.')
+            return
+        names = ', '.join(f['name'] for f in found)
+        order.inspected = False
+        self._event(order, 'Phát hiện vật không được phép giao: ' + ', '.join(
+            f"{f['name']} ({f.get('source')}, {f.get('score')})" for f in found))
+        self._say(f'Phát hiện vật không được phép giao: {names}. Robot từ chối nhận hàng.')
 
     def camera_request(self, now=None):
         """'gesture' / 'qr' while a CAMERA_ON is still valid (same order, same stop),
@@ -1241,6 +1313,10 @@ class MissionCore:
             self.nav['request_id'] = None
             self._finish(order, FAILED, 'Navigation Client không trả lời (chưa chạy?)')
             return
+        if self.inspection is not None and now - self.inspection['sent_at'] > INSPECT_TIMEOUT_S:
+            self.inspection = None
+            self._event(order, 'Kiểm tra hàng: camera / item_check_node không trả lời')
+            self._say('Không kiểm tra được hàng: camera không trả lời. Bấm nút 3 để thử lại.')
         if order.state == WAIT_UNLOADING and order.verify_required and not order.verified:
             # someone at the tray without the code: remind them how (at most every 10 s)
             v = self.verify
@@ -1275,7 +1351,9 @@ class MissionCore:
         elif self.auto_confirm_s > 0 and order.state in (WAIT_LOADING, WAIT_UNLOADING) and \
                 order.wait_since is not None and now - order.wait_since >= self.auto_confirm_s \
                 and not (order.state == WAIT_UNLOADING and order.verify_required and
-                         not order.verified):
+                         not order.verified) \
+                and not (order.state == WAIT_LOADING and order.inspect_required and
+                         not order.inspected):
             self._nav_seq += 1
             intent = CONFIRM_LOADED if order.state == WAIT_LOADING else CONFIRM_UNLOADED
             self.handle({'request_id': f'auto-{self.session}-{self._nav_seq:04d}',
@@ -1546,6 +1624,8 @@ class MissionCore:
             'qr_last': self.verify['last'],
             'camera_on_demand': self.camera_on_demand,
             'camera_request': self.camera_request(),
+            'inspecting': self.inspection is not None,
+            'inspection_last': self.inspection_last,
             'auto_confirm_s': self.auto_confirm_s,
             'estop': self.estop,
             'power': {k: self.power[k] for k in ('percent', 'charging', 'docked', 'task',
@@ -1562,6 +1642,7 @@ class MissionCore:
 AUTO_HOLD_S = 3.0      # auto-confirm: seconds after the person at the tray stepped back
 VERIFY_REMIND_AFTER_S = 3.0    # someone at the tray without the code that long: remind
 VERIFY_REMIND_EVERY_S = 10.0
+INSPECT_TIMEOUT_S = 6.0   # no answer from item_check_node: say so, do not hang
 CAMERA_ON_S = 60.0     # button 4 at a station: camera on for this long
 THANK_EVERY_S = 15.0   # "Cảm ơn bạn" when people make way: at most this often
 BLOCK_ASK_AGAIN_S = 8.0     # still blocked: ask once more

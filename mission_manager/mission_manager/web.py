@@ -316,6 +316,25 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
             raise HTTPException(404, 'Chưa có ảnh camera')
         return Response(jpg, media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
 
+    @app.get('/api/item_check.jpg')
+    def item_check_image(actor: Actor = Depends(current)):
+        """The picture of the last check that found something (item_check_node)."""
+        path = os.path.expanduser('~/.tb4_mission/item_check_last.jpg')
+        if not os.path.isfile(path):
+            raise HTTPException(404, 'Chưa có ảnh')
+        with open(path, 'rb') as f:
+            return Response(f.read(), media_type='image/jpeg',
+                            headers={'Cache-Control': 'no-store'})
+
+    @app.post('/api/banned/{action}')
+    async def banned_item(action: str, request: Request, actor: Actor = Depends(admin)):
+        """Teach / delete / test banned items (item_check_node). Admin only."""
+        data = await body(request)
+        out = bridge.item_request(action, str(data.get('name', ''))[:40], actor)
+        if not out['ok']:
+            raise HTTPException(400, out['reason'])
+        return out
+
     @app.get('/api/history')
     def history(limit: int = 50, actor: Actor = Depends(current)):
         return store.orders(min(max(limit, 1), 500))

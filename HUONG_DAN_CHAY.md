@@ -780,6 +780,41 @@ ros2 launch mission_manager demo.launch.py stations_file:=$DEST gesture:=true ve
   chỉ khi đã bấm nút 4.
 
 
+### Kiểm tra vật cấm ở trạm lấy hàng (vòng 24, `inspect:=true`)
+
+```bash
+ros2 launch mission_manager demo.launch.py stations_file:=$DEST gesture:=true verify:=true inspect:=true
+```
+
+| Bước | Người làm | Robot |
+|---|---|---|
+| 1 | Robot tới trạm lấy. Màn hình: "KIEM TRA HANG / Dua hang truoc cam / roi bam nut 3" | — |
+| 2 | Cầm hàng trước camera, cách 25–40 cm, **bấm nút 3** | "Đang kiểm tra hàng", chụp 3–5 ảnh trong ~1,5 s |
+| 3a | — | Có vật cấm: "Phát hiện vật không được phép giao: dao. Robot từ chối nhận hàng." Màn hình "KHONG DUOC GIAO!", web hiện tên + ảnh. Đổi hàng, bấm nút 3 lại |
+| 3b | — | Hợp lệ: "Hàng hợp lệ. Mời bỏ hàng lên khay rồi bấm nút 4 rồi giơ ngón cái" |
+| 4 | Bỏ hàng lên, **nút 4 → 👍** (hoặc nút 3 lần nữa, hoặc nói "đã bỏ hàng lên") | Chở đi |
+
+- Chưa kiểm tra thì robot **không đi**: nút 4, 👍, giọng nói, nút "Đã bỏ hàng" của nhân viên
+  và tự xác nhận đều bị từ chối. Chỉ **quản trị** trên web cho đi được (ghi vào lịch sử đơn).
+- Camera / `item_check_node` không trả lời trong 6 s: robot nói "Không kiểm tra được hàng:
+  camera không trả lời", bấm nút 3 để thử lại. Không bao giờ kẹt ở "DANG KIEM TRA".
+- Robot tự nhận: cốc, ly thủy tinh, chai, kéo, dao (YOLOv8 COCO, đổi bằng tham số `banned_coco`
+  của `item_check_node`, dạng JSON `{"knife": "dao"}`). Phải thấy ở ít nhất 2 ảnh mới tính.
+
+**Dạy vật cấm mới** (web, thẻ "Vật cấm", chỉ quản trị):
+
+1. Hướng camera robot vào chỗ sẽ đưa vật (khay hoặc tay), để trống, bấm **Chụp nền**.
+2. Nhập tên (vd. "Bật lửa"), đưa vật vào đúng chỗ đó cách cam 25–40 cm, bấm **Chụp mẫu**.
+   Lặp 3–5 lần, mỗi lần xoay vật một chút.
+3. Bấm **Thử nhận diện** với vật đó trước cam: phải ra "Thử: Phát hiện: Bật lửa". Thử thêm
+   với hàng bình thường: phải ra "không thấy vật cấm".
+4. Xóa bằng nút "Xóa" cạnh tên. Mẫu nằm ở `~/.tb4_mission/banned_items/<tên>/` (ảnh `.jpg`
+   để xem lại, đặc trưng `.npz`), chép thư mục này sang laptop khác là dùng được.
+
+Giới hạn: vật dạy thêm được so bằng điểm đặc trưng (ORB), nên cần vật **có hình in, chữ, hoa
+văn** (bật lửa có nhãn, hộp pin, lọ có nhãn). Vật trơn một màu bị từ chối ngay lúc chụp mẫu
+("Vật quá trơn"). Ảnh preview của camera chỉ 250×250, nên vật nhỏ phải đưa gần.
+
 `demo.launch.py` giờ mặc định `voice_policy:=voice`: không có bước duyệt trên web.
 
 | Bạn nói | Robot |

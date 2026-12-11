@@ -108,6 +108,9 @@ def generate_launch_description():
         DeclareLaunchArgument('person_backend', default_value='auto',
                               description='auto: chip OAK-D nếu camera robot đang chạy NN, '
                                           'không thì YOLO trên máy này; oakd; yolo'),
+        DeclareLaunchArgument('item_check', default_value='false',
+                              description='Kiểm tra vật cấm khi bỏ hàng (nút 3) + dạy vật mới '
+                                          '(item_check_node)'),
         DeclareLaunchArgument('qr', default_value='false',
                               description='Đọc mã QR người nhận ở trạm giao (qr_node)'),
         DeclareLaunchArgument('gesture', default_value='false',
@@ -152,6 +155,13 @@ def generate_launch_description():
         OpaqueFunction(function=_person, condition=IfCondition(LaunchConfiguration('person'))),
         Node(package='voice_person_perception', executable='qr_node', name='qr_node',
              output='screen', condition=IfCondition(LaunchConfiguration('qr')),
+             parameters=[{
+                 'image_topic': LaunchConfiguration('image_topic'),
+                 'robot_ns': LaunchConfiguration('robot_ns'),
+             }]),
+        Node(package='voice_person_perception', executable='item_check_node',
+             name='item_check_node', output='screen',
+             condition=IfCondition(LaunchConfiguration('item_check')),
              parameters=[{
                  'image_topic': LaunchConfiguration('image_topic'),
                  'robot_ns': LaunchConfiguration('robot_ns'),

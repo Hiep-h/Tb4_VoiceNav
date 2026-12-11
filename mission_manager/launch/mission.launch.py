@@ -74,6 +74,9 @@ def generate_launch_description():
                               description='true: ở trạm chỉ bật camera (👍 / mã QR) khi bấm nút 4'),
         DeclareLaunchArgument('complete_on_verify', default_value='false',
                               description='true: đúng mã QR / PIN ở trạm giao là xong đơn'),
+        DeclareLaunchArgument('inspect_item', default_value='false',
+                              description='true: ở trạm lấy hàng phải kiểm tra vật cấm (nút 3, '
+                                          'cần item_check_node) trước khi cho đi'),
         DeclareLaunchArgument('dock_after_delivery', default_value='false',
                               description='true: giao xong mà không còn đơn thì về dock'),
         DeclareLaunchArgument('robot_ns', default_value=EnvironmentVariable(
@@ -95,6 +98,7 @@ def generate_launch_description():
                                                       value_type=bool),
                  'dock_after_delivery': ParameterValue(arg('dock_after_delivery'),
                                                        value_type=bool),
+                 'inspect_item': ParameterValue(arg('inspect_item'), value_type=bool),
                  'stop_distance_m': arg('stop_distance_m'),
                  'approach_stop_distance_m': arg('approach_stop_distance_m'),
                  'lightring': arg('lightring'),

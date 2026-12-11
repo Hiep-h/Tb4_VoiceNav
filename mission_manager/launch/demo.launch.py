@@ -99,6 +99,9 @@ def generate_launch_description():
                               description='Đúng mã QR / PIN ở trạm giao là xong đơn luôn'),
         DeclareLaunchArgument('dock_after_delivery', default_value='true',
                               description='Giao xong, không còn đơn: robot tự về dock'),
+        DeclareLaunchArgument('inspect', default_value='false',
+                              description='Kiểm tra vật cấm ở trạm lấy hàng: đưa hàng trước '
+                                          'camera, bấm nút 3 (dạy vật mới trên web)'),
         DeclareLaunchArgument('verify', default_value='false',
                               description='Xác thực người nhận: mỗi đơn có mã PIN + QR, ở trạm '
                                           'giao đưa QR trước camera robot hoặc đọc / nhập PIN'),
@@ -186,6 +189,7 @@ def generate_launch_description():
             'person': arg('person'),
             'person_backend': arg('person_backend'),
             'qr': arg('verify'),
+            'item_check': arg('inspect'),
             'gesture': arg('gesture'),
             'gesture_camera': arg('gesture_camera'),
             'image_topic': arg('image_topic'),
@@ -212,6 +216,7 @@ def generate_launch_description():
             'camera_on_demand': arg('camera_on_demand'),
             'complete_on_verify': arg('complete_on_verify'),
             'dock_after_delivery': arg('dock_after_delivery'),
+            'inspect_item': arg('inspect'),
             'dock_localize': PythonExpression(["'true' if '", arg('localize_on_dock'),
                                                "'.lower() == 'true' and '", arg('sim'),
                                                "'.lower() != 'true' else 'false'"]),

@@ -732,3 +732,22 @@ def test_order_qr_and_pin_on_the_web(setup):
 def nav_actor():
     from mission_manager.core import ADMIN, Actor
     return Actor('admin', ADMIN)
+
+
+def test_teaching_banned_items_is_admin_only(setup):
+    app, bridge, store, _ = setup
+    sent = []
+    bridge.on_item_request = sent.append
+    an = client(app, 'an')
+    assert an.post('/api/banned/sample', json={'name': 'Bật lửa'}, headers=H).status_code == 403
+    admin = client(app, 'admin', 'admin123')
+    r = admin.post('/api/banned/sample', json={'name': 'Bật lửa'}, headers=H)
+    assert r.status_code == 200 and sent[-1]['action'] == 'sample'
+    assert sent[-1]['name'] == 'Bật lửa'
+    assert admin.post('/api/banned/sample', json={}, headers=H).status_code == 400
+    assert admin.post('/api/banned/xoa_het', json={}, headers=H).status_code == 400
+    bridge.item_result({'request_id': sent[-1]['request_id'], 'action': 'sample', 'ok': True,
+                        'text': 'Đã lưu mẫu 1 của "Bật lửa"'})
+    bridge.banned_items({'taught': [{'name': 'Bật lửa', 'samples': 1}], 'coco': {}})
+    snap = admin.get('/api/state').json()
+    assert snap['item_teach']['ok'] and snap['banned']['taught'][0]['name'] == 'Bật lửa'

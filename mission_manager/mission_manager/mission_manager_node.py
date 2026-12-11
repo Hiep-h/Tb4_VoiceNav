@@ -165,6 +165,8 @@ class MissionManagerNode(Node):
         # after a delivery with nothing queued: back to the dock
         p('dock_after_delivery', False)
         p('dock_after_delivery_s', 10.0)      # time to take the goods off first
+        # check the goods for things not allowed at the pickup (button 3, item_check_node)
+        p('inspect_item', False)
         p('max_queue', 10)
         p('loading_timeout_s', 300.0)
         p('unloading_timeout_s', 300.0)
@@ -254,7 +256,8 @@ class MissionManagerNode(Node):
             camera_on_demand=_bool(get('camera_on_demand')),
             complete_on_verify=_bool(get('complete_on_verify')),
             dock_after_delivery=_bool(get('dock_after_delivery')),
-            dock_after_delivery_s=float(get('dock_after_delivery_s')))
+            dock_after_delivery_s=float(get('dock_after_delivery_s')),
+            inspect_item=_bool(get('inspect_item')))
         default_source = str(get('default_source') or '').strip().upper()
         self.bridge = Bridge(core, self.store, parser=make_parser(self._stations_path),
                              publish=self._publish,
@@ -621,6 +624,9 @@ class MissionManagerNode(Node):
                                  daemon=True).start()
             elif action == 'CANCEL_DOCK':
                 self._cancel_dock()
+            elif action == 'ITEM_CHECK':
+                self._item_pub.publish(String(data=dumps({
+                    'request_id': cmd['request_id'], 'action': 'check'})))
             else:
                 self._nav_pub.publish(String(data=dumps(cmd)))
                 self.get_logger().info(f'→ Navigation Client: {cmd}')
@@ -705,6 +711,16 @@ class MissionManagerNode(Node):
         self.create_subscription(String, '/hri/gesture', self._json(self.bridge.gesture), 10)
         # a QR code held in front of the camera at the drop-off (qr_node, verify:=true)
         self.create_subscription(String, '/hri/qr', self._json(self.bridge.qr), 10)
+        # goods check / teaching banned items (item_check_node, inspect:=true)
+        self._item_pub = self.create_publisher(String, '/hri/item_check/request', 10)
+        self.bridge.on_item_request = lambda req: self._item_pub.publish(
+            String(data=dumps(req)))
+        self.create_subscription(String, '/hri/item_check/result',
+                                 self._json(self.bridge.item_result), 10)
+        items_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                               durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(String, '/hri/banned_items',
+                                 self._json(self.bridge.banned_items), items_qos)
         # any /initialpose (web, station window, RViz): the pose was given again
         self.create_subscription(PoseWithCovarianceStamped, R('/initialpose'),
                                  lambda m: self.bridge.clear_moved(), 10)

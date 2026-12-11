@@ -44,6 +44,7 @@ setup(
             'proxemics_node = voice_person_perception.proxemics_node:main',
             'oakd_person_node = voice_person_perception.oakd_person_node:main',
             'qr_node = voice_person_perception.qr_node:main',
+            'item_check_node = voice_person_perception.item_check_node:main',
         ],
     },
 )

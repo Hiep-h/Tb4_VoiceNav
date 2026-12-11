@@ -70,6 +70,14 @@ def lines_for(snap, now):
             if on_demand and cam != 'qr':
                 return [title, 'CHUA XAC THUC!', 'Bam nut 4 roi', 'dua ma QR / PIN']
             return [title, 'CHUA XAC THUC!', 'Dua ma QR truoc', 'camera / doc PIN']
+        if state == 'WAIT_LOADING' and a.get('inspect_required') and not a.get('inspected'):
+            if snap.get('inspecting'):
+                return [title, 'DANG KIEM TRA...', 'Giu hang truoc', 'camera']
+            last = snap.get('inspection_last') or {}
+            if last.get('order') == a['delivery_id'] and last.get('found'):
+                return [title, 'KHONG DUOC GIAO!', ascii_vi(last['found'][0]['name'])[:18],
+                        'Doi hang roi', 'bam nut 3 quet lai']
+            return [title, 'KIEM TRA HANG', 'Dua hang truoc cam', 'roi bam nut 3']
         if state in ('WAIT_LOADING', 'WAIT_UNLOADING'):
             what = 'MOI BO HANG LEN!' if state == 'WAIT_LOADING' else 'MOI NHAN HANG!'
             if on_demand and cam == 'gesture':
@@ -164,6 +172,9 @@ def robot_request(action, active, paused_here, camera_on_demand=False):
         return None
     did, state = active['delivery_id'], active['state']
     waiting = state in ('WAIT_LOADING', 'WAIT_UNLOADING')
+    if action == 'confirm' and state == 'WAIT_LOADING' and active.get('inspect_required') \
+            and not active.get('inspected'):
+        return {'intent': 'INSPECT_ITEM', 'delivery_id': did}     # button 3: check goods
     if camera_on_demand and waiting and action == 'toggle':
         return {'intent': 'CAMERA_ON', 'delivery_id': did}
     if action in ('confirm', 'ok') and waiting:

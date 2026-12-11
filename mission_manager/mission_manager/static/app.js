@@ -108,6 +108,65 @@ function renderVerify(o) {
   $('#verify-form').hidden = !waiting;
 }
 
+// goods check at the pickup (inspect_item): button 3 on the robot, or this button
+function renderInspect(o) {
+  const box = $('#inspect-box');
+  const show = !!o.inspect_required && (o.state === 'WAIT_LOADING' || o.inspected);
+  box.hidden = !show;
+  if (!show) return;
+  const last = snap.inspection_last;
+  const mine = last && last.order === o.delivery_id;
+  let text = 'Chưa kiểm tra hàng: đưa hàng trước camera rồi bấm nút 3 (hoặc nút dưới)';
+  let kind = '';
+  if (o.inspected) { text = 'Hàng hợp lệ ✓'; kind = 'ok'; }
+  else if (snap.inspecting) text = 'Đang kiểm tra hàng…';
+  else if (mine && last.found && last.found.length) {
+    text = 'KHÔNG ĐƯỢC GIAO: ' + last.found.map(f => f.name).join(', ') + '. Đổi hàng rồi kiểm tra lại.';
+    kind = 'bad';
+  } else if (mine && !last.ok) text = `Không kiểm tra được: ${last.text}. Thử lại.`;
+  box.className = `inspect ${kind}`;
+  const img = $('#inspect-img');
+  img.hidden = kind !== 'bad';
+  if (kind === 'bad' && img.dataset.t !== String(last.t)) {
+    img.dataset.t = String(last.t);
+    img.src = `/api/item_check.jpg?t=${last.t}`;
+  }
+  $('#inspect-text').textContent = text;
+  $('#btn-inspect').hidden = !isOperator() || o.inspected || o.state !== 'WAIT_LOADING';
+  $('#btn-inspect').disabled = !!snap.inspecting;
+}
+
+// teaching banned items (admin): background, samples, test, delete
+function renderBanned() {
+  const b = snap.banned;
+  $('#banned-off').hidden = !!b;
+  $('#banned-on').hidden = !b;
+  if (!b) return;
+  $('#banned-coco').textContent = Object.values(b.coco || {}).join(', ') || '(không)';
+  const t = snap.item_teach;
+  let msg = t ? (t.text || '') : '';
+  if (t && t.action === 'test' && !t.pending)
+    msg = t.ok ? 'Thử: không thấy vật cấm' : `Thử: ${t.text}`;
+  $('#banned-msg').textContent = msg;
+  const key = JSON.stringify(b.taught || []);
+  if ($('#banned-list').dataset.key === key) return;
+  $('#banned-list').dataset.key = key;
+  $('#banned-list').replaceChildren(...(b.taught || []).map(it => {
+    const del = el('button', { class: 'btn small ghost', type: 'button' }, 'Xóa');
+    del.addEventListener('click', () => teach('delete', it.name));
+    return el('li', {}, el('span', {}, `${it.name} (${it.samples} mẫu)`), del);
+  }));
+  if (!(b.taught || []).length)
+    $('#banned-list').replaceChildren(el('li', { class: 'muted' }, 'Chưa dạy vật nào'));
+}
+
+async function teach(action, name = '') {
+  try {
+    await api('POST', `/api/banned/${action}`, { name });
+    poll();
+  } catch (e) { toast(e.message, 'err'); }
+}
+
 function toast(text, kind = '') {
   const t = el('div', { class: `toast ${kind}` }, text);
   $('#toasts').append(t);
@@ -308,6 +367,7 @@ function render() {
   renderQueue();
   renderEvents();
   renderCamera();
+  renderBanned();
   drawMap();
 }
 
@@ -344,6 +404,7 @@ function renderActive() {
   rec.hidden = !o.recipient;
   if (o.recipient) rec.textContent = `Người nhận: ${o.recipient}`;
   renderVerify(o);
+  renderInspect(o);
   const st = $('#active-state');
   st.className = `state ${STATE_CLASS[o.state] || ''}`;
   st.textContent = STATE_TEXT[o.state] || o.state;
@@ -1183,4 +1244,17 @@ $('#verify-form')?.addEventListener('submit', async (ev) => {
   } catch (e) {
     toast(e.message, 'warn');
   }
+});
+
+$('#btn-inspect')?.addEventListener('click', () => {
+  const o = snap && snap.active;
+  if (o) send({ intent: 'INSPECT_ITEM', delivery_id: o.delivery_id });
+});
+$('#btn-bg')?.addEventListener('click', () => teach('background'));
+$('#btn-banned-test')?.addEventListener('click', () => teach('test'));
+$('#banned-form')?.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const name = $('#banned-name').value.trim();
+  if (!name) { toast('Nhập tên vật trước', 'warn'); return; }
+  teach('sample', name);
 });

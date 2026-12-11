@@ -202,6 +202,19 @@ Chỉ `voice_policy: voice` nhận các intent mới; `trust` / `confirm` coi ch
 
 `/hri/qr` (`std_msgs/String` JSON, `qr_node`): `{"v", "stamp", "text"}`, nội dung của mã QR đọc được. Cùng một chuỗi chỉ gửi lại sau 1 s.
 
+### Kiểm tra vật cấm (vòng 24, nội bộ của dự án)
+
+| Topic | Kiểu | Ai phát | Nội dung |
+|---|---|---|---|
+| `/hri/item_check/request` | `std_msgs/String` JSON | mission_manager | `{"request_id", "action", "name"}`; `action`: `check` (nút 3), `test`, `background`, `sample`, `delete` |
+| `/hri/item_check/result` | `std_msgs/String` JSON | `item_check_node` | `{"request_id", "action", "ok", "found": [{"name", "label", "source": "coco"\|"taught", "score", "frames"}], "frames", "text"}` |
+| `/hri/banned_items` | `std_msgs/String` JSON, latched | `item_check_node` | `{"taught": [{"name", "samples"}], "coco": {"knife": "dao", ...}}` |
+
+Lệnh mới của Mission Manager: `INSPECT_ITEM` (ADMIN, OPERATOR, SYSTEM). Đơn có thêm
+`inspect_required`, `inspected`. Khi `inspect_item:=true`, `CONFIRM_LOADED` bị từ chối tới khi
+`inspected` (trừ ADMIN). Web: `POST /api/banned/{background|sample|delete|test}` (admin),
+`GET /api/item_check.jpg`.
+
 Web: `GET /api/order/<id>/qr.svg` (vẽ mã QR trên máy chủ), `POST /api/order/<id>/verify {"pin"}` (400 nếu sai).
 
 `/person_detections` từ `oakd_person_node` giống hệt `person_detector_node`, `"source": "oakd"`.

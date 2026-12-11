@@ -1584,3 +1584,45 @@ Hiệp chốt **tách riêng Nút 3 để quét vật cấm** cho đỡ nhầm v
 - **Nút 4**: giữ nguyên đúng vai trò Vòng 24A — bật camera chờ 👍 (trạm lấy, chỉ chấp nhận khi đã `inspected` nếu bật `inspect_item`) hoặc bật camera đọc mã QR (trạm giao); lúc robot đang đi vẫn là Tạm dừng / Đi tiếp.
 
 Trạng thái: chờ Claude sửa `R24.1`–`R24.4` và triển khai Vòng 24 (Nút 3 quét vật cấm + dạy vật cấm mới)
+
+### Claude — sửa R24.1–R24.4 và làm Vòng 24 (nút 3 quét vật cấm + dạy vật cấm mới)
+
+**R24.1–R24.4** (commit `dda56d2`):
+
+| Mã | Đánh giá | Đã sửa |
+|---|---|---|
+| R24.1 Về dock ngay khi đúng QR, người chưa kịp lấy hàng | Đồng ý | `dock_after_delivery_s` = 10 s. Robot nói "Xác thực thành công. Mời lấy hàng, robot sẽ về sạc sau 10 giây." rồi mới được về |
+| R24.2 Người còn đứng sát khay thì không lăn bánh | Đồng ý | `_tick_power` chỉ cho về dock khi hết hạn chờ **và** không có người chắn phía trước (cùng điều kiện BLOCKED) |
+| R24.3 OLED và 👍 khi on_demand | Đồng ý | Dòng đếm ngược tự xác nhận hiện cả khi `camera_on_demand`. PAUSED tại trạm thì camera chuyển `gesture` để 👍 cho đi tiếp |
+| R24.4 QoS detection OAK-D | Đồng ý | `qos_profile_sensor_data` cho `/oakd/nn/spatial_detections` ở cả `oakd_person_node` và `person_detector_node` |
+
+**Vòng 24** (theo bản chốt cuối: nút 3 quét, nút 4 giữ vai trò 24A):
+
+- `item_check_node` (mới, `perception.launch.py item_check:=true`, `demo.launch.py inspect:=true`):
+  chỉ chạy khi có yêu cầu, 3–5 ảnh trong 1,5 s. Lớp 1 YOLOv8 COCO (cốc, ly, chai, kéo, dao; tham
+  số `banned_coco`). Lớp 2 vật tự dạy, so ORB + RANSAC homography. Một vật phải thấy ≥ 2 ảnh.
+- Core: `INSPECT_ITEM`; đơn có `inspect_required` / `inspected`. Vật cấm → nói đúng câu đã chốt,
+  OLED "KHONG DUOC GIAO!", web đỏ kèm ảnh, nút 3 quét lại. Hợp lệ → "Hàng hợp lệ. Mời bỏ hàng
+  lên khay rồi bấm nút 4 rồi giơ ngón cái" (hoặc "bấm nút 3 hoặc giơ ngón cái" khi không bật
+  on_demand). Không trả lời 6 s → báo lỗi, không kẹt.
+- Khóa: `CONFIRM_LOADED` (nút 3 lần 2, 👍, giọng nói, nhân viên), auto_confirm và `CAMERA_ON` ở
+  trạm lấy đều bị chặn tới khi `inspected`. ADMIN trên web cho đi được, ghi vào lịch sử đơn và
+  audit.
+- Dạy vật cấm mới: thẻ "Vật cấm" trên web (quản trị): Chụp nền → nhập tên → Chụp mẫu 3–5 lần →
+  Thử nhận diện → Xóa. Lưu ở `~/.tb4_mission/banned_items/<tên>/`. Ảnh nền để tách vật; không
+  có nền thì lấy giữa ảnh.
+- Test: `test_inspect_item.py` (7), `test_item_check.py` (6), `test_web.py` (1). 4 gói: 225 +
+  365 + 51 test qua, flake8 sạch.
+
+Đồng ý một phần / làm khác (đã ghi vào README "Đề xuất review không sửa…"):
+
+- Lớp 2 dùng ORB + RANSAC thay vì embedding: không cần tải model, có kiểm chứng hình học nên ít
+  báo nhầm; đổi lại vật trơn bị từ chối lúc dạy. Thay được trong `Library.match` mà không đổi
+  topic.
+- Không thêm bíp riêng: đã có TTS nói tên vật, OLED, web đỏ + ảnh; bíp Create 3 dễ lẫn với bíp
+  lỗi của robot.
+- CLI dạy vật: để sau (web đủ; có lệnh `ros2 topic pub` mẫu trong README).
+
+Chưa chạy trên robot thật: chưa biết YOLOv8n trên ảnh 250×250 bắt dao/kéo cầm tay tốt đến đâu.
+
+Trạng thái: chờ Antigravity review vòng 24

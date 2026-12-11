@@ -664,6 +664,21 @@ và `demo.launch.py`):
 - Cử chỉ tay (MediaPipe) và đọc mã QR (OpenCV) luôn chạy trên laptop, chỉ khi đã bấm nút 4 ở
   trạm. Bật NN trên camera là việc trên robot, không tự làm từ laptop được.
 
+## Kiểm tra vật cấm bằng nút 3, dạy vật cấm mới (vòng 24)
+
+Bật bằng `demo.launch.py inspect:=true` (mặc định tắt). Cách dùng: HUONG_DAN_CHAY mục 16.
+
+| Phần | File | Việc |
+|---|---|---|
+| Nhận diện | `voice_person_perception/item_check.py` | Lớp 1: nhãn COCO cấm (`cup`, `wine glass`, `bottle`, `scissors`, `knife`, điểm ≥ 0,5). Lớp 2: vật nhóm tự dạy, so điểm ORB + RANSAC homography (≥ 15 điểm khớp). Một vật phải thấy ở ≥ 2 ảnh |
+| Node | `voice_person_perception/item_check_node.py` | Chỉ chạy khi có yêu cầu: chụp 3–5 ảnh trong 1,5 s, chạy YOLO (nạp lần đầu, `yolov8n.pt`) và so mẫu đã dạy. Dạy: chụp nền, chụp mẫu (tách vật bằng ảnh khác nền), xóa. Lưu ảnh lúc phát hiện cho web |
+| Luồng đơn | `core._inspect`, `core.on_item_check`, `hmi.robot_request`, `hmi.lines_for` | Nút 3 ở trạm lấy, chưa kiểm → `INSPECT_ITEM`. Hợp lệ → `inspected`. Có vật cấm → nói tên, từ chối. 6 s không trả lời → báo lỗi, không kẹt |
+| Khóa đi | `core._confirm`, `core._camera_on`, auto_confirm | Chưa `inspected` thì không đi (nút 4, 👍, giọng nói, nhân viên, tự xác nhận). Quản trị cho đi được, có ghi lịch sử |
+| Web | `web.py`, `bridge.item_request`, `app.js renderInspect / renderBanned` | Ô kiểm tra trong thẻ đơn (kèm ảnh khi bị từ chối), thẻ "Vật cấm" cho quản trị: chụp nền, chụp mẫu, thử, xóa |
+
+Test: `mission_manager/test/test_inspect_item.py`, `voice_person_perception/test/test_item_check.py`,
+`test_web.py::test_teaching_banned_items_is_admin_only`. Chưa chạy trên robot.
+
 ## Tự định vị khi robot nằm trên dock (vòng 22) — cần review phương án
 
 > Antigravity: phần này viết để review. Xem nguyên nhân, cách đang làm và code, rồi trả lời
@@ -802,6 +817,9 @@ message. Các node ROS được kiểm tra bằng bản giả (stub) của `rclp
 
 ## Chưa kiểm chứng (cần làm trên robot thật)
 
+- **Vòng 24 (vật cấm)**: YOLOv8n trên ảnh preview 250×250 có bắt được dao / kéo cầm tay ở
+  25–40 cm không; số điểm ORB của vật dạy thêm ở độ phân giải này; ngưỡng 15 điểm khớp có báo
+  nhầm với hàng thường không. Đo trên 20–30 lần thử bằng nút "Thử nhận diện".
 - **Vòng 22**: `dock_localize` trên robot. Cần xem: ngưỡng khớp 60% và khung ±0,6 m có hợp với dock thật không; dò rộng ±1,6 m mất bao lâu trên laptop; S có đúng là 0,35 m trước dock không.
 - **Vòng 21**: `oakd_person_node` với NN trên OAK-D (dấu của `bearing_deg`, `distance_m`, driver có phát mảng rỗng khi không có ai), `qr_node` đọc QR trên màn hình điện thoại qua ảnh 250×250 (chói, khoảng cách), hội thoại hỏi lại bằng giọng nói với micro thật.
 - **Mô phỏng Gazebo, lớp proxemics trong Nav2, `proxemics_node`, `sim_people`, `hri_metrics`**:
@@ -826,12 +844,15 @@ thì xóa khỏi bảng.
 
 | Mã (vòng) | Đề xuất | Quyết định | Lý do |
 |---|---|---|---|
-| H2 (vòng 22) | YOLO tại trạm gửi phát hiện vật cấm (dao, kéo, cốc, ly) và khoá xác nhận | Không làm | Dao/kéo nhỏ trên ảnh 250×250 nhận rất kém, dễ báo nhầm hoặc bỏ sót, nên tạo cảm giác an toàn giả. Coi cốc là "vật cấm" là chính sách tuỳ ý, không phải tương tác người–robot. Thêm nữa, nhận diện người đã chuyển sang chip OAK-D, chỉ chạy được một mạng mỗi lúc |
 | H3 (vòng 22) | Xác nhận tay (nút 3 / 👍 / web) xong mà người còn sát khay thì chờ người lùi ra mới chạy | Không cần sửa | Đã có sẵn: sau khi xác nhận, robot tiếp tục qua `_continue`. Nếu còn người trong 0,8 m phía trước thì đơn chuyển BLOCKED, đợi hết người 2 s mới đi (test `test_person_close_in_front_blocks_then_robot_continues`). Người đứng bên hông robot thì camera không thấy, nên thêm điều kiện cũng không giúp gì |
 | H7 (vòng 22) | Đèn vàng + chữ "Giảm tốc: có người" khi người ở 1–2 m | Để sau | Đèn vàng đang có nghĩa "chờ bỏ / nhận hàng"; dùng thêm nghĩa mới dễ gây nhầm. Việc giảm tốc và đi vòng đã có lớp proxemics (vòng 20) lo. Chờ đo trên robot xem người có thật sự cần tín hiệu này không |
 | H8 (vòng 22) | Tiếng "ting" mỗi 15–20 s khi chờ ở trạm, chào khi người bước tới, nhắc khi người đứng lâu mà chưa xác nhận | Để sau | Đang có lời mời lúc robot tới trạm và lời mời xác minh mặt. Thêm âm định kỳ cần thử thật để chọn nhịp không gây phiền. Làm sau buổi chạy thật |
 | H9 (vòng 22) | Hết giờ chờ nhận: hỏi "chờ thêm 60 s" hay "mang hàng về trạm gửi" | Để sau | Đáng làm, nhưng phải thêm một chặng trả hàng vào máy trạng thái đơn (đơn mới hay chặng mới, ai nhận hàng trả). Việc lớn, cần nhóm thống nhất cách làm trước |
 | H10 (vòng 22) | Robot chủ động nhờ giúp khi kẹt / lạc / không vào được dock; vòng đèn báo hướng rẽ | Để sau | Phần nhờ giúp: mỗi lỗi đã có thông báo trên web và lời nói riêng (không vào được dock, bánh bị khoá, mất TF). Vòng đèn báo rẽ đọc `cmd_vel` 2 Hz dễ nháy lung tung khi Nav2 chỉnh hướng liên tục; cần thử trên robot |
+| H2 (vòng 22) → vòng 24 | Kiểm tra vật cấm | Đã làm theo yêu cầu Hiệp (nút 3, `inspect:=true`, mặc định tắt) | Giữ các lo ngại cũ làm giới hạn đã ghi: ảnh 250×250 bắt vật nhỏ kém, có thể bỏ sót, nên đây là lớp **hỗ trợ**, không phải kiểm tra an ninh. Vì vậy quản trị vẫn cho đi được |
+| Vòng 24 | Lớp 2 "Few-shot / Embedding matching" (mạng nhúng ảnh) | Làm cách khác: ORB + RANSAC | Không cần tải thêm model (máy nhóm và sandbox không chắc có mạng), chạy CPU vài ms, và có hình học kiểm chứng nên ít báo nhầm với vật chỉ "giống giống". Đổi lại không nhận được vật trơn một màu: từ chối ngay lúc dạy để nhóm biết. Nếu thử thật thấy thiếu, thay hàm `Library.match` bằng embedding mà không đổi giao diện |
+| Vòng 24 | Bíp cảnh báo khi phát hiện vật cấm | Không làm riêng | Robot đã nói to tên vật cấm và lý do qua loa (TTS), màn hình OLED hiện "KHONG DUOC GIAO!", web đỏ kèm ảnh. Bíp của Create 3 (`/cmd_audio`) dễ lẫn với tiếng bíp lỗi của chính robot |
+| Vòng 24 | CLI dạy vật cấm | Để sau | Web đã đủ (ghi chú của Antigravity là "nếu cần"); CLI phải tự lấy ảnh camera nên trùng node. Có thể gửi tay: `ros2 topic pub --once /hri/item_check/request std_msgs/String "data: '{\"action\": \"sample\", \"name\": \"Bật lửa\"}'"` |
 | R22 câu 2 (vòng 22) | Lưu `dock_pose` vào file trạm, ưu tiên hơn file trên máy | Đồng ý một phần | Có đọc `dock_pose` trong file trạm, và đọc nó trước. Nhưng chỉ **ghi** vào file trạm khi chạy kèm `--to-stations` (`save_to_stations:=true`). Tự sửa file trạm mỗi lần bật robot thì file đổi liên tục trong git của cả nhóm, và nếu lần dò đó sai thì lan sang mọi máy |
 | Vòng 1–4 | Hủy goal Nav2 cũ khi Nav2 nhận trễ | Không sửa | Gửi lệnh hủy lúc goal mới vừa tới có thể làm `bt_navigator` bỏ luôn cả goal mới. Goal mới đã thay goal cũ, nên rủi ro lớn hơn lợi |
 | U7 (vòng 1–4, 10) | YOLO chạy luồng riêng, đồng bộ ảnh màu–depth theo timestamp | Để sau | Cần đo độ trễ callback thật trên robot trước. Thêm luồng khi chưa có số liệu là thêm rủi ro tranh chấp mà chưa biết có lợi không |
@@ -871,7 +892,6 @@ thì xóa khỏi bảng.
 | S3 (vòng 19) | Chạm cản trước: phát âm báo | Chỉ ghi sự kiện (tối đa 1 lần / 3 s) | Create 3 tự kêu và tự lùi khi chạm cản; phát thêm tiếng ở laptop thì trùng và không ở cạnh robot |
 | S4 ý 2 (vòng 19) | Người bước tới trạm thì robot nhắc lại lời mời | Để sau | Câu mời đã nói khi tới trạm và màn hình hiện liên tục. Nhắc lại theo khoảng cách camera (dao động ±0,3 m) dễ nói lặp, cần thử ở trạm thật |
 | S5 (vòng 19) | Vòng đèn Create 3 chạy "đuổi" lúc tự dò | Không làm | Phải gửi `/cmd_lightring` 5–10 lần/giây qua wifi (Discovery Server) chỉ để trang trí; xanh dương nháy hiện có đã báo đang tự dò |
-| S6a (vòng 19) | Xác nhận bằng mã QR trước OAK-D | Để sau | Đã làm cử chỉ tay (👍 / ✋, `gesture:=true`) và nút 3/4, cả hai không cần in thẻ. QR chỉ cần khi phải biết **ai** nhận hàng |
 | S6b (vòng 19) | Nút Y/R1 tay cầm Bluetooth lưu trạm trong cửa sổ trạm | Để sau | Nhóm chưa dùng tay cầm khi vẽ map (đang lái bằng bàn phím laptop) |
 
 ## Phát triển và cập nhật lên repo nhóm
