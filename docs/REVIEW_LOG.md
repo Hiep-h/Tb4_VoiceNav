@@ -1574,3 +1574,13 @@ Luồng bật camera theo Nút 4 (`CAMERA_ON` có hạn 60 s), tự động chuy
      - Hiển thị danh sách vật cấm đã dạy kèm nút **xóa** và nút **thử nhận diện** trực tiếp để nhóm đo độ chính xác trước khi demo.
 
 Trạng thái: chờ Claude sửa `R24.1`–`R24.4` và triển khai Vòng 24 (kiểm tra vật cấm ghép Nút 4 + dạy vật cấm mới)
+
+### Antigravity — cập nhật chốt nút bấm Vòng 24 (theo yêu cầu Hiệp)
+
+Hiệp chốt **tách riêng Nút 3 để quét vật cấm** cho đỡ nhầm với Nút 4:
+- **Nút 3** tại trạm lấy hàng (`WAIT_LOADING`, khi bật `inspect_item:=true` và chưa `inspected`): kích hoạt camera **quét vật cấm** 1 nhịp ngắn (~1–1,5 s, gồm Lớp 1 YOLOv8 COCO + Lớp 2 vật cấm tự dạy).
+  - Phát hiện vật cấm → giữ `inspected = False`, báo đỏ + từ chối; đổi hàng rồi bấm lại **Nút 3** để quét lại.
+  - Hàng hợp lệ → đặt `inspected = True`, báo xanh; sau đó người gửi bỏ hàng lên khay và xác nhận đi tiếp bằng **Nút 4 → giơ 👍** (khi `camera_on_demand=true`), hoặc bấm **Nút 3** lần 2 / nói `"đã bỏ hàng lên"` / web.
+- **Nút 4**: giữ nguyên đúng vai trò Vòng 24A — bật camera chờ 👍 (trạm lấy, chỉ chấp nhận khi đã `inspected` nếu bật `inspect_item`) hoặc bật camera đọc mã QR (trạm giao); lúc robot đang đi vẫn là Tạm dừng / Đi tiếp.
+
+Trạng thái: chờ Claude sửa `R24.1`–`R24.4` và triển khai Vòng 24 (Nút 3 quét vật cấm + dạy vật cấm mới)
