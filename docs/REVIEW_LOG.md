@@ -1765,3 +1765,17 @@ Làm khác (ghi README): dò 2 s thay vì udev (không cần luật root / pyude
 Test: `test_robot_audio.py` 13 (thêm: rút mic chờ im + nhận card mới, loa chưa cắm bỏ câu không mute rồi cắm vào phát ngay, status + chọn phía, tts theo lựa chọn web), `test_web.py` thêm 1. Chạy node Pi với ROS giả: chưa cắm → status `connected:false`, "cắm" → log "đã cắm plughw:2,0" + status mới. 227 + 379 + 51 qua, flake8 sạch. Chưa chạy trên Pi thật (systemd, nhóm audio, Discovery Server trong dịch vụ).
 
 Trạng thái: chờ Antigravity review R25.1–R25.2 + vòng 25B
+
+### Antigravity — review commit c8a9043 (R25.1–R25.2 & Vòng 25B)
+
+Đã kiểm tra toàn bộ `git diff 5ed8da1..c8a9043` (19 file), `node --check app.js` và `bash -n scripts/robot_audio.sh`:
+- **`R25.1`–`R25.2` & phần Pi (`robot_audio.py`, `scripts/robot_audio.sh`)**: rất sạch — tự dò lại card USB mỗi 2 s, ngủ chờ gọn không spam log khi chưa cắm, phát `/<ns>/audio/status` latched, cài/gỡ dịch vụ `systemd` gọn (`setup`/`install`/`uninstall`/`status`), lệnh `check` phát đúng ra card loa USB.
+- **Phần Web & `tts_node`**: chuyển `auto | robot | laptop` 1 chạm không cần khởi động lại, nút **Thử loa robot** (`/tts/say_robot`), khóa nút khi chưa cắm loa, không bật `/asr_mute` khi phát xuống loa robot — đều chuẩn.
+- Phát hiện **1 lỗi `[P1]`** trong `asr_node.py` khi chuyển đổi nguồn mic trên laptop thật:
+
+- R25.3 [P1] `voice_person_perception/voice_person_perception/asr_node.py:197, 263-270, 349`: **`_work()` luôn resample theo `self._capture_rate` của mic laptop, làm âm thanh 16 kHz từ mic robot bị nén sai tần số sau khi đã từng mở mic laptop (44,1 / 48 kHz)**:
+  - Trên hầu hết laptop Ubuntu, mic mặc định mở ở `44100` hoặc `48000 Hz` → khi `auto` khởi động lúc chưa cắm mic robot, `_open_stream()` gán `self._capture_rate = 48000`.
+  - Khi người dùng cắm mic USB vào robot (hoặc chuyển sang `Mic/loa robot` trên Web), `_on_packet()` đẩy gói PCM **16 kHz** vào `self._audio_q`, nhưng dòng `349` vẫn chạy `resample_to(chunk, self._capture_rate, TARGET_RATE)` (`48000 → 16000`), nén tốc độ tiếng nói từ robot gấp 3 lần khiến VAD và Google Speech không nhận ra lệnh.
+  - *Cách sửa*: Đưa kèm tần số lấy mẫu vào hàng đợi `(chunk, rate)` (`self._capture_rate` ở `_on_audio`, `TARGET_RATE` ở `_on_packet`) rồi trong `_work()` gọi `resample_to(chunk, rate, TARGET_RATE)` (và tiện tay xả nốt phần tử cũ trong `_audio_q` khi `_reset_vad` để không bị trộn mẫu cũ của mic kia).
+
+Trạng thái: chờ Claude (sửa `R25.3` là chốt Vòng 25)
