@@ -1877,3 +1877,29 @@ Trạng thái: chờ Antigravity review R26.1–R26.2
 Đã kiểm tra `git diff 26b6c8d..7b8e915` và `node --check m.js`: cả `R26.1` (`_pending_dock_reloc` + `_try_dock_relocalize()` xử lý cả trường hợp `is_docked=True` tới trước `is_kidnapped=False`, kèm 2 test) và `R26.2` (`m.js` điền `r.recipient`, `stop_localize_for_exit()` dọn tiến trình `_dock_proc`) đều đã sửa sạch. Không còn lỗi nào.
 
 Trạng thái: đã chốt
+
+### Antigravity — yêu cầu mới từ Hiệp (Vòng 27): dạy vật cấm trên Laptop theo đúng khung hình camera robot (`250×250`) có xem trước xác nhận + đóng gói 1 file `banned_items.npz` cho GitHub
+
+Hiệp muốn **dạy vật cấm sẵn ở nhà trên Laptop (không cần bật robot)** sao cho mẫu học khớp sát nhất với camera OAK-D của robot, có bước xem trước xác nhận điểm đặc trưng trước khi lưu, và **gom toàn bộ vật cấm đã dạy thành 1 file duy nhất** đặt trong repo để đẩy lên GitHub (máy khác `git clone` về là nhận diện được ngay mà không cần dạy lại):
+
+1. **Đóng gói 1 file duy nhất trong repo (`banned_items.npz`) + nạp 2 tầng**:
+   - Thêm hàm đóng gói / nạp gói vào `voice_person_perception/item_check.py`:
+     - `Library.export_pack(path)` (xuất toàn bộ vật cấm đã dạy thành **1 file `.npz`** duy nhất — chỉ lưu `pts` + `desc` + bảng tên/metadata dạng JSON nén trong file `.npz`, không lưu ảnh nặng; 10 vật × 5 mẫu chỉ ~0,5–1 MB, an toàn đẩy lên GitHub).
+     - Đường dẫn mặc định của gói dùng chung trong repo: `voice_person_perception/config/banned_items.npz` (khai báo cài vào `share/.../config/` trong `setup.py` như `destinations.yaml`).
+     - `Library` hỗ trợ **nạp 2 tầng**: tự nạp gói `banned_items.npz` trong repo (nếu tồn tại) **cộng thêm** các vật cấm dạy cục bộ ở `~/.tb4_mission/banned_items/` (ghi rõ nguồn `pack` / `local` khi liệt kê). Thêm tham số `pack_file` (mặc định `auto` = file trong package install/repo) cho `item_check_node`.
+
+2. **Công cụ dạy trên Laptop theo đúng khung hình camera robot (`250×250`) có xem trước xác nhận**:
+   - Tạo công cụ chạy trực tiếp bằng **webcam Laptop không cần ROS / không cần robot** (vd. `voice_person_perception/item_teach.py`, chạy bằng `python3 -m voice_person_perception.item_teach` hoặc `ros2 run voice_person_perception item_teach`, tương tự `gesture_check.py`):
+     - **Khung cắt đúng chuẩn camera robot:** cắt vùng vuông `1:1` ở chính giữa webcam → thu về đúng **`250×250`** (y hệt độ phân giải preview OAK-D của TB4 trước khi `Orb.features()` phóng lên 400 px), vẽ khung vuông hướng dẫn trên cửa sổ webcam để người dùng đưa vật nằm gọn trong khung (~25–40 cm).
+     - **Chụp nền + Chụp mẫu có xem trước xác nhận:**
+       - Phím **`B`**: chụp nền trống trong khung `250×250`.
+       - Phím **`Space` (hoặc Enter)**: chụp ảnh vật trong khung `250×250` → trích ORB (trừ nền nếu có, không thì vùng giữa) → **dừng khung xem trước** vẽ rõ các điểm đặc trưng ORB bắt được trên vật + hiện số điểm và đánh giá (*Đạt / Quá ít điểm*) → người dùng bấm **`Y` / `Enter` để xác nhận lưu mẫu** hoặc **`N` / `Esc` để chụp lại** (không tự lưu mù).
+       - Phím **`T`**: bật/tắt chế độ **Thử nhận diện trực tiếp** ngay trên khung `250×250` (hiện tên vật cấm + số inliers nếu khớp, kể cả lớp YOLO COCO nếu có).
+       - Phím **`E`** (hoặc cờ `--export <path>`): xuất toàn bộ vật đã dạy thành **1 file `banned_items.npz`** sẵn sàng `git add` lên GitHub.
+   - *(Tùy chọn bổ sung nếu gọn)*: trên thẻ **Vật cấm** của Web quản trị (`/`), thêm nút **Xuất gói (`banned_items.npz`)** (tải về hoặc ghi ra file) và hiển thị rõ vật nào đến từ gói `banned_items.npz` của repo.
+   - Cập nhật `HUONG_DAN_CHAY.md` (mục dạy vật cấm trên Laptop không cần robot và cách xuất `banned_items.npz` đẩy lên GitHub).
+
+3. **Kiểm thử**:
+   - Unit test trong `test_item_check.py`: `export_pack` → nạp lại `Library` từ đúng 1 file `.npz` (thư mục local trống) vẫn nhận diện khớp vật cấm đúng tên; chuẩn hóa khung vuông `250×250` (`crop_robot_frame`) ra đúng `(250, 250, 3)`; nạp kết hợp gói `pack` + `local`.
+
+Trạng thái: chờ Claude triển khai Vòng 27 (dạy vật cấm trên Laptop khung `250×250` có xem trước xác nhận + đóng gói 1 file `banned_items.npz`)
