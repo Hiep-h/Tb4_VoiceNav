@@ -664,6 +664,23 @@ và `demo.launch.py`):
 - Cử chỉ tay (MediaPipe) và đọc mã QR (OpenCV) luôn chạy trên laptop, chỉ khi đã bấm nút 4 ở
   trạm. Bật NN trên camera là việc trên robot, không tự làm từ laptop được.
 
+## Dạy vật cấm trên laptop (khung 250×250, xem trước) + gói `banned_items.npz` cho GitHub (vòng 27)
+
+Cách dùng: HUONG_DAN_CHAY mục 16 ("Dạy vật cấm ở nhà bằng webcam laptop").
+
+| Phần | File | Việc |
+|---|---|---|
+| Gói 1 file | `item_check.save_pack / load_pack / default_pack`, `Library(pack=…)`, `Library.export_pack / all_items / listing` | `.npz` nén: `meta` JSON + `p<k>` / `d<k>` (điểm ORB), không ảnh. Nạp 2 tầng: gói repo (`pack`) + dạy ở máy (`local`), cùng tên thì gộp mẫu. Gói hỏng: báo lỗi, vẫn chạy với vật `local`. Xoá trên web chỉ xoá `local` |
+| Khung như robot | `item_check.crop_robot_frame` | Vuông giữa ảnh → 250×250 (OAK-D preview giữ tỉ lệ bằng cắt giữa) |
+| Xem trước | `Library.preview`, `add_sample(features=…)` | Tính điểm đặc trưng mà chưa lưu; lưu đúng cái đã xem |
+| Công cụ laptop | `voice_person_perception/item_teach.py` (`ros2 run … item_teach`, `python3 -m …`, `--export`) | Webcam, không ROS. B nền, Space chụp → xem điểm + Đạt / Quá ít → Y/Enter lưu, N/Esc lại; T thử (YOLO nếu `--yolo`); E xuất `config/banned_items.npz` của cây nguồn |
+| Node + web | `item_check_node` (`pack_file`, `export_file`, action `export`), web "Xuất gói" + tải về, nguồn từng vật | `setup.py` cài `config/*.npz` |
+
+Test: `test_item_check.py` (+5: khung giữa 250×250, chỉ gói vẫn nhận ra, gói + local, gói thiếu /
+hỏng, xem trước không lưu), `test_item_teach.py` (5: khung hướng dẫn, chụp → xem → bỏ / giữ,
+từ chối mẫu ít điểm, xuất gói, vẽ cửa sổ, `--export`). Chưa thử webcam thật; repo chưa có gói
+(Hiệp dạy rồi `git add`).
+
 ## Trang điện thoại, vùng tránh người trên map, nút 3 chờ 2 s, giọng nói, định vị lại trên dock (vòng 26)
 
 Cách dùng: HUONG_DAN_CHAY mục 18 (và mục 16 cho nút 3).
@@ -892,6 +909,8 @@ thì xóa khỏi bảng.
 | H8 (vòng 22) | Tiếng "ting" mỗi 15–20 s khi chờ ở trạm, chào khi người bước tới, nhắc khi người đứng lâu mà chưa xác nhận | Để sau | Đang có lời mời lúc robot tới trạm và lời mời xác minh mặt. Thêm âm định kỳ cần thử thật để chọn nhịp không gây phiền. Làm sau buổi chạy thật |
 | H9 (vòng 22) | Hết giờ chờ nhận: hỏi "chờ thêm 60 s" hay "mang hàng về trạm gửi" | Để sau | Đáng làm, nhưng phải thêm một chặng trả hàng vào máy trạng thái đơn (đơn mới hay chặng mới, ai nhận hàng trả). Việc lớn, cần nhóm thống nhất cách làm trước |
 | H10 (vòng 22) | Robot chủ động nhờ giúp khi kẹt / lạc / không vào được dock; vòng đèn báo hướng rẽ | Để sau | Phần nhờ giúp: mỗi lỗi đã có thông báo trên web và lời nói riêng (không vào được dock, bánh bị khoá, mất TF). Vòng đèn báo rẽ đọc `cmd_vel` 2 Hz dễ nháy lung tung khi Nav2 chỉnh hướng liên tục; cần thử trên robot |
+| Vòng 27 | Mẫu dạy bằng webcam laptop "khớp sát nhất" camera robot | Làm được phần hình học, không làm được quang học | Cắt giữa → 250×250 giống hệt preview OAK-D; nhưng ống kính, màu, độ nét, ánh sáng của webcam khác OAK-D. Nên sau khi kéo gói về vẫn bấm **Thử nhận diện** trên web với camera robot, thiếu thì chụp thêm 1–2 mẫu bằng camera robot (gộp vào gói khi xuất lại) |
+| Vòng 27 | Web "Xuất gói" ghi thẳng vào repo | Không: ghi `~/.tb4_mission/banned_items.npz` rồi tải về | Node chạy từ thư mục `install/`, không biết chắc repo nằm đâu; ghi đè file trong repo từ web dễ làm bẩn git. `item_teach --export` (chạy từ cây nguồn) thì ghi thẳng `config/` |
 | Vòng 26 | Whisper prompt nạp cả aliases | Không: chỉ tên trạm | Aliases có cả các cách **nghe nhầm** ("trạm bờ", "trạm xi"); đưa vào prompt sẽ kéo Whisper viết ra đúng chữ sai đó. Tên trạm đã đủ gợi ý |
 | Vòng 26 | Định vị lại trên dock chạy ngay trong mission_manager | Làm cách khác: gọi `ros2 run robot_bringup dock_localize` (tiến trình riêng) | Dùng lại đúng node đã chốt ở vòng 22 (5 lần quét, kiểm tra độ lệch, tia xuyên tường), không chép lại logic; mission_manager không cần phụ thuộc `robot_bringup`. Đổi lại mất ~1 s khởi động tiến trình |
 | Vòng 26 | Tự định vị lại trên dock khi đang có đơn | Không | Đơn đang chạy mà robot bị nhấc rồi đặt vào dock là tình huống bất thường; để người quyết định (bấm nút trên web) thay vì tự đổi vị trí giữa đơn |

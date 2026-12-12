@@ -46,7 +46,7 @@ def test_taught_item_is_found_moved_and_turned(tmp_path):
     assert lib.match(scene()) == []                          # nothing on the table
     assert lib.match(scene(label(7))) == []                  # another printed thing
     again = ic.Library(str(tmp_path))                        # saved to disk
-    assert again.listing() == [{'name': 'Pin LiPo', 'samples': 2}]
+    assert again.listing() == [{'name': 'Pin LiPo', 'samples': 2, 'source': 'local'}]
 
 
 def test_plain_object_is_refused_when_teaching(tmp_path):
@@ -97,3 +97,65 @@ def test_delete_cannot_leave_the_items_folder(tmp_path):
         ok, _ = lib.delete(bad)
         assert not ok, bad
     assert keep.exists()                                     # R24.5
+
+
+def test_crop_robot_frame_is_the_centre_square():
+    """Round 27: a 640x480 webcam picture -> what the 250x250 OAK-D preview would see."""
+    img = np.zeros((480, 640, 3), np.uint8)
+    img[:, 80:560] = 200                               # the centre 480x480 square
+    out = ic.crop_robot_frame(img)
+    assert out.shape == (250, 250, 3)
+    assert out.min() == 200                            # nothing of the side bands
+    assert ic.crop_robot_frame(np.zeros((100, 120, 3), np.uint8)).shape == (250, 250, 3)
+
+
+def test_pack_alone_finds_the_item(tmp_path):
+    """export_pack -> one .npz -> a clone with an empty local folder still knows it."""
+    teach = ic.Library(str(tmp_path / 'here'))
+    bg = scene()
+    for ang in (0, 8):
+        assert teach.add_sample('Pin LiPo', scene(label(1), angle=ang), bg)[0]
+    pack = tmp_path / 'repo' / 'banned_items.npz'
+    info = teach.export_pack(str(pack))
+    assert info['items'] == 1 and info['samples'] == 2 and pack.exists()
+    assert info['bytes'] < 200_000                      # no pictures inside
+    clone = ic.Library(str(tmp_path / 'empty'), pack=str(pack))
+    assert clone.listing() == [{'name': 'Pin LiPo', 'samples': 2, 'source': 'pack'}]
+    assert clone.match(scene(label(1), at=(100, 80), angle=-10))[0][0] == 'Pin LiPo'
+    assert clone.match(scene(label(7))) == []
+    ok, text = clone.delete('Pin LiPo')                 # the repo pack is read only here
+    assert not ok and 'banned_items.npz' in text
+
+
+def test_pack_and_local_together(tmp_path):
+    bg = scene()
+    a = ic.Library(str(tmp_path / 'a'))
+    a.add_sample('Pin LiPo', scene(label(1)), bg)
+    pack = tmp_path / 'banned_items.npz'
+    a.export_pack(str(pack))
+    lib = ic.Library(str(tmp_path / 'b'), pack=str(pack))
+    assert lib.add_sample('Hộp diêm', scene(label(5)), bg)[0]
+    assert lib.add_sample('Pin LiPo', scene(label(1), angle=6), bg)[0]
+    assert lib.listing() == [{'name': 'Hộp diêm', 'samples': 1, 'source': 'local'},
+                             {'name': 'Pin LiPo', 'samples': 2, 'source': 'pack+local'}]
+    assert [n for n, _ in lib.match(scene(label(5), at=(90, 60)))] == ['Hộp diêm']
+    again = tmp_path / 'new.npz'
+    assert lib.export_pack(str(again))['items'] == 2    # re-export keeps both
+    assert sorted(ic.load_pack(str(again))) == ['Hộp diêm', 'Pin LiPo']
+
+
+def test_missing_or_broken_pack(tmp_path):
+    assert ic.Library(str(tmp_path), pack=str(tmp_path / 'none.npz')).listing() == []
+    bad = tmp_path / 'bad.npz'
+    bad.write_bytes(b'not a zip')
+    lib = ic.Library(str(tmp_path), pack=str(bad))
+    assert lib.pack == {} and 'hỏng' in lib.pack_error
+
+
+def test_preview_does_not_save(tmp_path):
+    lib = ic.Library(str(tmp_path))
+    f = lib.preview(scene(label(1)), scene())
+    assert f['ok'] and len(f['pts']) == len(f['desc']) >= ic.MIN_KEYPOINTS
+    assert lib.listing() == [] and not any(tmp_path.iterdir())
+    assert lib.add_sample('Pin LiPo', scene(label(1)), features=f)[0]
+    assert not lib.preview(scene(), scene())['ok']      # nothing there: too few points

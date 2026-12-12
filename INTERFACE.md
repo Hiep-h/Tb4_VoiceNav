@@ -150,6 +150,17 @@ Web: `POST /api/audio/use {"use"}`, `POST /api/audio/test` (nhân viên trở l�
 `inspect_prepare_left`, `mobile_url`, và `pin` của đơn đang chạy / đang chờ (chỉ web, không có
 trong `/delivery/status`).
 
+## Vòng 27: gói vật cấm
+
+- `voice_person_perception/config/banned_items.npz` (cài vào `share/.../config/`): `meta` (JSON
+  UTF-8 dạng mảng uint8: `version`, `frame` = 250, `items: [{name, samples: [k]}]`) và với mỗi
+  mẫu `p<k>` (float32 N×2, toạ độ trên ảnh 250×250) + `d<k>` (uint8 N×32, ORB). Không có ảnh.
+- `item_check_node`: tham số `pack_file` (`auto` = gói của package, `''` = không dùng),
+  `export_file` (mặc định `~/.tb4_mission/banned_items.npz`); `/hri/item_check/request` thêm
+  `"action": "export"`; `/hri/banned_items` thêm `pack`, `pack_error`, `export_file`, và mỗi vật có
+  `source`: `pack` | `local` | `pack+local`.
+- Web: `POST /api/banned/export`, `GET /api/banned/pack.npz` (quản trị).
+
 ## `/asr_status` và `/asr_listen` (giao diện `voice_gui`)
 
 `/asr_status` (`std_msgs/String`, JSON), ví dụ:

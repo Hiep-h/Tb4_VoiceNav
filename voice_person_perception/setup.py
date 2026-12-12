@@ -13,7 +13,8 @@ setup(
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
         (os.path.join('share', package_name, 'launch'), glob('launch/*.launch.py')),
-        (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
+        (os.path.join('share', package_name, 'config'),
+         glob('config/*.yaml') + glob('config/*.npz')),     # round 27: banned_items.npz
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -46,6 +47,7 @@ setup(
             'qr_node = voice_person_perception.qr_node:main',
             'item_check_node = voice_person_perception.item_check_node:main',
             'robot_audio = voice_person_perception.robot_audio:main',
+            'item_teach = voice_person_perception.item_teach:main',
         ],
     },
 )

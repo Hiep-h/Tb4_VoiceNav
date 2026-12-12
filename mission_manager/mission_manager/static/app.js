@@ -153,14 +153,24 @@ function renderBanned() {
   let msg = t ? (t.text || '') : '';
   if (t && t.action === 'test' && !t.pending)
     msg = t.ok ? 'Thử: không thấy vật cấm' : `Thử: ${t.text}`;
-  $('#banned-msg').textContent = msg;
+  $('#banned-msg').replaceChildren(msg);
+  if (t && t.action === 'export' && t.ok && !t.pending) {
+    $('#banned-msg').append(' ', el('a', { href: `/api/banned/pack.npz?t=${t.t}`,
+      download: 'banned_items.npz' }, 'Tải banned_items.npz'),
+    ' → chép vào voice_person_perception/config/ rồi git add');
+  }
+  $('#banned-pack').textContent = b.pack_error ? `⚠ ${b.pack_error}`
+    : b.pack ? `Gói repo: ${b.pack}` : 'Chưa có gói repo (config/banned_items.npz)';
   const key = JSON.stringify(b.taught || []);
   if ($('#banned-list').dataset.key === key) return;
   $('#banned-list').dataset.key = key;
   $('#banned-list').replaceChildren(...(b.taught || []).map(it => {
     const del = el('button', { class: 'btn small ghost', type: 'button' }, 'Xóa');
     del.addEventListener('click', () => teach('delete', it.name));
-    return el('li', {}, el('span', {}, `${it.name} (${it.samples} mẫu)`), del);
+    const from = { pack: 'gói repo', local: 'máy này', 'pack+local': 'gói repo + máy này' };
+    const label = `${it.name} (${it.samples} mẫu · ${from[it.source] || 'máy này'})`;
+    if (it.source === 'pack') return el('li', {}, el('span', {}, label));   // read only here
+    return el('li', {}, el('span', {}, label), del);
   }));
   if (!(b.taught || []).length)
     $('#banned-list').replaceChildren(el('li', { class: 'muted' }, 'Chưa dạy vật nào'));
@@ -1348,6 +1358,7 @@ $('#btn-inspect')?.addEventListener('click', () => {
 });
 $('#btn-bg')?.addEventListener('click', () => teach('background'));
 $('#btn-banned-test')?.addEventListener('click', () => teach('test'));
+$('#btn-banned-export')?.addEventListener('click', () => teach('export'));
 $('#banned-form')?.addEventListener('submit', (ev) => {
   ev.preventDefault();
   const name = $('#banned-name').value.trim();

@@ -381,6 +381,18 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
             return Response(f.read(), media_type='image/jpeg',
                             headers={'Cache-Control': 'no-store'})
 
+    @app.get('/api/banned/pack.npz')
+    def banned_pack(actor: Actor = Depends(admin)):
+        """The pack item_check_node exported (round 27): put it in the repo as
+        voice_person_perception/config/banned_items.npz."""
+        path = (bridge.banned or {}).get('export_file')
+        if not path or not os.path.isfile(path):
+            raise HTTPException(404, 'Chưa xuất gói: bấm "Xuất gói" trước')
+        with open(path, 'rb') as f:
+            return Response(f.read(), media_type='application/octet-stream', headers={
+                'Content-Disposition': 'attachment; filename="banned_items.npz"',
+                'Cache-Control': 'no-store'})
+
     @app.post('/api/banned/{action}')
     async def banned_item(action: str, request: Request, actor: Actor = Depends(admin)):
         """Teach / delete / test banned items (item_check_node). Admin only."""

@@ -11,7 +11,9 @@
     {"action": "background"}                 teaching: picture WITHOUT the object
     {"action": "sample", "name": "Bật lửa"}  teaching: picture WITH the object (3-5 times,
                                              turned a little each time)
-    {"action": "delete", "name": "Bật lửa"}
+    {"action": "delete", "name": "Bật lửa"}  (only what was taught here, not the repo pack)
+    {"action": "export"}                     everything (pack + here) -> export_file, one
+                                             .npz to put in the repo (round 27)
 /hri/item_check/result: {"request_id", "action", "ok", "found": [{"name", "source",
     "score", "frames"}], "frames", "text"}
 /hri/banned_items (latched): {"taught": [{"name", "samples"}], "coco": {label: name}}
@@ -48,6 +50,10 @@ class ItemCheckNode(Node):
         self.declare_parameter('image_topic', '/oakd/rgb/preview/image_raw')
         self.declare_parameter('robot_ns', '')
         self.declare_parameter('items_dir', item_check.ITEMS_DIR)
+        # round 27: the repo pack (config/banned_items.npz): auto | '' (none) | a path
+        self.declare_parameter('pack_file', 'auto')
+        # the web's "Xuất gói" writes here (then download it / copy it into the repo)
+        self.declare_parameter('export_file', '~/.tb4_mission/' + item_check.PACK_NAME)
         self.declare_parameter('model', 'yolov8n.pt')      # the person detector's model
         self.declare_parameter('banned_coco', json.dumps(item_check.BANNED_COCO,
                                                          ensure_ascii=False))
@@ -61,7 +67,13 @@ class ItemCheckNode(Node):
         self.declare_parameter('prepare_s', 2.0)
         get = lambda name: self.get_parameter(name).value  # noqa: E731
         self.banned = json.loads(get('banned_coco'))
-        self.library = item_check.Library(get('items_dir'))
+        pack = str(get('pack_file') or '')
+        pack = item_check.default_pack() if pack == 'auto' else pack
+        self.library = item_check.Library(get('items_dir'), pack=pack or None)
+        if self.library.pack_error:
+            self.get_logger().error(self.library.pack_error)
+        elif self.library.pack:
+            self.get_logger().info(f'Gói vật cấm: {pack} ({len(self.library.pack)} vật)')
         self._model = None
         self._frame, self._frame_at = None, 0.0
         self._background, self._background_at = None, 0.0
@@ -212,6 +224,15 @@ class ItemCheckNode(Node):
                 ok, text = self.library.add_sample(req.get('name'), frame, bg)
                 self._reply(rid, action, ok, [], 1, text)
                 self._publish_items()
+            elif action == 'export':
+                path = os.path.expanduser(self.get_parameter('export_file').value)
+                try:
+                    info = self.library.export_pack(path)
+                    self._reply(rid, action, True, [], 0,
+                                f"Đã xuất {info['items']} vật, {info['samples']} mẫu "
+                                f"({info['bytes'] // 1024} KB) ra {path}")
+                except OSError as exc:
+                    self._reply(rid, action, False, [], 0, f'Không xuất được gói: {exc}')
             elif action == 'delete':
                 ok, text = self.library.delete(str(req.get('name', '')))
                 self._reply(rid, action, ok, [], 0, text)
@@ -228,7 +249,10 @@ class ItemCheckNode(Node):
 
     def _publish_items(self):
         self._items_pub.publish(String(data=json.dumps(
-            {'taught': self.library.listing(), 'coco': self.banned}, ensure_ascii=False)))
+            {'taught': self.library.listing(), 'coco': self.banned,
+             'pack': self.library.pack_path, 'pack_error': self.library.pack_error,
+             'export_file': os.path.expanduser(self.get_parameter('export_file').value)},
+            ensure_ascii=False)))
 
 
 def main(args=None):

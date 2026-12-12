@@ -809,7 +809,46 @@ ros2 launch mission_manager demo.launch.py stations_file:=$DEST gesture:=true ve
 3. Bấm **Thử nhận diện** với vật đó trước cam: phải ra "Thử: Phát hiện: Bật lửa". Thử thêm
    với hàng bình thường: phải ra "không thấy vật cấm".
 4. Xóa bằng nút "Xóa" cạnh tên. Mẫu nằm ở `~/.tb4_mission/banned_items/<tên>/` (ảnh `.jpg`
-   để xem lại, đặc trưng `.npz`), chép thư mục này sang laptop khác là dùng được.
+   để xem lại, đặc trưng `.npz`).
+5. Bấm **Xuất gói** → link **Tải banned_items.npz** → chép vào
+   `voice_person_perception/config/` của repo (xem dưới).
+
+**Dạy vật cấm ở nhà bằng webcam laptop, không cần robot** (vòng 27):
+
+```bash
+ros2 run voice_person_perception item_teach                     # webcam 0; hoặc --camera 2
+# không source ROS cũng được:
+cd ~/ros2_ws/src/tb4_voicenav/voice_person_perception && python3 -m voice_person_perception.item_teach
+```
+
+Cửa sổ có 2 nửa: trái là webcam với **khung vuông vàng** (đúng phần robot nhìn thấy: giữa ảnh,
+thu về 250×250 như camera OAK-D), phải là khung đó phóng to. Tên vật gõ ở terminal lúc mở
+(đổi bằng phím **R**).
+
+| Phím | Việc |
+|---|---|
+| **B** | Chụp nền: khung trống (để tách vật ra khỏi nền) |
+| **Space** | Chụp mẫu → **xem trước**: các điểm đặc trưng tìm được trên vật (xanh = Đạt, đỏ = Quá ít điểm) và số điểm |
+| **Y** / **Enter** | Giữ mẫu vừa xem (chỉ khi Đạt) |
+| **N** / **Esc** | Bỏ, chụp lại |
+| **T** | Bật / tắt thử nhận diện ngay trên khung (thêm `--yolo yolov8n.pt` để thử cả dao, kéo, chai…) |
+| **E** | Xuất **1 file** `voice_person_perception/config/banned_items.npz` (mọi vật: gói repo + dạy ở máy này) |
+| **Q** | Thoát |
+
+Cầm vật trong khung, cách webcam 25–40 cm, mỗi vật 3–5 mẫu (xoay một chút, mặt có chữ / hình
+về phía cam). Xong thì đẩy lên GitHub:
+
+```bash
+cd ~/ros2_ws/src/tb4_voicenav
+git add voice_person_perception/config/banned_items.npz      # ~50–100 KB / 10 vật, không có ảnh
+git commit -m "Thêm vật cấm" && git push
+```
+
+Máy khác `git pull` rồi `colcon build --packages-select voice_person_perception` là
+`item_check_node` tự nạp gói (log "Gói vật cấm: … (N vật)"), cộng với vật dạy riêng ở máy đó.
+Thẻ "Vật cấm" trên web ghi nguồn từng vật: **gói repo** / **máy này**. Vật trong gói repo không xóa
+trên web được: xóa bằng `item_teach` ở máy có mẫu gốc rồi xuất lại (hoặc xoá file gói).
+Chỉ xuất lại gói mà không mở webcam: `ros2 run voice_person_perception item_teach --export`.
 
 Giới hạn: vật dạy thêm được so bằng điểm đặc trưng (ORB), nên cần vật **có hình in, chữ, hoa
 văn** (bật lửa có nhãn, hộp pin, lọ có nhãn). Vật trơn một màu bị từ chối ngay lúc chụp mẫu

@@ -667,7 +667,7 @@ class Bridge:
         """Web: teach / delete / test a banned item (admin)."""
         if self.on_item_request is None:
             return {'ok': False, 'reason': 'Không gửi được tới item_check_node'}
-        if action not in ('background', 'sample', 'delete', 'test'):
+        if action not in ('background', 'sample', 'delete', 'test', 'export'):
             return {'ok': False, 'reason': f'Không hiểu {action}'}
         if action in ('sample', 'delete') and not str(name or '').strip():
             return {'ok': False, 'reason': 'Thiếu tên vật'}

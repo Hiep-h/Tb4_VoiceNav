@@ -13,6 +13,12 @@ Two layers, both on the laptop's CPU, run only when someone asks (button 3 at th
 
 A thing counts as found when it is seen in at least `min_frames` of the frames of one
 check (one bad frame does not refuse a parcel).
+
+Round 27: taught items come from two places, used together:
+- the pack in the repo, voice_person_perception/config/banned_items.npz (one small file of
+  ORB points only, made with item_teach.py on a laptop webcam or exported from the web,
+  pushed to GitHub so every clone knows the same items: source 'pack');
+- what was taught on this computer, ~/.tb4_mission/banned_items/<name>/ (source 'local').
 """
 
 from __future__ import annotations
@@ -31,6 +37,9 @@ BANNED_COCO = {'cup': 'cốc', 'wine glass': 'ly thủy tinh', 'bottle': 'chai',
 MIN_SCORE = 0.5
 MIN_INLIERS = 15
 MIN_KEYPOINTS = 40
+ROBOT_FRAME = 250            # the OAK-D preview the robot checks with (250x250, centre crop)
+PACK_NAME = 'banned_items.npz'
+PACK_VERSION = 1
 
 
 def _cv2():
@@ -59,6 +68,74 @@ def object_mask(frame, background, min_area=0.01):
     out = np.zeros(mask.shape, np.uint8)
     out[y:y + h, x:x + w] = 255
     return out
+
+
+def crop_robot_frame(frame, size=ROBOT_FRAME):
+    """Any camera picture -> what the robot sees: the centre square, scaled to size x size
+    (the OAK-D preview keeps the aspect ratio by cropping the middle)."""
+    cv2 = _cv2()
+    h, w = frame.shape[:2]
+    side = min(h, w)
+    y0, x0 = (h - side) // 2, (w - side) // 2
+    square = frame[y0:y0 + side, x0:x0 + side]
+    interp = cv2.INTER_AREA if side > size else cv2.INTER_CUBIC
+    return cv2.resize(square, (size, size), interpolation=interp)
+
+
+def save_pack(path, items):
+    """{name: [(pts, desc)]} -> one compressed .npz (no pictures): meta JSON + arrays."""
+    meta = {'version': PACK_VERSION, 'frame': ROBOT_FRAME, 'saved': time.time(),
+            'items': []}
+    arrays = {}
+    k = 0
+    for name in sorted(items):
+        entry = {'name': name, 'samples': []}
+        for pts, desc in items[name]:
+            arrays[f'p{k}'] = np.asarray(pts, np.float32)
+            arrays[f'd{k}'] = np.asarray(desc, np.uint8)
+            entry['samples'].append(k)
+            k += 1
+        meta['items'].append(entry)
+    arrays['meta'] = np.frombuffer(json.dumps(meta, ensure_ascii=False).encode(), np.uint8)
+    path = os.path.expanduser(path)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    tmp = path + '.tmp.npz'
+    np.savez_compressed(tmp, **arrays)
+    os.replace(tmp, path)
+    return {'items': len(meta['items']), 'samples': k, 'bytes': os.path.getsize(path)}
+
+
+def load_pack(path):
+    """-> {name: [(pts, desc)]}; {} when there is no file. A broken file raises ValueError."""
+    path = os.path.expanduser(path or '')
+    if not path or not os.path.isfile(path):
+        return {}
+    try:
+        with np.load(path, allow_pickle=False) as d:
+            meta = json.loads(bytes(d['meta']).decode())
+            return {e['name']: [(d[f'p{k}'], d[f'd{k}']) for k in e['samples']]
+                    for e in meta.get('items', [])}
+    except (KeyError, OSError, ValueError, zipfile_error()) as exc:
+        raise ValueError(f'Gói vật cấm {path} hỏng: {exc}') from exc
+
+
+def zipfile_error():
+    import zipfile
+    return zipfile.BadZipFile
+
+
+def default_pack():
+    """config/banned_items.npz of the installed package, else of this source tree."""
+    try:
+        from ament_index_python.packages import get_package_share_directory
+        path = os.path.join(get_package_share_directory('voice_person_perception'),
+                            'config', PACK_NAME)
+        if os.path.isfile(path):
+            return path
+    except Exception:  # noqa: BLE001 - no ROS / not installed: the repo copy
+        pass
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        'config', PACK_NAME)
 
 
 def center_mask(frame, keep=0.6):
@@ -110,15 +187,36 @@ class Orb:
 
 
 class Library:
-    """Taught banned items: <dir>/<name>/sample_*.npz (+ .jpg to look at)."""
+    """Taught banned items: <dir>/<name>/sample_*.npz (+ .jpg to look at), plus the
+    repo pack (read only here; made again with export_pack)."""
 
-    def __init__(self, directory=ITEMS_DIR):
+    def __init__(self, directory=ITEMS_DIR, pack=None):
         self.dir = os.path.expanduser(directory)
+        self.pack_path = os.path.expanduser(pack) if pack else None
         self.orb = Orb()
-        self.items = {}                  # name -> [(pts, desc)]
+        self.items = {}                  # name -> [(pts, desc)] taught here (local)
+        self.pack = {}                   # name -> [(pts, desc)] from the repo pack
+        self.pack_error = None
         self.reload()
 
+    def all_items(self):
+        """pack + local, same name: samples of both."""
+        out = {n: list(s) for n, s in self.pack.items()}
+        for n, s in self.items.items():
+            out.setdefault(n, []).extend(s)
+        return out
+
+    def export_pack(self, path):
+        """Everything known (pack + local) -> one file for the repo."""
+        return save_pack(path, self.all_items())
+
     def reload(self):
+        self.pack, self.pack_error = {}, None
+        if self.pack_path:
+            try:
+                self.pack = load_pack(self.pack_path)
+            except ValueError as exc:
+                self.pack_error = str(exc)
         self.items = {}
         if not os.path.isdir(self.dir):
             return
@@ -135,7 +233,12 @@ class Library:
                 self.items[name] = samples
 
     def listing(self):
-        return [{'name': n, 'samples': len(s)} for n, s in sorted(self.items.items())]
+        out = []
+        for n in sorted(set(self.items) | set(self.pack)):
+            src = '+'.join(x for x, d in (('pack', self.pack), ('local', self.items)) if n in d)
+            out.append({'name': n, 'samples': len(self.items.get(n, [])) +
+                        len(self.pack.get(n, [])), 'source': src})
+        return out
 
     def _folder(self, name):
         """-> (clean name, folder inside self.dir) or (None, None) (R24.5: no '..', '/')."""
@@ -148,21 +251,31 @@ class Library:
             return None, None
         return name, folder
 
-    def add_sample(self, name, frame, background=None):
-        """-> (ok, message). The object = what differs from `background` (taken without
-        it), else the middle of the picture."""
-        cv2 = _cv2()
-        name, folder = self._folder(name)
-        if name is None:
-            return False, 'Tên vật không hợp lệ'
+    def preview(self, frame, background=None):
+        """Features a sample of this picture would keep, without saving:
+        {'pts', 'desc', 'mask', 'how', 'ok', 'text'} (item_teach shows them first)."""
         mask = object_mask(frame, background)
         how = 'so với ảnh nền'
         if mask is None:
             mask, how = center_mask(frame), 'giữa ảnh (chưa có ảnh nền hoặc không thấy khác)'
         pts, desc = self.orb.features(frame, mask)
-        if len(desc) < MIN_KEYPOINTS:
-            return False, (f'Chỉ có {len(desc)} điểm đặc trưng: vật trơn quá hoặc xa quá, '
-                           'đưa gần hơn / mặt có chữ, hình về phía camera')
+        ok = len(desc) >= MIN_KEYPOINTS
+        text = (f'{len(desc)} điểm đặc trưng ({how})' if ok else
+                f'Chỉ có {len(desc)} điểm đặc trưng: vật trơn quá hoặc xa quá, '
+                'đưa gần hơn / mặt có chữ, hình về phía camera')
+        return {'pts': pts, 'desc': desc, 'mask': mask, 'how': how, 'ok': ok, 'text': text}
+
+    def add_sample(self, name, frame, background=None, features=None):
+        """-> (ok, message). The object = what differs from `background` (taken without
+        it), else the middle of the picture. `features`: a preview() already looked at."""
+        cv2 = _cv2()
+        name, folder = self._folder(name)
+        if name is None:
+            return False, 'Tên vật không hợp lệ'
+        f = features or self.preview(frame, background)
+        if not f['ok']:
+            return False, f['text']
+        pts, desc, mask, how = f['pts'], f['desc'], f['mask'], f['how']
         os.makedirs(folder, exist_ok=True)
         stem = os.path.join(folder, f'sample_{int(time.time() * 1000)}')
         np.savez(stem + '.npz', pts=pts, desc=desc)
@@ -177,6 +290,9 @@ class Library:
         if name is None:
             return False, 'Tên vật không hợp lệ'
         if name not in self.items and not os.path.isdir(folder):
+            if name in self.pack:
+                return False, (f'"{name}" nằm trong gói của repo ({PACK_NAME}): xoá bằng '
+                               'item_teach rồi xuất lại gói')
             return False, f'Không có vật "{name}"'
         shutil.rmtree(folder, ignore_errors=True)
         self.items.pop(name, None)
@@ -184,11 +300,12 @@ class Library:
 
     def match(self, frame, min_inliers=MIN_INLIERS):
         """[(name, inliers)] of taught items seen in this frame (best sample each)."""
-        if not self.items:
+        known = self.all_items()
+        if not known:
             return []
         query = self.orb.features(frame)
         out = []
-        for name, samples in self.items.items():
+        for name, samples in known.items():
             best = max(self.orb.inliers(s, query) for s in samples)
             if best >= min_inliers:
                 out.append((name, best))

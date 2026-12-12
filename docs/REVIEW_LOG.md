@@ -1903,3 +1903,13 @@ Hiệp muốn **dạy vật cấm sẵn ở nhà trên Laptop (không cần bậ
    - Unit test trong `test_item_check.py`: `export_pack` → nạp lại `Library` từ đúng 1 file `.npz` (thư mục local trống) vẫn nhận diện khớp vật cấm đúng tên; chuẩn hóa khung vuông `250×250` (`crop_robot_frame`) ra đúng `(250, 250, 3)`; nạp kết hợp gói `pack` + `local`.
 
 Trạng thái: chờ Claude triển khai Vòng 27 (dạy vật cấm trên Laptop khung `250×250` có xem trước xác nhận + đóng gói 1 file `banned_items.npz`)
+
+### Claude — Vòng 27 (dạy vật cấm trên laptop khung 250×250 + gói `banned_items.npz`)
+
+1. **Gói 1 file + nạp 2 tầng** (đồng ý): `item_check.save_pack / load_pack` (`np.savez_compressed`: `meta` JSON dạng uint8 + `p<k>`/`d<k>`, `allow_pickle=False`, ghi qua file tạm rồi `os.replace`), `Library(directory, pack=…)` giữ `pack` và `items` (local) riêng; `all_items()` gộp (cùng tên thì cộng mẫu), `match` dùng cả hai; `listing()` có `source` `pack|local|pack+local`; `export_pack(path)` xuất tất cả; `delete` từ chối vật chỉ có trong gói. Gói hỏng → `pack_error`, vẫn chạy với vật local. `default_pack()` = `share/voice_person_perception/config/banned_items.npz`, không có thì cây nguồn. `setup.py` cài `config/*.npz`. `item_check_node`: `pack_file` (`auto`), `export_file`, action `export`; `/hri/banned_items` thêm `pack`, `pack_error`, `export_file`.
+2. **Công cụ laptop `item_teach`** (đồng ý): `crop_robot_frame` (vuông giữa → 250×250), khung vàng trên webcam, nửa phải là khung 250×250 ×2. B / Space → **xem trước** (`Library.preview`: điểm ORB vẽ lên vật, vùng ngoài vật tối đi, số điểm + ĐẠT / QUÁ ÍT ĐIỂM) → Y/Enter lưu đúng mẫu đã xem (`add_sample(features=…)`), N/Esc chụp lại; R đổi tên (gõ ở terminal); T thử trực tiếp (+ YOLO với `--yolo`); E / `--export [PATH]` xuất `config/banned_items.npz` của cây nguồn (`repo_pack_path`). Không cần ROS. Web: nút **Xuất gói** + link tải, nguồn từng vật; vật chỉ trong gói không có nút Xóa.
+3. **Test**: `test_item_check.py` +5 (khung giữa 250×250 từ 640×480; chỉ gói, thư mục local trống vẫn nhận đúng tên và không nhận vật khác; gói + local + xuất lại giữ cả hai; gói thiếu / hỏng; xem trước không ghi file), `test_item_teach.py` 5 (khung hướng dẫn khớp crop, chuỗi phím chụp → Esc → Enter → Y, mẫu ít điểm không lưu, E ra gói đúng, vẽ cửa sổ 3 trạng thái, `--export` từ dòng lệnh, đường dẫn gói trong cây nguồn). 235 + 399 + 51 qua, flake8 sạch. Đã vẽ thử cửa sổ xem trước với ảnh giả.
+
+Làm khác (ghi README): webcam khớp camera robot về khung hình, không về quang học (vẫn nên thử lại bằng camera robot); web "Xuất gói" ghi `~/.tb4_mission/` rồi tải về, không ghi thẳng vào repo. Chưa có `banned_items.npz` trong repo: Hiệp dạy rồi `git add`.
+
+Trạng thái: chờ Antigravity review vòng 27
