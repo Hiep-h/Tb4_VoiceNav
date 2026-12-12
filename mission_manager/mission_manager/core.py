@@ -249,7 +249,8 @@ class MissionCore:
                  dock_station=None, low_battery_pct=15.0, resume_battery_pct=30.0,
                  dock_when_idle_s=0.0, task_timeout_s=90.0, approach_stop_distance_m=1.2,
                  verify_recipient=False, camera_on_demand=False, complete_on_verify=False,
-                 dock_after_delivery=False, dock_after_delivery_s=10.0, inspect_item=False):
+                 dock_after_delivery=False, dock_after_delivery_s=10.0, inspect_item=False,
+                 inspect_prepare_s=2.0):
         if voice_policy not in VOICE_POLICIES:
             raise ValueError(f'voice_policy phải là {VOICE_POLICIES}')
         self.clock = clock
@@ -334,6 +335,7 @@ class MissionCore:
         self._dock_after = None             # time from which the trip home may start
         # inspect_item: at the pickup the goods are checked (button 3) before they may go
         self.inspect_item = inspect_item
+        self.inspect_prepare_s = max(0.0, float(inspect_prepare_s))
         self.inspection = None              # {'request_id', 'order', 'sent_at'}
         self.inspection_last = None         # last answer, for the web
         self.verify = {'warned_at': -1e9, 'reminded_at': -1e9, 'near_since': None,
@@ -947,9 +949,12 @@ class MissionCore:
         self._nav_seq += 1
         check_id = f'check-{self.session}-{self._nav_seq:04d}'
         self.inspection = {'request_id': check_id, 'order': order.delivery_id, 'sent_at': now}
-        self.outbox.append({'action': 'ITEM_CHECK', 'request_id': check_id})
+        # round 26: the camera waits prepare_s so the goods can be held up after the press
+        self.outbox.append({'action': 'ITEM_CHECK', 'request_id': check_id,
+                            'prepare_s': self.inspect_prepare_s})
         self._event(order, f'Kiểm tra hàng ({actor.label})')
-        self._say('Đang kiểm tra hàng.')
+        self._say('Mời đưa hàng trước camera.' if self.inspect_prepare_s > 0
+                  else 'Đang kiểm tra hàng.')
         return response(rid, ACCEPTED, 'Đang kiểm tra hàng', order.delivery_id)
 
     def on_item_check(self, msg):
@@ -1118,7 +1123,11 @@ class MissionCore:
             if order.state == TO_PICKUP:
                 order.state = WAIT_LOADING
                 self._event(order, f'Đã tới trạm {order.source}, chờ bỏ hàng lên')
-                self._say(f'Đã tới trạm {order.source}. Mời bỏ hàng lên robot.{later}')
+                if order.inspect_required:
+                    self._say(f'Đã tới trạm {order.source}. Mời bấm nút 3 rồi đưa hàng '
+                              'trước camera để kiểm tra.')
+                else:
+                    self._say(f'Đã tới trạm {order.source}. Mời bỏ hàng lên robot.{later}')
             else:
                 order.state = WAIT_UNLOADING
                 self._event(order, f'Đã tới trạm {order.destination}, chờ nhận hàng')
@@ -1631,6 +1640,8 @@ class MissionCore:
             'camera_on_demand': self.camera_on_demand,
             'camera_request': self.camera_request(),
             'inspecting': self.inspection is not None,
+            'inspect_prepare_left': None if self.inspection is None else round(max(
+                0.0, self.inspect_prepare_s - (self.clock() - self.inspection['sent_at'])), 1),
             'inspection_last': self.inspection_last,
             'auto_confirm_s': self.auto_confirm_s,
             'estop': self.estop,
@@ -1648,7 +1659,8 @@ class MissionCore:
 AUTO_HOLD_S = 3.0      # auto-confirm: seconds after the person at the tray stepped back
 VERIFY_REMIND_AFTER_S = 3.0    # someone at the tray without the code that long: remind
 VERIFY_REMIND_EVERY_S = 10.0
-INSPECT_TIMEOUT_S = 12.0  # no answer from item_check_node: say so, do not hang (R24.6)
+INSPECT_TIMEOUT_S = 14.0  # no answer from item_check_node (incl. inspect_prepare_s): say so
+INSPECT_PREPARE_S = 2.0   # round 26: button 3 first, then 2 s to hold the goods up
 CAMERA_ON_S = 60.0     # button 4 at a station: camera on for this long
 THANK_EVERY_S = 15.0   # "Cảm ơn bạn" when people make way: at most this often
 BLOCK_ASK_AGAIN_S = 8.0     # still blocked: ask once more

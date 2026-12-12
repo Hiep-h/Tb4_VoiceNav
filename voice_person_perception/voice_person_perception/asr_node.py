@@ -142,7 +142,11 @@ class AsrNode(Node):
                                  silero_threshold=float(get('silero_threshold')),
                                  silero_model=str(get('silero_model')), **vad_kwargs)
         except (RuntimeError, ValueError) as exc:
-            log.error(f'Không dùng được vad={get("vad")}: {exc}. Dùng vad=energy.')
+            if get('vad') == 'silero':          # round 26: default, may not be installed
+                log.warn(f'vad=silero chưa dùng được ({exc}) → dùng energy. Cài: '
+                         'pip install onnxruntime silero-vad')
+            else:
+                log.error(f'Không dùng được vad={get("vad")}: {exc}. Dùng vad=energy.')
             self._vad = make_vad('energy', TARGET_RATE, **vad_kwargs)
         self._denoise = bool(get('denoise'))
         self._denoise_strength = float(get('denoise_strength'))

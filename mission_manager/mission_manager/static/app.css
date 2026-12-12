@@ -174,6 +174,16 @@ label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .map-wrap { position: relative; width: 100%; aspect-ratio: 4 / 3; background: var(--grey-soft);
   border-radius: 10px; overflow: hidden; }
 #map { width: 100%; height: 100%; display: block; }
+.prox-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.prox-ramp { display: inline-block; width: 56px; height: 10px; border-radius: 3px;
+  background: linear-gradient(90deg, rgba(245,179,1,.25), rgba(231,112,16,.6), rgba(217,45,32,.75)); }
+.dlg-mobile { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card);
+  color: var(--ink); max-width: 340px; text-align: center; padding: 18px 20px; }
+.dlg-mobile h2 { margin: 0 0 6px; font-size: 18px; }
+.dlg-mobile::backdrop { background: rgba(0,0,0,.4); }
+.dlg-qr { background: #fff; border-radius: 8px; padding: 8px; display: inline-block; }
+.dlg-qr img { image-rendering: pixelated; display: block; }
+.mobile-url { font-size: 15px; word-break: break-all; }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 13px; color: var(--muted); }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
 .dot.robot { background: #1f5fbf; }

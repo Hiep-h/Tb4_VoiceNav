@@ -788,15 +788,15 @@ ros2 launch mission_manager demo.launch.py stations_file:=$DEST gesture:=true ve
 
 | Bước | Người làm | Robot |
 |---|---|---|
-| 1 | Robot tới trạm lấy. Màn hình: "KIEM TRA HANG / Dua hang truoc cam / roi bam nut 3" | — |
-| 2 | Cầm hàng trước camera, cách 25–40 cm, **bấm nút 3** | "Đang kiểm tra hàng", chụp 3–5 ảnh trong ~1,5 s |
+| 1 | Robot tới trạm lấy: "Đã tới trạm A. Mời bấm nút 3 rồi đưa hàng trước camera để kiểm tra." Màn hình "KIEM TRA HANG / Bam nut 3 roi dua / hang truoc cam" | — |
+| 2 | **Bấm nút 3** (hoặc nút "Kiểm tra hàng" trên web), rồi đưa hàng trước camera, cách 25–40 cm | "Mời đưa hàng trước camera.", màn hình "Chup sau 2s...", chờ 2 s (vòng 26) rồi chụp 3–5 ảnh trong ~1,5 s |
 | 3a | — | Có vật cấm: "Phát hiện vật không được phép giao: dao. Robot từ chối nhận hàng." Màn hình "KHONG DUOC GIAO!", web hiện tên + ảnh. Đổi hàng, bấm nút 3 lại |
 | 3b | — | Hợp lệ: "Hàng hợp lệ. Mời bỏ hàng lên khay rồi bấm nút 4 rồi giơ ngón cái" |
 | 4 | Bỏ hàng lên, **nút 4 → 👍** (hoặc nút 3 lần nữa, hoặc nói "đã bỏ hàng lên") | Chở đi |
 
 - Chưa kiểm tra thì robot **không đi**: nút 4, 👍, giọng nói, nút "Đã bỏ hàng" của nhân viên
   và tự xác nhận đều bị từ chối. Chỉ **quản trị** trên web cho đi được (ghi vào lịch sử đơn).
-- Camera / `item_check_node` không trả lời trong 12 s: robot nói "Không kiểm tra được hàng:
+- Camera / `item_check_node` không trả lời trong 14 s: robot nói "Không kiểm tra được hàng:
   camera không trả lời", bấm nút 3 để thử lại. Không bao giờ kẹt ở "DANG KIEM TRA".
 - Robot tự nhận: cốc, ly thủy tinh, chai, kéo, dao (YOLOv8 COCO, đổi bằng tham số `banned_coco`
   của `item_check_node`, dạng JSON `{"knife": "dao"}`). Phải thấy ở ít nhất 2 ảnh mới tính.
@@ -926,3 +926,45 @@ Không muốn dùng dịch vụ nền: bỏ `setup`, dùng `copy ubuntu@<IP>` r�
   loa trên Pi (`alsamixer`, chọn card USB).
 - Tiếng nhận dạng bị đứt quãng: wifi mất gói (micro dùng BEST_EFFORT để không nghẽn). Lại gần
   router hoặc dùng mạng 5 GHz.
+
+---
+
+## 18. Trang điện thoại, vùng tránh người trên bản đồ, định vị lại trên dock (vòng 26)
+
+**Trang điện thoại `/m`** cho người gửi / người nhận (không có bản đồ, nhật ký, cài đặt):
+
+1. Trên trang quản trị bấm **📱 Trang điện thoại** (thanh trên cùng): hiện mã QR của
+   `http://<IP laptop>:8080/m`. Terminal cũng in dòng "Trang gửi / nhận hàng (điện thoại)".
+2. Người dùng quét bằng camera điện thoại (cùng wifi với laptop). Có đăng nhập thì đăng nhập
+   bằng tài khoản nhân viên.
+3. Trang có 3 phần:
+   - **Gửi hàng**: chọn trạm lấy, trạm giao, tên người nhận (không bắt buộc), bấm Gửi đơn.
+     Nút 🎤 dùng nhận dạng giọng của trình duyệt (Chrome Android, Safari): điền sẵn trạm, kiểm tra rồi bấm Gửi đơn.
+   - **Theo dõi**: 4 bước Đang tới lấy → Chờ bỏ hàng → Đang giao → Đã tới nơi, kèm câu hướng dẫn.
+   - **Mã nhận hàng** (khi `verify:=true`): mã QR to nền trắng + PIN 4 số. Ở trạm giao: đưa mã
+     trước camera robot; không quét được thì nhập PIN vào ô rồi bấm Xác nhận.
+
+Điện thoại nhớ đơn mình vừa gửi. Người nhận chưa gửi đơn nào thì thấy đơn robot đang chạy.
+
+**Vùng tránh người trên bản đồ web** (khi `proxemics:=true`): quanh mỗi người có vùng màu vàng →
+đỏ, đúng lớp chi phí Nav2 đang dùng (`/proxemics_grid`). Người hiện bằng biểu tượng người + khoảng
+cách; người đang đi có mũi tên hướng đi. Ô **Vùng tránh người** dưới bản đồ để bật / tắt khi chụp
+báo cáo (trình duyệt nhớ lựa chọn).
+
+**Định vị lại trên dock**:
+
+- Tự động (khi `localize_on_dock:=true`, mặc định ở demo): robot bị nhấc lên rồi được đặt lại
+  vào dock → robot tự dò lại vị trí bằng laser (~2 s), nói "Đã lấy lại vị trí trên dock." và
+  dải cảnh báo "Robot vừa bị nhấc lên" biến mất. Không chạy khi đang có đơn.
+- Bằng tay: khi robot nằm trên dock, bấm **Định vị lại trên dock** (dải cảnh báo, hoặc dưới bản
+  đồ). Không thành công thì web ghi lý do (vd. "khớp tường 52% < 60%"), đặt vị trí bằng tay.
+
+**Giọng nói mặc định chuẩn hơn** (vòng 26): `demo.launch.py` giờ bật sẵn `denoise:=true`,
+`vad:=silero` (chưa cài thì log 1 dòng và tự dùng `energy`), `whisper_prompt:=true`. Cài
+Silero một lần cho phòng ồn: `pip install onnxruntime silero-vad`.
+
+Mẹo đặt tên trạm: 2–3 âm tiết, khác hẳn nhau ("trạm một", "khu B", "bếp", "bàn thầy"). Tên một
+chữ cái ("trạm B") hay bị nghe thành "trạm bờ". File mẫu `destinations.yaml` có sẵn "trạm một …
+trạm bốn" và "khu A … khu D". Mạng yếu hoặc Google nghe sai nhiều: chạy Whisper trên laptop
+`backend:=whisper` (lần đầu tải model vài phút).
+

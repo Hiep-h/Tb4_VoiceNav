@@ -167,6 +167,7 @@ class MissionManagerNode(Node):
         p('dock_after_delivery_s', 10.0)      # time to take the goods off first
         # check the goods for things not allowed at the pickup (button 3, item_check_node)
         p('inspect_item', False)
+        p('inspect_prepare_s', 2.0)           # round 26: button 3, then 2 s, then pictures
         # round 25B: microphone / speaker on the robot or the laptop ('' = leave as launched)
         p('robot_audio', '')
         p('max_queue', 10)
@@ -259,7 +260,8 @@ class MissionManagerNode(Node):
             complete_on_verify=_bool(get('complete_on_verify')),
             dock_after_delivery=_bool(get('dock_after_delivery')),
             dock_after_delivery_s=float(get('dock_after_delivery_s')),
-            inspect_item=_bool(get('inspect_item')))
+            inspect_item=_bool(get('inspect_item')),
+            inspect_prepare_s=float(get('inspect_prepare_s')))
         default_source = str(get('default_source') or '').strip().upper()
         self.bridge = Bridge(core, self.store, parser=make_parser(self._stations_path),
                              publish=self._publish,
@@ -319,6 +321,21 @@ class MissionManagerNode(Node):
         map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(OccupancyGrid, R(get('map_topic')), self._on_map, map_qos)
+        # round 26: Nav2's proxemics layer and the people it is drawn around, on the web map
+        self.create_subscription(
+            OccupancyGrid, R('/proxemics_grid'),
+            lambda m: self.bridge.set_proxemics_grid(
+                m.data, m.info.width, m.info.height, m.info.resolution,
+                m.info.origin.position.x, m.info.origin.position.y), map_qos)
+        try:
+            from map_msgs.msg import OccupancyGridUpdate
+            self.create_subscription(
+                OccupancyGridUpdate, R('/proxemics_grid_updates'),
+                lambda m: self.bridge.patch_proxemics(m.x, m.y, m.width, m.height, m.data), 10)
+        except ImportError:                 # no map_msgs: the full grid every 2 s still works
+            pass
+        self.create_subscription(String, R('/proxemics/people'),
+                                 self._json(self.bridge.proxemics_people), 10)
         self.create_subscription(String, '/asr_status', self._json(self.bridge.feed_asr_status),
                                  10)
         # the robot's wifi IP, as on its screen (TurtleBot 4 publishes <ns>/ip)
@@ -341,6 +358,11 @@ class MissionManagerNode(Node):
             self.get_logger().warn('Không có tf2_ros: web không hiện vị trí robot')
 
         self._setup_localize(get('map_frame'))
+        # round 26: dock_localize again from the web, and by itself when a lifted robot is
+        # put back on the dock (only where dock_localize is used: demo localize_on_dock)
+        self._dock_proc = None
+        self.bridge.on_dock_localize = self._start_dock_localize
+        self.bridge.dock_relocalize = _bool(get('dock_localize'))
         self.create_timer(3.0, self._poll_nav2)
 
         self.create_timer(0.5, self.bridge.tick)
@@ -394,7 +416,8 @@ class MissionManagerNode(Node):
         self.get_logger().info(
             f'\n{line}\n  GIAO DIỆN ĐIỀU KHIỂN ROBOT\n'
             f'  Máy này:                    {local}\n'
-            f'  Máy khác / điện thoại cùng wifi: {lan}\n{line}')
+            f'  Máy khác / điện thoại cùng wifi: {lan}\n'
+            f'  Trang gửi / nhận hàng (điện thoại): {lan}/m\n{line}')
         self.get_logger().info(
             f'Trạm từ {self._stations_path}; lệnh thoại: {self.bridge.core.voice_policy}; '
             f"{'cần đăng nhập' if self._require_login else 'không cần đăng nhập'}")
@@ -452,6 +475,35 @@ class MissionManagerNode(Node):
                                          map_frame=map_frame, ns=self._ns)
         self.bridge.on_localize = self._localize_switch
         self.create_timer(0.25, self._localize_tick)
+
+    def _start_dock_localize(self):
+        """ros2 run robot_bringup dock_localize (same node as at start-up), in a thread."""
+        import subprocess
+        cmd = ['ros2', 'run', 'robot_bringup', 'dock_localize', '--ros-args',
+               '-p', f'robot_ns:={self._ns or "none"}',
+               '-p', f'stations_file:={self._stations_path}', '-p', 'timeout_s:=30.0',
+               '-p', 'use_sim_time:=' + ('true' if _bool(self.get_parameter(
+                   'use_sim_time').value) else 'false')]
+
+        def run():
+            try:
+                self._dock_proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                                   stderr=subprocess.STDOUT, text=True)
+                out, _ = self._dock_proc.communicate(timeout=60)
+                code = self._dock_proc.returncode
+            except subprocess.TimeoutExpired:
+                self._dock_proc.kill()
+                out, code = 'quá 60 s', 1
+            except OSError as exc:
+                out, code = str(exc), 1
+            finally:
+                self._dock_proc = None
+            lines = [ln.strip() for ln in (out or '').splitlines() if ln.strip()]
+            last = lines[-1][-160:] if lines else ''
+            for ln in lines[-6:]:
+                self.get_logger().info(f'dock_localize: {ln[-200:]}')
+            self.bridge.dock_localize_done(code == 0, last)
+        threading.Thread(target=run, daemon=True, name='dock_localize').start()
 
     def _localize_switch(self, on, near=None):
         if not on:
@@ -641,7 +693,8 @@ class MissionManagerNode(Node):
                 self._cancel_dock()
             elif action == 'ITEM_CHECK':
                 self._item_pub.publish(String(data=dumps({
-                    'request_id': cmd['request_id'], 'action': 'check'})))
+                    'request_id': cmd['request_id'], 'action': 'check',
+                    'prepare_s': cmd.get('prepare_s', 0.0)})))
             else:
                 self._nav_pub.publish(String(data=dumps(cmd)))
                 self.get_logger().info(f'→ Navigation Client: {cmd}')

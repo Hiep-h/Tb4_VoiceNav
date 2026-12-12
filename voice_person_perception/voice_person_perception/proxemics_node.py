@@ -9,6 +9,10 @@ Publishes nav_msgs/OccupancyGrid <ns>/proxemics_grid (same size/origin/resolutio
 a StaticLayer named proxemics_layer (robot_bringup nav_params.add_proxemics). The costs
 are in proxemics.py.
 
+Also <ns>/proxemics/people (std_msgs/String JSON, rate_hz, round 26): the people it costs
+around, {"stamp", "people": [{"x", "y", "vx", "vy"}]} in the map frame, for the web map
+(person icon + walking direction).
+
 People are placed on the map from the robot pose (TF map -> base_link) and the
 detection's distance / bearing, like the web map does. Someone not seen for ttl_s is
 dropped.
@@ -69,6 +73,7 @@ class ProxemicsNode(Node):
         self.create_subscription(String, contract.PERSON_TOPIC, self._on_persons, 10)
         topic = R(get('grid_topic'))
         self._pub = self.create_publisher(OccupancyGrid, topic, latched)
+        self._people_pub = self.create_publisher(String, R('/proxemics/people'), 10)
         try:
             from map_msgs.msg import OccupancyGridUpdate
             self._Update = OccupancyGridUpdate
@@ -122,6 +127,10 @@ class ProxemicsNode(Node):
         now = self.get_clock().now().nanoseconds * 1e-9      # sim time in Gazebo
         people = self._tracks.update(now, self._seen)
         self._seen = []
+        self._people_pub.publish(String(data=json.dumps({
+            'stamp': now, 'people': [{'x': round(x, 3), 'y': round(y, 3),
+                                      'vx': round(vx, 3), 'vy': round(vy, 3)}
+                                     for x, y, vx, vy in people]})))
         _, window = proxemics.render(self._meta, people, self._p, out=self._grid)
         if self._upd is None or now - self._full_at >= self._full_period:
             self._full_at = now

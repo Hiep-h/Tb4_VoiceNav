@@ -61,6 +61,10 @@ let pollTimer = null;
 let camTimer = null;
 const keys = {};          // last rendered key per list, to keep user edits in selects
 const mapImg = { version: null, img: null };
+// round 26: Nav2's proxemics layer over the map (proxemics_node), on / off per browser
+const proxImg = { version: null, img: null, box: null };
+let proxOn = true;
+try { proxOn = localStorage.getItem('tb4-prox') !== 'off'; } catch (e) { /* private mode */ }
 
 /* ---------- helpers ---------- */
 
@@ -116,9 +120,11 @@ function renderInspect(o) {
   if (!show) return;
   const last = snap.inspection_last;
   const mine = last && last.order === o.delivery_id;
-  let text = 'Chưa kiểm tra hàng: đưa hàng trước camera rồi bấm nút 3 (hoặc nút dưới)';
+  let text = 'Chưa kiểm tra hàng: bấm nút 3 (hoặc nút dưới) rồi đưa hàng trước camera';
   let kind = '';
   if (o.inspected) { text = 'Hàng hợp lệ ✓'; kind = 'ok'; }
+  else if (snap.inspecting && snap.inspect_prepare_left > 0)
+    text = `Đưa hàng trước camera, chụp sau ${Math.ceil(snap.inspect_prepare_left)}${NBSP}s…`;
   else if (snap.inspecting) text = 'Đang kiểm tra hàng…';
   else if (mine && last.found && last.found.length) {
     text = 'KHÔNG ĐƯỢC GIAO: ' + last.found.map(f => f.name).join(', ') + '. Đổi hàng rồi kiểm tra lại.';
@@ -627,6 +633,7 @@ function renderLocalize() {
   // Nav2 that takes no goal: say so, not "the station is blocked"
   $('#wheels-banner').hidden = snap.wheels !== false;
   $('#moved-banner').hidden = !snap.moved;
+  renderDockLocalize();
   const bad = snap.nav2 && snap.nav2 !== 'active';
   $('#nav2-banner').hidden = !bad;
   if (bad) {
@@ -693,6 +700,30 @@ function renderInterrupted() {
   $('#interrupted-text').textContent =
     `Chương trình khởi động lại khi đang chạy: ${parts.join('; ')}. Đã đóng là thất bại.`;
 }
+
+// round 26: dock_localize again (laser fit around the dock pose) from the web
+function renderDockLocalize() {
+  const d = snap.dock_localize || {};
+  const docked = !!(snap.power && snap.power.docked);
+  const show = !!d.available && docked && isOperator();
+  $('#dock-loc-row').hidden = !show;
+  $('#btn-dock-loc-banner').hidden = !show;
+  for (const b of [$('#btn-dock-loc'), $('#btn-dock-loc-banner')]) {
+    b.disabled = !!d.running;
+    b.textContent = d.running ? 'Đang định vị…' : 'Định vị lại trên dock';
+  }
+  const last = d.last;
+  $('#dock-loc-text').textContent = d.running ? 'Đang khớp laser với tường quanh dock…'
+    : last ? (last.ok ? `Đã lấy lại vị trí trên dock (${fmtTime(last.t)})`
+      : `Không định vị được: ${last.text || 'xem terminal'}`)
+    : 'Robot nằm trên dock: lấy lại vị trí từ laser (~2 s)';
+}
+
+async function dockLocalize() {
+  try { await api('POST', '/api/localize/dock'); poll(); } catch (e) { toast(e.message, 'err'); }
+}
+$('#btn-dock-loc').addEventListener('click', dockLocalize);
+$('#btn-dock-loc-banner').addEventListener('click', dockLocalize);
 
 $('#btn-moved').addEventListener('click', async () => {
   try { await api('POST', '/api/robot/moved/clear'); poll(); } catch (e) { toast(e.message, 'err'); }
@@ -891,6 +922,44 @@ function drawScaleBar(ctx, P, b, scale, theme) {
   ctx.restore();
 }
 
+// a person: head + shoulders, white outline so it reads over walls and the cost layer
+function drawPerson(ctx, x, y) {
+  ctx.fillStyle = '#d92d20'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y - 5, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - 7, y + 9); ctx.quadraticCurveTo(x - 7, y, x, y);
+  ctx.quadraticCurveTo(x + 7, y, x + 7, y + 9); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+}
+
+function drawArrow(ctx, x0, y0, x1, y1, color) {
+  const a = Math.atan2(y1 - y0, x1 - x0);
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x1, y1);
+  ctx.lineTo(x1 - 8 * Math.cos(a - 0.45), y1 - 8 * Math.sin(a - 0.45));
+  ctx.lineTo(x1 - 8 * Math.cos(a + 0.45), y1 - 8 * Math.sin(a + 0.45));
+  ctx.closePath(); ctx.fill(); ctx.lineCap = 'butt';
+}
+
+// the proxemics costs as an image placed on its map box (only the part with people)
+function drawProxemics(ctx, P, scale) {
+  const px = snap.proxemics || {};
+  $('#prox-toggle').hidden = !px.on;
+  if (!px.on || !proxOn || !px.box) return;
+  if (proxImg.version !== px.v) {
+    proxImg.version = px.v;
+    const img = new Image(); const box = px.box;
+    img.onload = () => { proxImg.img = img; proxImg.box = box; drawMap(); };
+    img.src = `/api/proxemics.png?v=${px.v}`;
+  }
+  if (!proxImg.img || !proxImg.box) return;
+  const [x0, y0, x1, y1] = proxImg.box;
+  const [sx, sy] = P(x0, y1);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(proxImg.img, sx, sy, (x1 - x0) * scale, (y1 - y0) * scale);
+}
+
 function drawMap() {
   const canvas = $('#map');
   if (!snap || !canvas.offsetParent) return;
@@ -935,6 +1004,7 @@ function drawMap() {
     drawGrid(ctx, P, b, 'rgba(120,130,150,.25)', false, W, H);
   }
   drawScaleBar(ctx, P, b, scale, theme);
+  drawProxemics(ctx, P, scale);
 
   const a = snap.active;
   // paused / blocked on the way to the pickup: still heading for the source station
@@ -1010,19 +1080,27 @@ function drawMap() {
     for (const [sx, sy] of snap.scan) { const [x, y] = P(sx, sy); ctx.fillRect(x - 1, y - 1, 2, 2); }
   }
 
+  // walking direction from proxemics_node's tracks (people standing still: no arrow)
+  for (const q of (snap.proxemics && snap.proxemics.people) || []) {
+    const speed = Math.hypot(q.vx, q.vy);
+    if (speed < 0.15) continue;
+    const [x, y] = P(q.x, q.y);
+    const len = Math.min(34, 12 + speed * 30);
+    const ang = Math.atan2(-q.vy, q.vx);                 // canvas y points down
+    drawArrow(ctx, x, y, x + Math.cos(ang) * len, y + Math.sin(ang) * len, '#d92d20');
+  }
+
   for (const p of snap.persons || []) {
     if (!p.world) continue;
     const [x, y] = P(p.world.x, p.world.y);
-    ctx.fillStyle = '#d92d20';
-    ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+    drawPerson(ctx, x, y);
     ctx.font = '600 12px system-ui, sans-serif';
     const label = `${p.distance_m.toFixed(1)}${NBSP}m`;
     // a solid tag instead of a text outline, so the distance stays readable over walls
     const w = ctx.measureText(label).width;
-    ctx.fillStyle = theme.halo; roundRect(ctx, x + 7, y - 7, w + 6, 15, 4); ctx.fill();
-    // dark mode: light red text on the dark tag (6.9:1); the dot itself stays #d92d20
-    ctx.fillStyle = DARK.matches ? '#f28b82' : '#d92d20'; ctx.fillText(label, x + 10, y + 4);
+    ctx.fillStyle = theme.halo; roundRect(ctx, x + 10, y - 7, w + 6, 15, 4); ctx.fill();
+    // dark mode: light red text on the dark tag (6.9:1); the icon itself stays #d92d20
+    ctx.fillStyle = DARK.matches ? '#f28b82' : '#d92d20'; ctx.fillText(label, x + 13, y + 4);
   }
 
   if (snap.robot) {
@@ -1289,4 +1367,20 @@ $('#btn-audio-test')?.addEventListener('click', async () => {
     await api('POST', '/api/audio/test');
     toast('Đã gửi câu thử xuống loa robot', 'ok');
   } catch (e) { toast(e.message, 'err'); }
+});
+
+$('#chk-prox').checked = proxOn;
+$('#chk-prox').addEventListener('change', (ev) => {
+  proxOn = ev.target.checked;
+  try { localStorage.setItem('tb4-prox', proxOn ? 'on' : 'off'); } catch (e) { /* private mode */ }
+  drawMap();
+});
+
+// round 26: QR that opens the phone page /m (people scan it at the station)
+$('#btn-mobile').addEventListener('click', () => {
+  const url = (snap && snap.mobile_url) || `${location.origin}/m`;
+  $('#mobile-qr').src = `/api/mobile_qr.svg?t=${Date.now()}`;
+  $('#mobile-link').href = url;
+  $('#mobile-link').textContent = url;
+  $('#dlg-mobile').showModal();
 });

@@ -134,6 +134,22 @@ Vòng 25B (cắm / rút USB, đổi trên web):
 
 Web: `POST /api/audio/use {"use"}`, `POST /api/audio/test` (nhân viên trở lên).
 
+## Vòng 26 (nội bộ của dự án)
+
+| Topic / API | Kiểu | Ai phát → ai nghe | Nội dung |
+|---|---|---|---|
+| `/proxemics/people` (`/<ns>/…`) | `std_msgs/String` JSON, 4 Hz | `proxemics_node` → mission_manager | `{"stamp", "people": [{"x", "y", "vx", "vy"}]}` hệ `map`, để web vẽ mũi tên hướng đi |
+| `/proxemics_grid`, `/proxemics_grid_updates` | OccupancyGrid / OccupancyGridUpdate | `proxemics_node` → Nav2, mission_manager | Như cũ; mission_manager giữ một bản để web vẽ |
+| `/hri/item_check/request` | thêm `"prepare_s"` | mission_manager → `item_check_node` | Giây chờ giữa nút 3 và ảnh đầu (mặc định 2,0; tham số `inspect_prepare_s`) |
+| `GET /m`, `GET /api/mobile_qr.svg` | trang / ảnh | — | Trang điện thoại, mã QR mở trang đó |
+| `POST /api/request` | thêm `recipient` | web | Tên người nhận, tối đa 40 ký tự |
+| `GET /api/proxemics.png` | PNG RGBA | web | Phần lưới proxemics có người; vị trí ở `proxemics.box` trong `/api/state` |
+| `POST /api/localize/dock` | — | web (nhân viên trở lên) | Chạy `dock_localize` khi robot nằm trên dock |
+
+`/api/state` thêm `proxemics {on, box, v, people}`, `dock_localize {running, last, available}`,
+`inspect_prepare_left`, `mobile_url`, và `pin` của đơn đang chạy / đang chờ (chỉ web, không có
+trong `/delivery/status`).
+
 ## `/asr_status` và `/asr_listen` (giao diện `voice_gui`)
 
 `/asr_status` (`std_msgs/String`, JSON), ví dụ:

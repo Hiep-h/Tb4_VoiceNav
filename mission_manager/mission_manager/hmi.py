@@ -17,6 +17,7 @@ on after a pause made at the robot), ✋ = pause. A pause made from the web, by 
 stop or by the robot being lifted is never undone at the robot (R19.1).
 """
 
+import math
 import unicodedata
 
 ROBOT_CHANNELS = ('HMI', 'GESTURE')     # someone standing at the robot
@@ -72,12 +73,15 @@ def lines_for(snap, now):
             return [title, 'CHUA XAC THUC!', 'Dua ma QR truoc', 'camera / doc PIN']
         if state == 'WAIT_LOADING' and a.get('inspect_required') and not a.get('inspected'):
             if snap.get('inspecting'):
+                left = snap.get('inspect_prepare_left') or 0
+                if left > 0:                        # round 26: time to hold the goods up
+                    return [title, 'Dua hang truoc cam', f'Chup sau {math.ceil(left)}s...']
                 return [title, 'DANG KIEM TRA...', 'Giu hang truoc', 'camera']
             last = snap.get('inspection_last') or {}
             if last.get('order') == a['delivery_id'] and last.get('found'):
                 return [title, 'KHONG DUOC GIAO!', ascii_vi(last['found'][0]['name'])[:18],
                         'Doi hang roi', 'bam nut 3 quet lai']
-            return [title, 'KIEM TRA HANG', 'Dua hang truoc cam', 'roi bam nut 3']
+            return [title, 'KIEM TRA HANG', 'Bam nut 3 roi dua', 'hang truoc cam']
         if state in ('WAIT_LOADING', 'WAIT_UNLOADING'):
             what = 'MOI BO HANG LEN!' if state == 'WAIT_LOADING' else 'MOI NHAN HANG!'
             if on_demand and cam == 'gesture':

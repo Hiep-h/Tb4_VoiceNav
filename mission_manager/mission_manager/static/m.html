@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f5fbf">
+<title>Gửi hàng bằng robot</title>
+<link rel="stylesheet" href="/static/m.css">
+</head>
+<body>
+
+<main id="login-view" class="page" hidden>
+  <form id="login-form" class="card">
+    <h1>Robot giao hàng</h1>
+    <p class="muted">Đăng nhập để gửi hoặc nhận hàng</p>
+    <label>Tên đăng nhập<input name="username" autocomplete="username" required></label>
+    <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="btn primary" type="submit">Đăng nhập</button>
+    <p id="login-error" class="error" role="alert"></p>
+  </form>
+</main>
+
+<main id="app-view" class="page" hidden>
+  <header class="top">
+    <h1>Robot giao hàng</h1>
+    <span id="conn" class="pill">…</span>
+  </header>
+
+  <!-- 1. track the order -->
+  <section id="track" class="card" hidden aria-live="polite">
+    <div class="track-head">
+      <h2 id="track-title">Đơn của bạn</h2>
+      <button id="btn-forget" class="link" type="button">Đặt đơn khác</button>
+    </div>
+    <ol class="steps" id="steps">
+      <li>Đang tới lấy</li><li>Chờ bỏ hàng</li><li>Đang giao</li><li>Đã tới nơi</li>
+    </ol>
+    <p id="track-text" class="big-text"></p>
+    <p id="track-sub" class="muted"></p>
+  </section>
+
+  <!-- 2. QR + PIN for the recipient -->
+  <section id="verify" class="card" hidden>
+    <h2>Mã nhận hàng</h2>
+    <p class="muted" id="verify-hint">Ở trạm giao: bấm nút 4 trên robot rồi đưa mã này trước camera.</p>
+    <div class="qr-wrap"><img id="qr" alt="Mã QR nhận hàng"></div>
+    <p class="pin-line">PIN <b id="pin"></b></p>
+    <form id="pin-form" class="pin-form" hidden>
+      <input id="pin-input" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"
+             placeholder="PIN 4 số" aria-label="PIN 4 số" autocomplete="one-time-code">
+      <button class="btn primary" type="submit">Xác nhận</button>
+    </form>
+    <p id="verify-ok" class="ok-text" hidden>Đã xác nhận người nhận ✓</p>
+  </section>
+
+  <!-- 3. new order -->
+  <section id="create" class="card">
+    <h2>Gửi hàng</h2>
+    <form id="create-form">
+      <label>Lấy hàng ở<select id="src" required></select></label>
+      <label>Giao đến<select id="dst" required></select></label>
+      <label>Người nhận (không bắt buộc)<input id="recipient" maxlength="40" placeholder="vd. thầy Nam"></label>
+      <button class="btn primary" type="submit">Gửi đơn</button>
+      <button id="btn-voice" class="btn" type="button" hidden>🎤 Nói: “từ trạm A đến trạm B”</button>
+    </form>
+    <p id="create-msg" class="muted" role="status"></p>
+  </section>
+</main>
+
+<script src="/static/m.js"></script>
+</body>
+</html>

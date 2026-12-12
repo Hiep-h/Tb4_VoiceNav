@@ -3,7 +3,10 @@
     ros2 run voice_person_perception item_check_node     (demo.launch.py inspect:=true)
 
 /hri/item_check/request (std_msgs/String JSON), from mission_manager:
-    {"request_id", "action": "check"}        button 3 at the pickup: 1-1.5 s of pictures
+    {"request_id", "action": "check", "prepare_s": 2.0}
+                                             button 3 at the pickup: wait prepare_s (time
+                                             to hold the goods up, round 26), then 1-1.5 s
+                                             of pictures
     {"action": "test"}                       the same, from the web (no order involved)
     {"action": "background"}                 teaching: picture WITHOUT the object
     {"action": "sample", "name": "Bật lửa"}  teaching: picture WITH the object (3-5 times,
@@ -53,6 +56,9 @@ class ItemCheckNode(Node):
         self.declare_parameter('frames', 5)
         self.declare_parameter('window_s', 1.5)
         self.declare_parameter('min_frames', 2)
+        # round 26: seconds between button 3 and the first picture (the request's
+        # prepare_s wins; 0 in quick tests)
+        self.declare_parameter('prepare_s', 2.0)
         get = lambda name: self.get_parameter(name).value  # noqa: E731
         self.banned = json.loads(get('banned_coco'))
         self.library = item_check.Library(get('items_dir'))
@@ -179,6 +185,14 @@ class ItemCheckNode(Node):
         try:
             # R24.6: _busy was set in _on_request
             if action in ('check', 'test'):
+                prepare = req.get('prepare_s', self.get_parameter('prepare_s').value
+                                  if action == 'check' else 0.0)
+                try:
+                    prepare = min(max(float(prepare), 0.0), 5.0)
+                except (TypeError, ValueError):
+                    prepare = 0.0
+                if prepare > 0:
+                    time.sleep(prepare)
                 self._check(rid, action)
             elif action == 'background':
                 frame, _ = self._latest()

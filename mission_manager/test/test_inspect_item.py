@@ -35,6 +35,7 @@ def at_pickup(mm):
     o = mm.orders[mm.active]
     mm.on_nav_status({'request_id': mm.nav['request_id'], 'state': 'SUCCEEDED'})
     assert o.state == c.WAIT_LOADING and o.inspect_required and not o.inspected
+    assert 'Mời bấm nút 3 rồi đưa hàng trước camera' in mm.speech[-1]
     mm.pop_outbox()
     return o
 
@@ -46,7 +47,7 @@ def press3(mm, o):
 
 def check_id(mm):
     sent = [x for x in mm.pop_outbox() if x.get('action') == 'ITEM_CHECK']
-    assert len(sent) == 1
+    assert len(sent) == 1 and sent[0]['prepare_s'] == mm.inspect_prepare_s
     return sent[0]['request_id']
 
 
@@ -56,6 +57,9 @@ def test_button_3_checks_then_confirms(clock):
     assert 'KIEM TRA HANG' in hmi.lines_for(mm.snapshot(), clock.t)
     req, r = press3(mm, o)
     assert req['intent'] == 'INSPECT_ITEM' and r['decision'] == c.ACCEPTED
+    assert mm.speech[-1] == 'Mời đưa hàng trước camera.'           # round 26
+    assert 'Chup sau 2s...' in hmi.lines_for(mm.snapshot(), clock.t)
+    clock.t += 2.1
     assert 'DANG KIEM TRA...' in hmi.lines_for(mm.snapshot(), clock.t)
     rid = check_id(mm)
     mm.on_item_check({'request_id': rid, 'action': 'check', 'ok': True, 'found': []})
@@ -113,7 +117,7 @@ def test_no_answer_is_an_error_not_a_hang(clock):
     clock.t += 7
     mm.tick()
     assert mm.snapshot()['inspecting']                        # first YOLO load (R24.6)
-    clock.t += 6
+    clock.t += 8                                              # 15 s > 14 s
     mm.tick()
     assert not mm.snapshot()['inspecting']
     assert 'camera không trả lời' in mm.speech[-1]

@@ -664,6 +664,23 @@ và `demo.launch.py`):
 - Cử chỉ tay (MediaPipe) và đọc mã QR (OpenCV) luôn chạy trên laptop, chỉ khi đã bấm nút 4 ở
   trạm. Bật NN trên camera là việc trên robot, không tự làm từ laptop được.
 
+## Trang điện thoại, vùng tránh người trên map, nút 3 chờ 2 s, giọng nói, định vị lại trên dock (vòng 26)
+
+Cách dùng: HUONG_DAN_CHAY mục 18 (và mục 16 cho nút 3).
+
+| Phần | File | Việc |
+|---|---|---|
+| Trang `/m` | `web.py` (`/m`, `/api/mobile_qr.svg`, `mobile_url`), `static/m.html`, `m.js`, `m.css`, `app.js` (nút 📱) | Gửi hàng (trạm lấy / giao / người nhận, 🎤 Web Speech → `/api/parse`), theo dõi 4 bước, QR to nền trắng + PIN + ô nhập PIN. Cùng phiên đăng nhập với `/`. Mã QR mở trang lấy địa chỉ LAN node đã in |
+| PIN trên web | `bridge.snapshot` | Đơn đang chạy / chờ có `pin` (trước đó trang quản trị hiện ô PIN trống vì `status()` không có PIN); `/delivery/status` trên ROS vẫn không có PIN |
+| Vùng tránh người | `proxemics_node` (`/proxemics/people`), node mission (nghe `/proxemics_grid` + `_updates`), `bridge.set_proxemics_grid / patch_proxemics / proxemics_png`, `app.js drawProxemics / drawPerson / drawArrow` | Ảnh RGBA đúng lớp Nav2 (chỉ phần có người, vàng → đỏ, mờ dần ở rìa) chồng lên map; biểu tượng người + khoảng cách + mũi tên hướng đi (> 0,15 m/s); ô bật / tắt + chú giải |
+| Nút 3 chờ 2 s | `core._inspect` (`inspect_prepare_s` = 2,0, gửi `prepare_s`), `item_check_node` (`prepare_s`), `hmi.lines_for` | Tới trạm: "Mời bấm nút 3 rồi đưa hàng trước camera…". Bấm: "Mời đưa hàng trước camera.", OLED "Chup sau 2s...", rồi chụp. Timeout 14 s |
+| Giọng nói | `demo.launch.py`, `perception.launch.py`, `asr_node`, `config/destinations.yaml` | Mặc định `denoise:=true`, `vad:=silero` (thiếu thì 1 dòng cảnh báo, dùng energy), `whisper_prompt:=true`. Thêm alias "trạm một…bốn", "khu A…D" và mẹo đặt tên |
+| Định vị lại trên dock | `bridge.feed_dock_status / dock_localize / dock_localize_done`, node `_start_dock_localize`, `POST /api/localize/dock`, `app.js renderDockLocalize` | Bị nhấc → đặt xuống → vào dock (cạnh lên của `is_docked`, không có đơn, không đang tự dò): tự chạy `ros2 run robot_bringup dock_localize`. Nút trên web khi robot nằm trên dock. Kết quả nói và hiện trên web |
+
+Test: `mission_manager/test/test_round26.py` (6), `test_inspect_item.py` (chờ 2 s, timeout 14 s).
+Đã mở `/m` và trang quản trị bằng Chromium (Playwright) với dữ liệu giả: không lỗi console, QR
+của trang và QR đơn đọc lại được bằng OpenCV. Chưa chạy trên robot.
+
 ## Micro và loa USB trên robot, xử lý giọng nói trên laptop (vòng 25, 25B)
 
 Cài một lần `bash scripts/robot_audio.sh setup ubuntu@<IP robot>` (chép sang Pi + dịch vụ
@@ -875,6 +892,10 @@ thì xóa khỏi bảng.
 | H8 (vòng 22) | Tiếng "ting" mỗi 15–20 s khi chờ ở trạm, chào khi người bước tới, nhắc khi người đứng lâu mà chưa xác nhận | Để sau | Đang có lời mời lúc robot tới trạm và lời mời xác minh mặt. Thêm âm định kỳ cần thử thật để chọn nhịp không gây phiền. Làm sau buổi chạy thật |
 | H9 (vòng 22) | Hết giờ chờ nhận: hỏi "chờ thêm 60 s" hay "mang hàng về trạm gửi" | Để sau | Đáng làm, nhưng phải thêm một chặng trả hàng vào máy trạng thái đơn (đơn mới hay chặng mới, ai nhận hàng trả). Việc lớn, cần nhóm thống nhất cách làm trước |
 | H10 (vòng 22) | Robot chủ động nhờ giúp khi kẹt / lạc / không vào được dock; vòng đèn báo hướng rẽ | Để sau | Phần nhờ giúp: mỗi lỗi đã có thông báo trên web và lời nói riêng (không vào được dock, bánh bị khoá, mất TF). Vòng đèn báo rẽ đọc `cmd_vel` 2 Hz dễ nháy lung tung khi Nav2 chỉnh hướng liên tục; cần thử trên robot |
+| Vòng 26 | Whisper prompt nạp cả aliases | Không: chỉ tên trạm | Aliases có cả các cách **nghe nhầm** ("trạm bờ", "trạm xi"); đưa vào prompt sẽ kéo Whisper viết ra đúng chữ sai đó. Tên trạm đã đủ gợi ý |
+| Vòng 26 | Định vị lại trên dock chạy ngay trong mission_manager | Làm cách khác: gọi `ros2 run robot_bringup dock_localize` (tiến trình riêng) | Dùng lại đúng node đã chốt ở vòng 22 (5 lần quét, kiểm tra độ lệch, tia xuyên tường), không chép lại logic; mission_manager không cần phụ thuộc `robot_bringup`. Đổi lại mất ~1 s khởi động tiến trình |
+| Vòng 26 | Tự định vị lại trên dock khi đang có đơn | Không | Đơn đang chạy mà robot bị nhấc rồi đặt vào dock là tình huống bất thường; để người quyết định (bấm nút trên web) thay vì tự đổi vị trí giữa đơn |
+| Vòng 26 | Alias "trạm hai" bắt cả "trạm hai mươi" | Để vậy | Không có trạm số lớn; nếu nhóm thêm trạm đánh số ≥ 10 thì đổi sang tên khác ("khu B") |
 | Vòng 25B | Tự đổi robot ↔ laptop theo udev (sự kiện cắm USB) | Làm cách khác: dò `arecord -l` / `aplay -l` mỗi 2 s | Không phải cài luật udev bằng root, không thêm thư viện (pyudev) lên Pi. Hai lệnh `-l` mỗi 2 s gần như không tốn CPU; trễ tối đa 2 s là đủ cho việc cắm tay |
 | Vòng 25B | Chế độ "Tự động" đổi luôn khi đang giữa câu | Không: câu dở bị bỏ | Đổi micro giữa lúc người đang nói thì nửa câu ở mỗi micro, nhận dạng sai. Khi đổi nguồn, `asr_node` xoá câu dở; người nói lại |
 | Vòng 25 | Truyền tiếng nói xuống robot dạng luồng (stream) | Làm cách khác: gửi cả một file câu | Câu robot nói ngắn (gTTS ~10–40 KB), gửi một lần qua RELIABLE thì không bị đứt giữa câu; luồng phải tự xử lý mất gói và đệm. Đổi lại câu bắt đầu chậm hơn vài chục ms |

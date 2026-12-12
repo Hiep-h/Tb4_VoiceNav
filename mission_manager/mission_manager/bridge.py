@@ -34,6 +34,22 @@ def occupancy_png(data, width, height):
     return buf.getvalue()
 
 
+PROX_STALE_S = 5.0           # proxemics_node sends the full grid every 2 s, updates at 4 Hz
+
+
+def cost_png(grid):
+    """Proxemics costs (int8, 0..100, row 0 = bottom of the map) -> RGBA PNG bytes:
+    transparent where 0, yellow (low) to red (high), more opaque with the cost."""
+    cost = np.clip(np.asarray(grid, dtype=np.int16), 0, 100).astype(np.float32) / 100.0
+    rgba = np.zeros(cost.shape + (4,), dtype=np.uint8)
+    lo, hi = np.array([245, 179, 1], np.float32), np.array([217, 45, 32], np.float32)
+    rgba[..., :3] = (lo + (hi - lo) * cost[..., None]).astype(np.uint8)
+    rgba[..., 3] = (cost * 190).astype(np.uint8)          # fades out at the edge
+    buf = io.BytesIO()
+    Image.fromarray(np.flipud(rgba), mode='RGBA').save(buf, format='PNG')
+    return buf.getvalue()
+
+
 def person_world(robot, person):
     """Map position of a person seen at (distance, bearing; left = +) from the robot."""
     if robot is None or person.get('distance_m') is None:
@@ -93,6 +109,13 @@ class Bridge:
         self.robot_ip = None          # TurtleBot 4 <ns>/ip: the IP on the robot's screen
         # Create 3 felt it was picked up and put down: the map pose may be wrong now
         self.moved = False
+        self.on_dock_localize = None  # callback(): start dock_localize (round 26)
+        # round 26: Nav2's proxemics layer on the web map (proxemics_node)
+        self._prox = None             # {'grid', 'res', 'ox', 'oy', 'v', 't', 'box', 'png'}
+        self._prox_people = None      # ([{x, y, vx, vy}], time)
+        self.dock_relocalize = False  # run it by itself when a lifted robot is set on the dock
+        self.dock_loc = {'running': False, 'last': None}
+        self._was_docked = None
         self._kidnapped = False
         self._bump_at = -1e9
         self.hmi = hmi.Buttons()      # TB4 Standard buttons 3 / 4 on the robot
@@ -218,6 +241,51 @@ class Bridge:
         with self.lock:
             self.seen['dock'] = self.clock()
             self.core.on_dock_status(docked, visible)
+            # round 26: lifted, put down, then set on the dock -> the dock is a known pose
+            put_on = bool(docked) and self._was_docked is False
+            self._was_docked = bool(docked)
+            auto = put_on and self.dock_relocalize and self.moved and not self._kidnapped \
+                and self.core.active is None and not self.core.localizing
+        if auto:
+            self.dock_localize(Actor('đặt lên dock', SYSTEM, 'ROBOT'))
+
+    # ----- find the pose again on the dock (round 26) -----
+
+    def dock_localize(self, actor):
+        """Run dock_localize (laser fit around the saved dock pose -> /initialpose)."""
+        with self.lock:
+            why = None
+            if self.on_dock_localize is None:
+                why = 'Không chạy được dock_localize ở máy này'
+            elif self.dock_loc['running']:
+                why = 'Đang định vị trên dock'
+            elif self._kidnapped:
+                why = 'Robot đang bị nhấc khỏi sàn'
+            elif not self.core.power.get('docked'):
+                why = 'Robot không nằm trên dock'
+            elif self.core.localizing:
+                why = 'Robot đang tự xoay tìm vị trí'
+            if why:
+                return {'ok': False, 'reason': why}
+            self.dock_loc = {'running': True, 'last': self.dock_loc['last'],
+                             'by': actor.label, 't': self.clock()}
+            self.core._log(f'Định vị lại trên dock ({actor.label})')
+            self.core._say('Đang định vị lại trên dock.')
+            self._flush()
+        self.on_dock_localize()
+        return {'ok': True}
+
+    def dock_localize_done(self, ok, text=''):
+        with self.lock:
+            last = {'ok': bool(ok), 'text': text, 't': self.clock()}
+            self.dock_loc = {'running': False, 'last': last}
+            if ok:
+                self.core._log('Đã lấy lại vị trí trên dock')
+                self.core._say('Đã lấy lại vị trí trên dock.')
+            else:
+                self.core._log(f'Không định vị được trên dock: {text}')
+                self.core._say('Không định vị được trên dock. Đặt vị trí robot trên web.')
+            self._flush()
 
     def feed_dock_result(self, action, ok):
         with self.lock:
@@ -506,6 +574,68 @@ class Bridge:
                 'speaker_on_robot': use == 'robot' or (use == 'auto' and bool(speaker)),
                 'available': self.on_audio_use is not None}
 
+    def set_proxemics_grid(self, data, width, height, resolution, origin_x, origin_y):
+        grid = np.asarray(data, dtype=np.int8).reshape(height, width)
+        with self.lock:
+            v = self._prox['v'] + 1 if self._prox else 1
+            self._prox = {'grid': grid.copy(), 'res': resolution, 'ox': origin_x,
+                          'oy': origin_y, 'v': v, 't': self.clock(), 'box': None,
+                          'png': None, 'box_v': None}
+
+    def patch_proxemics(self, x, y, width, height, data):
+        """map_msgs/OccupancyGridUpdate: a window of the grid changed."""
+        with self.lock:
+            p = self._prox
+            if p is None or width <= 0 or height <= 0:
+                return
+            g = p['grid']
+            if y + height > g.shape[0] or x + width > g.shape[1]:
+                return
+            g[y:y + height, x:x + width] = np.asarray(data, dtype=np.int8).reshape(
+                height, width)
+            p['v'] += 1
+            p['t'] = self.clock()
+
+    def proxemics_people(self, msg):
+        if isinstance(msg, dict) and isinstance(msg.get('people'), list):
+            with self.lock:
+                self._prox_people = (msg['people'][:20], self.clock())
+
+    def _prox_crop(self):
+        """(box in map metres [x0, y0, x1, y1], png) of the non-zero part; cached."""
+        p = self._prox
+        if p['box_v'] != p['v']:
+            rows, cols = np.nonzero(p['grid'] > 0)
+            if len(rows):
+                r0, r1, c0, c1 = rows.min(), rows.max() + 1, cols.min(), cols.max() + 1
+                p['box'] = [round(p['ox'] + c0 * p['res'], 3), round(p['oy'] + r0 * p['res'], 3),
+                            round(p['ox'] + c1 * p['res'], 3), round(p['oy'] + r1 * p['res'], 3)]
+                p['crop'] = p['grid'][r0:r1, c0:c1].copy()
+            else:
+                p['box'], p['crop'] = None, None
+            p['png'] = None
+            p['box_v'] = p['v']
+        return p['box']
+
+    def proxemics_png(self):
+        with self.lock:
+            if self._prox is None or self._prox_crop() is None:
+                return None
+            if self._prox['png'] is None:
+                self._prox['png'] = cost_png(self._prox['crop'])
+            return self._prox['png']
+
+    def _proxemics_snapshot(self, now):
+        p = self._prox
+        out = {'on': bool(p) and now - p['t'] <= PROX_STALE_S, 'box': None, 'v': None,
+               'people': []}
+        if out['on']:
+            out['box'] = self._prox_crop()
+            out['v'] = p['v']
+        if self._prox_people and now - self._prox_people[1] <= 2.0:
+            out['people'] = self._prox_people[0]
+        return out
+
     def banned_items(self, msg):
         with self.lock:
             self.banned = msg if isinstance(msg, dict) else None
@@ -640,6 +770,8 @@ class Bridge:
                 'voice_log': list(self.voice_log),
                 'listen_available': self.on_listen is not None,
                 'web_urls': self.web_urls,
+                'mobile_url': (self.web_urls.get('lan', '').rstrip('/') + '/m')
+                if self.web_urls.get('lan') else None,
                 'interrupted': self.interrupted,
                 'localize': self.localize,
                 'localize_available': self.on_localize is not None,
@@ -653,7 +785,15 @@ class Bridge:
                 'hmi_ack': self.hmi_ack,
                 'time': now,
             })
+            # the PIN is not in /delivery/status (ROS); the web shows it with the QR
+            for o in [snap.get('active')] + list(snap.get('queue') or []):
+                order = self.core.orders.get(o['delivery_id']) if o else None
+                if order is not None and order.verify_required:
+                    o['pin'] = order.pin
             snap['robot_audio'] = self._audio_snapshot(now)
+            snap['proxemics'] = self._proxemics_snapshot(now)
+            snap['dock_localize'] = dict(self.dock_loc,
+                                         available=self.on_dock_localize is not None)
             snap['item_teach'] = self.item_teach
             snap['banned'] = self.banned
             return snap

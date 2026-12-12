@@ -6,16 +6,18 @@
 #   Nói "đến B", "sang C" (không có chữ "trạm") cũng nhận được.
 # - pose: vị trí robot cần tới, hệ `map` của bản đồ ghi ở `map`; yaw tính bằng radian.
 # Ghi bằng `ros2 run voice_person_perception waypoint_marker`, sửa tay cũng được.
+# Mẹo: tên / alias 2–3 âm tiết, khác hẳn nhau ("trạm một", "khu B", "bếp") nghe đúng hơn tên
+# một chữ cái ("trạm B" hay bị nghe thành "trạm bờ"). Viết số bằng chữ ("trạm hai").
 destinations:
 - id: A
   name: trạm A
-  aliases: [điểm A, vị trí A]
+  aliases: [điểm A, vị trí A, khu A, trạm một]
 - id: B
   name: trạm B
-  aliases: [điểm B, vị trí B, trạm bê, trạm bờ, điểm bê]
+  aliases: [điểm B, vị trí B, trạm bê, trạm bờ, điểm bê, khu B, trạm hai]
 - id: C
   name: trạm C
-  aliases: [điểm C, vị trí C, trạm xê, trạm cê, trạm xi, điểm xê]
+  aliases: [điểm C, vị trí C, trạm xê, trạm cê, trạm xi, điểm xê, khu C, trạm ba]
 - id: D
   name: trạm D
-  aliases: [điểm D, vị trí D, trạm đê, trạm dê, điểm đê]
+  aliases: [điểm D, vị trí D, trạm đê, trạm dê, điểm đê, khu D, trạm bốn]

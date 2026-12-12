@@ -30,7 +30,17 @@ COOKIE = 'tb4_session'
 CSRF_HEADER = 'x-tb4'
 # fields a browser may send in a delivery request; user/role are never taken from it
 REQUEST_FIELDS = ('request_id', 'intent', 'delivery_id', 'source_station',
-                  'destination_station')
+                  'destination_station', 'recipient')
+
+
+def mobile_url(bridge, request=None):
+    """The phone page address: the LAN one the node printed, else what this browser used."""
+    lan = (getattr(bridge, 'web_urls', None) or {}).get('lan')
+    if lan and '127.0.0.1' not in lan:
+        return lan.rstrip('/') + '/m'
+    if request is not None:
+        return str(request.base_url).rstrip('/') + '/m'
+    return '/m'
 
 
 def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_cookie=False,
@@ -104,6 +114,19 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
         return FileResponse(os.path.join(static_dir, 'index.html'),
                             headers={'Cache-Control': 'no-cache'})
 
+    @app.get('/m')
+    def mobile():
+        """Phone page for senders / recipients (round 26): order, follow, QR + PIN."""
+        return FileResponse(os.path.join(static_dir, 'm.html'),
+                            headers={'Cache-Control': 'no-cache'})
+
+    @app.get('/api/mobile_qr.svg')
+    def mobile_qr(request: Request):
+        """QR of http://<laptop LAN address>:<port>/m, for phones to open the page."""
+        from mission_manager import qrcode_svg
+        return Response(qrcode_svg.svg(mobile_url(bridge, request), scale=5),
+                        media_type='image/svg+xml', headers={'Cache-Control': 'no-store'})
+
     app.mount('/static', StaticFiles(directory=static_dir), name='static')
 
     # ----- login -----
@@ -172,6 +195,8 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
     async def delivery_request(request: Request, actor: Actor = Depends(current)):
         data = await body(request)
         req = {k: data[k] for k in REQUEST_FIELDS if data.get(k) not in (None, '')}
+        if 'recipient' in req:
+            req['recipient'] = ' '.join(str(req['recipient']).split())[:40]
         req['input_channel'] = 'WEB'
         return bridge.request(req, actor)
 
@@ -231,6 +256,14 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
                else bridge.stop_localize(actor))
         if not out['ok']:
             raise HTTPException(400, out['reason'])
+        return out
+
+    @app.post('/api/localize/dock')
+    def localize_dock(actor: Actor = Depends(operator)):
+        """Find the pose again from the laser while on the dock (round 26)."""
+        out = bridge.dock_localize(actor)
+        if not out['ok']:
+            raise HTTPException(409, out['reason'])
         return out
 
     @app.post('/api/interrupted/clear')
@@ -322,6 +355,14 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
         if png is None:
             raise HTTPException(404, 'Chưa có map')
         return Response(png, media_type='image/png', headers={'Cache-Control': 'no-cache'})
+
+    @app.get('/api/proxemics.png')
+    def proxemics_png(actor: Actor = Depends(current)):
+        """Nav2's keep-away-from-people costs (proxemics_node), the non-zero part."""
+        png = bridge.proxemics_png()
+        if png is None:
+            raise HTTPException(404, 'Chưa có vùng tránh người')
+        return Response(png, media_type='image/png', headers={'Cache-Control': 'no-store'})
 
     @app.get('/api/camera.jpg')
     def camera(actor: Actor = Depends(current)):

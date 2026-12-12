@@ -22,6 +22,14 @@
   </form>
 </main>
 
+<dialog id="dlg-mobile" class="dlg-mobile" aria-labelledby="dlg-mobile-title">
+  <h2 id="dlg-mobile-title">Trang gửi / nhận hàng</h2>
+  <p class="muted small">Người gửi, người nhận quét mã này bằng camera điện thoại (cùng wifi với laptop).</p>
+  <div class="dlg-qr"><img id="mobile-qr" alt="Mã QR mở trang điện thoại" width="260" height="260"></div>
+  <p class="mobile-url"><a id="mobile-link" target="_blank" rel="noopener"></a></p>
+  <form method="dialog"><button class="btn primary wide">Đóng</button></form>
+</dialog>
+
 <!-- ===== app ===== -->
 <div id="app-view" hidden>
   <header class="topbar">
@@ -35,6 +43,8 @@
     </nav>
     <div class="who">
       <span id="lan-url" class="lan-url" hidden title="Máy khác hoặc điện thoại cùng wifi mở địa chỉ này"></span>
+      <button id="btn-mobile" class="btn small" type="button"
+              title="Mã QR mở trang gửi / nhận hàng trên điện thoại">📱 Trang điện thoại</button>
       <span id="robot-ip" class="lan-url" hidden
             title="IP wifi của robot (như trên màn hình robot): dùng cho ssh ubuntu@…"></span>
       <span id="battery" class="battery" hidden></span>
@@ -65,6 +75,7 @@
     <strong>Robot vừa bị nhấc lên</strong>
     <span>Vị trí trên bản đồ có thể đã sai. Đặt lại vị trí hoặc Tự dò (dưới bản đồ) trước khi
       cho robot đi tiếp.</span>
+    <button id="btn-dock-loc-banner" class="btn small primary operator-only" hidden>Định vị lại trên dock</button>
     <button id="btn-moved" class="btn small operator-only">Vị trí vẫn đúng</button>
   </div>
   <div id="interrupted-banner" class="offline-banner" role="alert" hidden>
@@ -189,6 +200,11 @@
           <span><i class="dot robot"></i>Robot</span><span><i class="dot station"></i>Trạm</span>
           <span><i class="dot target"></i>Đích hiện tại</span><span><i class="dot person"></i>Người</span>
           <span><i class="dot laser"></i>Tia laser</span>
+          <label id="prox-toggle" class="prox-toggle" hidden
+                 title="Lớp proxemics của Nav2: robot đi vòng tránh vùng này quanh người">
+            <input type="checkbox" id="chk-prox" checked> Vùng tránh người
+            <i class="prox-ramp" aria-hidden="true"></i><span class="small">thấp → cao</span>
+          </label>
           <span id="match-chip" class="chip" hidden></span>
         </div>
         <div id="localize-row" class="localize operator-only" hidden>
@@ -196,6 +212,10 @@
           <select id="sel-near" aria-label="Tự dò ở đâu: cả map hoặc quanh một trạm"
                   title="Tường nhiều chỗ giống nhau: chọn trạm robot đang ở gần để chỉ dò quanh đó"></select>
           <span id="localize-text" class="small muted">Robot lạc trên map: xoay chậm tại chỗ để tự tìm lại vị trí</span>
+        </div>
+        <div id="dock-loc-row" class="localize operator-only" hidden>
+          <button id="btn-dock-loc" class="btn small" type="button">Định vị lại trên dock</button>
+          <span id="dock-loc-text" class="small muted">Robot nằm trên dock: lấy lại vị trí từ laser (~2 s)</span>
         </div>
         <form id="pose-form" class="pose operator-only">
           <label class="small">Robot đang đứng ở<select id="sel-pose" aria-label="Trạm robot đang đứng"></select></label>
