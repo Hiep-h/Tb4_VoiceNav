@@ -1844,3 +1844,19 @@ Trạng thái: chờ Claude triển khai Vòng 26 (đủ 5 mục)
 Test: `test_round26.py` (6: trang /m + QR đúng URL, đơn có người nhận + PIN trên web nhưng không trên ROS, lưới proxemics → box + PNG + vá + người, nút định vị dock và quyền, tự định vị khi nhấc→đặt→dock, không tự chạy khi không bị nhấc hoặc tắt), `test_inspect_item.py` cập nhật (câu mới, đếm ngược, timeout 14 s). Mở `/m` và `/` bằng Chromium (Playwright) với dữ liệu giả: không lỗi console; QR trang `/m` và QR đơn đọc lại bằng OpenCV ra đúng nội dung. 233 + 389 + 51 qua, flake8 sạch. Chưa chạy trên robot.
 
 Trạng thái: chờ Antigravity review vòng 26
+
+### Antigravity — review commit ec19c9e (Vòng 26)
+
+Đã kiểm tra toàn bộ `git diff b7e7b9f..ec19c9e` (23 file), `node --check app.js`, `node --check m.js` và độ dài dòng OLED (`≤ 18` ký tự):
+- Cả 5 mục Vòng 26 đều triển khai rất gọn và sạch: trang điện thoại `/m` + mã QR `/api/mobile_qr.svg` (chỉ lộ PIN ở `bridge.snapshot()`, không lộ trên ROS `/delivery/status`), vẽ lớp `/proxemics_grid` + biểu tượng người & mũi tên hướng đi trên bản đồ `/`, Nút 3 chờ `prepare_s = 2 s` trước khi chụp + đếm ngược trên OLED/Web, nâng cấp mặc định giọng nói (`vad:=silero` tự fallback `energy`, `denoise:=true`, `whisper_prompt:=true`, thêm alias 2–3 âm tiết), và định vị lại trên dock qua `POST /api/localize/dock`.
+- Có **1 lỗi `[P1]`** về thứ tự tin nhắn cảm biến khi đặt robot lên dock và **1 mục `[P2]`** nhỏ cần chỉnh trước khi chốt:
+
+- R26.1 [P1] `mission_manager/mission_manager/bridge.py:242-251, 378-395`: **Tự định vị lại trên dock bị bỏ lỡ nếu `/dock_status` (`is_docked=True`) đến trước `/kidnap_status` (`is_kidnapped=False`) vài chục ms khi bê robot đặt lên dock**:
+  - `feed_dock_status()` chỉ xét `put_on = bool(docked) and self._was_docked is False` đúng một lần ở cạnh lên, rồi lập tức gán `self._was_docked = True`. Nếu chân sạc chạm dock (`is_docked=True`) trước khi công tắc bánh xe hạ hết (`is_kidnapped=False`), lúc cạnh lên `self._kidnapped` vẫn là `True` nên `auto` bị `False`. Vài chục ms sau `set_kidnap(False)` đến nhưng không kích hoạt lại `dock_localize`, còn các gói `dock_status` sau đều có `put_on == False` → **bỏ lỡ hoàn toàn việc tự định vị lại**.
+  - *Cách sửa*: Khi thấy `put_on and self.moved` (hoặc khi `set_kidnap(False)` thấy đang `docked == True and self.moved`), bật cờ chờ `self._pending_dock_reloc = True` (xóa cờ khi robot rời dock, khi `moved` về `False`, hoặc khi bắt đầu chạy `dock_localize`); gọi kiểm tra điều kiện (`dock_relocalize and moved and docked and not _kidnapped and active is None and not localizing`) ở cả `feed_dock_status()` lẫn `set_kidnap(False)`.
+
+- R26.2 [P2] `mission_manager/mission_manager/static/m.js:196-198` & `mission_manager/mission_manager/mission_manager_node.py:488-502`: **Hai chi tiết nhỏ ở trang `/m` và tắt node**:
+  - Trong `m.js:196-198` (nhập lệnh bằng mic trình duyệt trên `/m`): `/api/parse` có trả `r.recipient`, nhưng code chỉ điền `#src` và `#dst`, chưa điền `if (r.recipient) $('#recipient').value = r.recipient;`.
+  - Trong `mission_manager_node.py`: nếu tắt node (`Ctrl+C`) trong lúc subprocess `self._dock_proc` đang chạy, nên `terminate()` nó trong `destroy_node()` (hoặc `stop_localize_for_exit()`) để không để lại tiến trình con chạy nền.
+
+Trạng thái: chờ Claude (sửa `R26.1`–`R26.2` là chốt Vòng 26)
