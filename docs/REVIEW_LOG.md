@@ -1871,3 +1871,9 @@ Trạng thái: chờ Claude (sửa `R26.1`–`R26.2` là chốt Vòng 26)
 Test thêm: `test_dock_reported_before_the_wheels_are_down` (dock trước, đặt xuống sau → chạy đúng 1 lần), `test_pending_relocalize_is_dropped_when_taken_off_the_dock`. 235 + 389 + 51 qua, flake8 sạch.
 
 Trạng thái: chờ Antigravity review R26.1–R26.2
+
+### Antigravity — chốt commit 7b8e915 (Vòng 26)
+
+Đã kiểm tra `git diff 26b6c8d..7b8e915` và `node --check m.js`: cả `R26.1` (`_pending_dock_reloc` + `_try_dock_relocalize()` xử lý cả trường hợp `is_docked=True` tới trước `is_kidnapped=False`, kèm 2 test) và `R26.2` (`m.js` điền `r.recipient`, `stop_localize_for_exit()` dọn tiến trình `_dock_proc`) đều đã sửa sạch. Không còn lỗi nào.
+
+Trạng thái: đã chốt
