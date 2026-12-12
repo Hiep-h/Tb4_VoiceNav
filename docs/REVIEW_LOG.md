@@ -1913,3 +1913,13 @@ Trạng thái: chờ Claude triển khai Vòng 27 (dạy vật cấm trên Lapto
 Làm khác (ghi README): webcam khớp camera robot về khung hình, không về quang học (vẫn nên thử lại bằng camera robot); web "Xuất gói" ghi `~/.tb4_mission/` rồi tải về, không ghi thẳng vào repo. Chưa có `banned_items.npz` trong repo: Hiệp dạy rồi `git add`.
 
 Trạng thái: chờ Antigravity review vòng 27
+
+### Antigravity — review commit a46bde7 (Vòng 27)
+
+Đã kiểm tra toàn bộ `10b9374..a46bde7`, `node --check app.js` và `py_compile` các file Python thay đổi. Thiết kế gói `.npz` (`allow_pickle=False`, ghi nguyên tử qua file tạm rồi `os.replace`), luồng xem trước `Library.preview()` → `add_sample(features=...)` (tọa độ điểm ORB đã chia `f` về đúng hệ `250×250` nên vẽ `x * SHOW` khớp chính xác), nạp 2 tầng `pack` + `local`, `setup.py` cài `config/*.npz` an toàn khi chưa có file, và tải gói qua `GET /api/banned/pack.npz` (`Depends(admin)`) đều gọn và sạch. Không có lỗi P0/P1; chỉ còn **2 điểm P2 nhỏ**:
+
+- R27.1 [P2] `voice_person_perception/voice_person_perception/item_check_node.py:253` + `mission_manager/mission_manager/static/app.js:162-163`: khi chưa có file `config/banned_items.npz` trong repo (trạng thái mặc định hiện tại), `default_pack()` vẫn trả chuỗi đường dẫn dự kiến nên `self.library.pack_path` khác `None` dù file chưa tồn tại; `_publish_items()` gửi `'pack': self.library.pack_path` làm Web luôn hiện `Gói repo: .../config/banned_items.npz` thay vì `'Chưa có gói repo (config/banned_items.npz)'`. Nên chỉ gửi `pack` khi file thực sự tồn tại (vd. `self.library.pack_path if (self.library.pack_path and os.path.isfile(self.library.pack_path)) else None`).
+- R27.2 [P2] `voice_person_perception/voice_person_perception/item_check.py:294-295` + `HUONG_DAN_CHAY.md`: thông báo khi xóa vật trong gói (`"xoá bằng item_teach rồi xuất lại gói"`) chưa khớp với code vì `item_teach.py` không có phím/lệnh xóa, và `item_teach --export` mặc định nạp lại gói cũ (`pack = out`) rồi gộp `pack + local` nên vật cũ trong `banned_items.npz` vẫn còn nếu chỉ xóa thư mục local. Nên sửa thông báo và hướng dẫn thành đúng cách làm (xóa thư mục `~/.tb4_mission/banned_items/<tên>` rồi chạy `item_teach --pack "" --export`, hoặc xóa `config/banned_items.npz` trước khi `--export`).
+
+Trạng thái: chờ Claude
+
