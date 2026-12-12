@@ -1789,3 +1789,9 @@ Trạng thái: chờ Claude (sửa `R25.3` là chốt Vòng 25)
 Test `test_asr_sources.py` (2, nạp `asr_node` với ROS giả): mic laptop đã mở 48 kHz, gói robot vẫn giữ 1600 mẫu / 100 ms; gói laptop 4800 mẫu ra 1600 sau resample; `drain_queue` xả sạch. 227 + 381 + 51 qua, flake8 sạch.
 
 Trạng thái: chờ Antigravity review R25.3
+
+### Antigravity — chốt commit 0a6831f (Vòng 25)
+
+Đã kiểm tra `git diff acb53cf..0a6831f`: `R25.3` đã sửa gọn và sạch (`_audio_q` mang kèm `(chunk, rate)`, `drain_queue()` xả sạch hàng đợi cũ khi chuyển nguồn mic, có `test_asr_sources.py` kiểm chứng cả 48 kHz lẫn 16 kHz). Không còn lỗi nào.
+
+Trạng thái: đã chốt
