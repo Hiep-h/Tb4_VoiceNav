@@ -1,0 +1,63 @@
+"""R25.3: robot (16 kHz) and laptop (44.1 / 48 kHz) chunks keep their own sample rate."""
+
+import importlib
+import queue
+import sys
+import types
+
+import numpy as np
+
+
+def load_asr(monkeypatch):
+    names = {'rclpy': ['init', 'ok', 'shutdown', 'spin'], 'rclpy.node': ['Node'],
+             'rclpy.qos': ['DurabilityPolicy', 'QoSProfile', 'ReliabilityPolicy',
+                           'qos_profile_sensor_data'],
+             'std_msgs': [], 'std_msgs.msg': ['Bool', 'String', 'UInt8MultiArray']}
+    for name, attrs in names.items():
+        if name in sys.modules and all(hasattr(sys.modules[name], a) for a in attrs):
+            continue
+        mod = types.ModuleType(name)
+        for a in attrs:
+            setattr(mod, a, object)
+        monkeypatch.setitem(sys.modules, name, mod)
+    monkeypatch.delitem(sys.modules, 'voice_person_perception.asr_node', raising=False)
+    return importlib.import_module('voice_person_perception.asr_node')
+
+
+class Msg:
+    def __init__(self, data):
+        self.data = data
+
+
+def node(asr, robot_mic, laptop_rate):
+    n = asr.AsrNode.__new__(asr.AsrNode)
+    n._audio_q = queue.Queue(maxsize=300)
+    n._muted = False
+    n._robot_mic = robot_mic
+    n._capture_rate = laptop_rate
+    n._dropped = False
+    n._last_packet = None
+    return n
+
+
+def test_each_chunk_carries_its_rate(monkeypatch):
+    asr = load_asr(monkeypatch)
+    n = node(asr, robot_mic=True, laptop_rate=48000)            # laptop mic opened earlier
+    pcm = (np.arange(1600) % 100).astype('<i2').tobytes()
+    n._on_packet(Msg(pcm))
+    chunk, rate = n._audio_q.get_nowait()
+    assert rate == asr.TARGET_RATE and len(chunk) == 1600       # robot: not squeezed 3x
+    assert len(asr.resample_to(chunk, rate, asr.TARGET_RATE)) == 1600
+    n._robot_mic = False
+    n._on_audio(np.zeros((4800, 1), np.int16), 4800, None, None)
+    chunk, rate = n._audio_q.get_nowait()
+    assert rate == 48000
+    assert len(asr.resample_to(chunk, rate, asr.TARGET_RATE)) == 1600
+
+
+def test_switching_drops_the_other_mics_leftovers(monkeypatch):
+    asr = load_asr(monkeypatch)
+    q = queue.Queue()
+    for i in range(5):
+        q.put((np.zeros(10, np.int16), 48000))
+    assert asr.drain_queue(q) == 5 and q.empty()

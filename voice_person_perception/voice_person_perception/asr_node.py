@@ -33,6 +33,17 @@ from voice_person_perception.vad import (ASR_VAD_DEFAULTS, make_vad, normalize_p
 TARGET_RATE = 16000
 
 
+def drain_queue(q):
+    """Throw away what is waiting in a queue.Queue; -> how many items."""
+    n = 0
+    while True:
+        try:
+            q.get_nowait()
+        except queue.Empty:
+            return n
+        n += 1
+
+
 class AsrNode(Node):
 
     def __init__(self):
@@ -222,7 +233,7 @@ class AsrNode(Node):
             # recognised after unmuting (the robot hearing itself)
             return
         try:
-            self._audio_q.put_nowait(indata[:, 0].copy())
+            self._audio_q.put_nowait((indata[:, 0].copy(), self._capture_rate))
         except queue.Full:
             if not self._dropped:
                 self._dropped = True
@@ -265,7 +276,7 @@ class AsrNode(Node):
         if self._muted or not self._robot_mic:
             return
         try:
-            self._audio_q.put_nowait(pcm16_from_bytes(msg.data))
+            self._audio_q.put_nowait((pcm16_from_bytes(msg.data), TARGET_RATE))
         except queue.Full:
             if not self._dropped:
                 self._dropped = True
@@ -336,6 +347,7 @@ class AsrNode(Node):
             if self._reset_vad:
                 self._reset_vad = False
                 self._vad.clear()
+                drain_queue(self._audio_q)     # R25.3: nothing of the other mic left
             if self._finish_now:
                 self._finish_now = False
                 utterance = self._vad.flush()
@@ -343,10 +355,11 @@ class AsrNode(Node):
                 if utterance is not None:
                     self._recognize(utterance)
             try:
-                chunk = self._audio_q.get(timeout=0.1)
+                chunk, rate = self._audio_q.get(timeout=0.1)
             except queue.Empty:
                 continue
-            chunk = resample_to(chunk, self._capture_rate, TARGET_RATE)
+            # R25.3: each chunk at its own rate (laptop mic 44.1/48 kHz, robot 16 kHz)
+            chunk = resample_to(chunk, rate, TARGET_RATE)
             if not self._listening():
                 self._vad.clear()
                 if not self._muted:

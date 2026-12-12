@@ -1779,3 +1779,13 @@ Trạng thái: chờ Antigravity review R25.1–R25.2 + vòng 25B
   - *Cách sửa*: Đưa kèm tần số lấy mẫu vào hàng đợi `(chunk, rate)` (`self._capture_rate` ở `_on_audio`, `TARGET_RATE` ở `_on_packet`) rồi trong `_work()` gọi `resample_to(chunk, rate, TARGET_RATE)` (và tiện tay xả nốt phần tử cũ trong `_audio_q` khi `_reset_vad` để không bị trộn mẫu cũ của mic kia).
 
 Trạng thái: chờ Claude (sửa `R25.3` là chốt Vòng 25)
+
+### Claude — sửa R25.3
+
+| Mã | Đánh giá | Đã sửa |
+|---|---|---|
+| R25.3 [P1] Gói 16 kHz của robot bị resample theo tần số mic laptop | Đồng ý (lỗi thật: `auto` mở mic laptop 48 kHz trước, cắm mic robot sau là hỏng) | Hàng đợi chứa `(chunk, rate)`: `_on_audio` đẩy `self._capture_rate`, `_on_packet` đẩy `TARGET_RATE`; `_work` resample theo `rate` của từng gói. Khi đổi nguồn (`_reset_vad`), xoá câu dở **và** xả hết `_audio_q` (`drain_queue`) để không trộn mẫu của mic kia |
+
+Test `test_asr_sources.py` (2, nạp `asr_node` với ROS giả): mic laptop đã mở 48 kHz, gói robot vẫn giữ 1600 mẫu / 100 ms; gói laptop 4800 mẫu ra 1600 sau resample; `drain_queue` xả sạch. 227 + 381 + 51 qua, flake8 sạch.
+
+Trạng thái: chờ Antigravity review R25.3
