@@ -1,4 +1,8 @@
-"""Microphone -> utterance segmentation -> speech-to-text -> /speech_text."""
+"""Microphone -> utterance segmentation -> speech-to-text -> /speech_text.
+
+audio_source: mic (the laptop microphone, sounddevice) | topic (round 25: the robot's USB
+microphone, 16 kHz S16_LE packets on /audio/mic from robot_audio.py on the Pi).
+"""
 
 import os
 import queue
@@ -8,9 +12,11 @@ import time
 import rclpy
 import yaml
 from rclpy.node import Node
-from std_msgs.msg import Bool, String
+from rclpy.qos import qos_profile_sensor_data
+from std_msgs.msg import Bool, String, UInt8MultiArray
 
-from voice_person_perception import contract
+from voice_person_perception import contract, robot_ns
+from voice_person_perception.robot_audio import MIC_TOPIC, pcm16_from_bytes
 from voice_person_perception import vocab
 from voice_person_perception.asr_backends import FallbackBackend, make_backend
 from voice_person_perception.intent_resolver_node import _default_destinations_file
@@ -33,6 +39,8 @@ class AsrNode(Node):
         self.declare_parameter('whisper_model', 'small')
         self.declare_parameter('language', 'vi')
         self.declare_parameter('device_index', -1)
+        self.declare_parameter('audio_source', 'mic')     # mic | topic (robot microphone)
+        self.declare_parameter('robot_ns', '')
         self.declare_parameter('min_rms', ASR_VAD_DEFAULTS['min_rms'])
         self.declare_parameter('end_silence_ms', ASR_VAD_DEFAULTS['end_silence_ms'])
         self.declare_parameter('max_utterance_s', ASR_VAD_DEFAULTS['max_utterance_s'])
@@ -153,13 +161,23 @@ class AsrNode(Node):
         self.create_timer(0.05, self._flush)
         self.create_timer(0.1, self._publish_status)
 
-        self._open_stream(int(get('device_index')))
+        self._source = str(get('audio_source'))
+        self._last_packet = None
+        if self._source == 'topic':
+            topic = robot_ns.name(robot_ns.resolve(get('robot_ns')), '/' + MIC_TOPIC)
+            self.create_subscription(UInt8MultiArray, topic, self._on_packet,
+                                     qos_profile_sensor_data)
+            self.create_timer(5.0, self._check_packets)
+            log.info(f'Nghe micro của robot qua {topic} (robot_audio.py trên Pi)')
+        else:
+            self._open_stream(int(get('device_index')))
         self._worker = threading.Thread(target=self._work, daemon=True)
         self._worker.start()
         self.get_logger().info(
             f"asr_node sẵn sàng: backend={get('backend')}, "
             f"dự phòng={get('fallback') or 'không'}, "
-            f'mic {self._capture_rate} Hz. '
+            + (f'mic {self._capture_rate} Hz. ' if self._source != 'topic' else
+               'micro robot 16 kHz. ')
             + ('Bấm nút trong voice_gui (hoặc /asr_listen true) để nói.' if self._ptt
                else 'Đang nghe...'))
 
@@ -193,6 +211,26 @@ class AsrNode(Node):
             if not self._dropped:
                 self._dropped = True
                 self.get_logger().warn('Hàng đợi âm thanh đầy, đang bỏ bớt dữ liệu')
+
+    def _on_packet(self, msg):
+        """/audio/mic: 100 ms of 16 kHz S16_LE from the robot, same path as the mic."""
+        self._last_packet = time.monotonic()
+        if self._muted:
+            return
+        try:
+            self._audio_q.put_nowait(pcm16_from_bytes(msg.data))
+        except queue.Full:
+            if not self._dropped:
+                self._dropped = True
+                self.get_logger().warn('Hàng đợi âm thanh đầy, đang bỏ bớt dữ liệu')
+
+    def _check_packets(self):
+        if self._muted:
+            return
+        if self._last_packet is None or time.monotonic() - self._last_packet > 5.0:
+            self.get_logger().warn('Chưa nhận âm thanh từ micro robot: trên Pi đã chạy '
+                                   'robot_audio.sh chưa? cùng ROS_DOMAIN_ID / namespace?',
+                                   throttle_duration_sec=30.0)
 
     def _on_mute(self, msg):
         self._muted = bool(msg.data)

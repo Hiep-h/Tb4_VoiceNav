@@ -112,6 +112,18 @@ Quy ước:
 Bên thực thi gửi `true` trong lúc robot phát tiếng bíp hoặc nói, `false` sau đó, để micro
 không nghe lại chính robot.
 
+## `/audio/mic` và `/audio/speaker` (vòng 25, nội bộ của dự án)
+
+Micro và loa USB gắn trên robot; nhận dạng giọng nói và tổng hợp tiếng vẫn ở laptop.
+Có namespace thì thành `/<ns>/audio/...`.
+
+| Topic | Kiểu, QoS | Ai phát → ai nghe | Nội dung |
+|---|---|---|---|
+| `/audio/mic` | `std_msgs/UInt8MultiArray`, BEST_EFFORT (`sensor_data`) | `robot_audio.py` (Pi) → `asr_node audio_source:=topic` | PCM 16 kHz, S16_LE, mono, mỗi gói 100 ms = 3200 byte. Không gửi khi `/asr_mute` = true hoặc khi loa robot đang phát |
+| `/audio/speaker` | `std_msgs/UInt8MultiArray`, RELIABLE, depth 5 | `tts_node output:=topic` → `robot_audio.py` | Cả một câu dưới dạng file WAV (bắt đầu `RIFF`) hoặc MP3 (`ID3` / `0xFFEx`). Phát lần lượt, tối đa 3 câu chờ |
+
+Khi bắt đầu phát, `robot_audio.py` gửi `/asr_mute` true; hết câu cuối 0,3 s thì gửi false.
+
 ## `/asr_status` và `/asr_listen` (giao diện `voice_gui`)
 
 `/asr_status` (`std_msgs/String`, JSON), ví dụ:

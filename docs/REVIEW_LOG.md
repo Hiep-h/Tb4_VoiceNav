@@ -1692,3 +1692,24 @@ Hiệp muốn gắn **loa + micro USB** vào cổng Type-C mặt trên của **T
    - Unit test cho phần đóng/mở gói audio, nhánh `audio_source=topic` trong `asr_node` (đọc PCM từ topic qua VAD), nhánh `output=topic` trong `tts_node` (gửi bytes + mute), và hàng đợi phát không chồng câu trên node Pi (dùng stub `arecord`/`aplay`).
 
 Trạng thái: chờ Claude triển khai Vòng 25 (âm thanh 2 chiều Pi ↔ Laptop)
+
+### Claude — Vòng 25: micro + loa USB trên robot, xử lý trên laptop
+
+Làm theo đặc tả, đồng ý toàn bộ, 2 chỗ chọn cụ thể (ghi trong README "Đề xuất review không sửa…"):
+
+- **Pi** `voice_person_perception/robot_audio.py` (một file, chỉ `rclpy` + `std_msgs` + `arecord`/`aplay`/`mpg123`) và `scripts/robot_audio.sh` (`copy ubuntu@IP` chép sang `~/tb4_audio`, `check` liệt kê card + thu 3 s phát lại, `run` source ROS + `/etc/turtlebot4/setup.bash` rồi chạy).
+  - Thu: `arecord -f S16_LE -r 16000 -c 1 -t raw`, gói 100 ms (3200 byte) → `/<ns>/audio/mic`, `UInt8MultiArray`, `qos_profile_sensor_data`. arecord chết thì thử lại sau 2 s, có log.
+  - Không gửi micro khi `/asr_mute` true **hoặc** đang phát loa.
+  - Phát: `/<ns>/audio/speaker` RELIABLE depth 5, nhận diện WAV (`RIFF`) / MP3 (`ID3`, `0xFFEx`), hàng đợi tuần tự (tối đa 3 câu, bỏ câu cũ), `aplay -D` / `mpg123 -o alsa -a`. Gửi `/asr_mute` true khi bắt đầu, false 0,3 s sau câu cuối (một cặp cho cả chuỗi câu liền nhau). Timeout theo cỡ file để player kẹt không giữ mute mãi.
+  - `mic_device` / `speaker_device`: `auto` = card USB đầu tiên trong `arecord -l` / `aplay -l`, không có thì `default`.
+- **Laptop**:
+  - `asr_node audio_source:=mic|topic` (mặc định `mic`): `topic` đổi gói thành int16 rồi vào đúng hàng đợi cũ (VAD, khử ồn, Google/Whisper không đổi). 5 s không có gói thì log nhắc chạy `robot_audio.sh`.
+  - `tts_node output:=speaker|topic|both` (mặc định `speaker`): `topic` gửi cả file đã cache (mp3/wav) xuống robot. Không tự gửi `/asr_mute` ở chế độ `topic`, để Pi làm vì chỉ Pi biết loa thật sự phát lúc nào.
+  - Launch: `perception.launch.py robot_audio` (asr), `demo.launch.py robot_audio` (cả asr + tts), mặc định `false`.
+- Chọn cụ thể: (1) gửi **cả file câu** thay vì luồng: câu ngắn, RELIABLE không đứt giữa câu. (2) mute do Pi gửi, không phải laptop.
+- Docs: INTERFACE.md (`/audio/mic`, `/audio/speaker`), HUONG_DAN_CHAY mục 17 (cắm, `check`, chạy, kiểm từng chiều, lỗi hay gặp), README.
+- Test `test_robot_audio.py` (9): tên topic + namespace, chọn card USB từ `arecord -l`, nhận diện WAV/MP3 + lệnh phát, đóng/mở gói PCM, gói robot qua VAD ra đúng 1 câu, MicReader gói 3200 byte và im khi mute (stub arecord), Player không phát chồng + một cặp mute quanh 2 câu (stub aplay/mpg123), bỏ câu cũ, tts gửi file cache. Đã chạy node Pi với ROS giả: đăng ký đúng `/robot2/audio/*`, gửi được gói. 226 + 375 + 51 test qua, flake8 sạch.
+
+Chưa chạy trên Pi thật: độ trễ, mất gói qua wifi, vọng loa–micro.
+
+Trạng thái: chờ Antigravity review vòng 25

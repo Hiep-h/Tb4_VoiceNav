@@ -10,6 +10,10 @@ robot's Raspberry Pi with a USB/Bluetooth speaker so the voice comes from the ro
 
 While speaking it mutes the microphone (/asr_mute), so the robot does not hear itself.
 
+output: speaker (this computer's speaker) | topic (round 25: send the sound file to the
+robot on /audio/speaker; robot_audio.py on the Pi plays it on the USB speaker and mutes
+the microphone itself) | both.
+
 engine: gtts (Google, natural voice, needs internet the first time each sentence is said;
 then it is cached in cache_dir) | espeak (espeak-ng, offline, robotic) | auto (gtts, and
 espeak when gtts fails). Players tried in order: mpg123, ffplay, paplay/aplay (wav).
@@ -128,10 +132,25 @@ class Speaker:
         self.play(self.audio_file(text), text)
 
 
+def audio_bytes(path):
+    """The sound file to send on /audio/speaker (WAV or MP3, as cached)."""
+    with open(path, 'rb') as f:
+        return f.read()
+
+
+OUTPUTS = ('speaker', 'topic', 'both')
+
+
 def main(args=None):
     import rclpy
     from rclpy.node import Node
-    from std_msgs.msg import Bool, String
+    import array
+
+    from rclpy.qos import QoSProfile, ReliabilityPolicy
+    from std_msgs.msg import Bool, String, UInt8MultiArray
+
+    from voice_person_perception import robot_ns
+    from voice_person_perception.robot_audio import SPEAKER_TOPIC
 
     class TtsNode(Node):
         def __init__(self):
@@ -141,7 +160,20 @@ def main(args=None):
             self.declare_parameter('cache_dir', '~/.cache/tb4_tts')
             self.declare_parameter('mute_asr', True)
             self.declare_parameter('max_backlog', 3)
+            self.declare_parameter('output', 'speaker')
+            self.declare_parameter('robot_ns', '')
             get = lambda n: self.get_parameter(n).value  # noqa: E731
+            self.output = str(get('output'))
+            if self.output not in OUTPUTS:
+                self.get_logger().error(f'output={self.output}? dùng speaker')
+                self.output = 'speaker'
+            self.audio_pub = None
+            if self.output in ('topic', 'both'):
+                topic = robot_ns.name(robot_ns.resolve(get('robot_ns')), '/' + SPEAKER_TOPIC)
+                self.audio_pub = self.create_publisher(
+                    UInt8MultiArray, topic,
+                    QoSProfile(depth=5, reliability=ReliabilityPolicy.RELIABLE))
+                self.get_logger().info(f'Gửi tiếng nói xuống loa robot: {topic}')
             self.speaker = Speaker(get('engine'), get('lang'), get('cache_dir'),
                                    log=self.get_logger().warn)
             self.mute = bool(get('mute_asr'))
@@ -171,6 +203,13 @@ def main(args=None):
                     # make the audio first (gTTS may wait on the network): the robot must
                     # keep hearing "dừng lại" meanwhile; mute only while it really speaks
                     path = self.speaker.audio_file(text)
+                    if self.audio_pub is not None:
+                        # the robot plays it and mutes its own microphone (robot_audio.py)
+                        self.audio_pub.publish(UInt8MultiArray(
+                            data=array.array('B', audio_bytes(path))))
+                        self.get_logger().info(f'Nói (loa robot): {text}')
+                        if self.output == 'topic':
+                            continue
                     if self.mute:
                         self.mute_pub.publish(Bool(data=True))
                     self.get_logger().info(f'Nói: {text}')
@@ -178,7 +217,7 @@ def main(args=None):
                 except Exception as exc:
                     self.get_logger().error(f'Không nói được "{text}": {exc}')
                 finally:
-                    if self.mute and self.q.empty():
+                    if self.mute and self.output != 'topic' and self.q.empty():
                         time.sleep(0.3)     # room echo
                         self.mute_pub.publish(Bool(data=False))
 

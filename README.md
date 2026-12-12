@@ -664,6 +664,23 @@ và `demo.launch.py`):
 - Cử chỉ tay (MediaPipe) và đọc mã QR (OpenCV) luôn chạy trên laptop, chỉ khi đã bấm nút 4 ở
   trạm. Bật NN trên camera là việc trên robot, không tự làm từ laptop được.
 
+## Micro và loa USB trên robot, xử lý giọng nói trên laptop (vòng 25)
+
+Bật bằng `demo.launch.py robot_audio:=true` (mặc định tắt) và `scripts/robot_audio.sh` trên Pi.
+Cách cắm, kiểm tra, lỗi hay gặp: HUONG_DAN_CHAY mục 17.
+
+| Phần | File | Việc |
+|---|---|---|
+| Trên Pi | `voice_person_perception/robot_audio.py` (một file, chép sang Pi không cần build), `scripts/robot_audio.sh` (`copy` / `check` / `run`) | Thu: `arecord` 16 kHz S16_LE mono, gói 100 ms lên `/audio/mic` (BEST_EFFORT). Phát: nhận file WAV / MP3 trên `/audio/speaker` (RELIABLE), phát lần lượt bằng `aplay` / `mpg123`, tối đa 3 câu chờ. Tự chọn card USB đầu tiên, hoặc `mic_device` / `speaker_device`. Không gửi micro khi `/asr_mute` hoặc khi đang phát; tự gửi `/asr_mute` quanh câu nói (+0,3 s) |
+| Laptop nghe | `asr_node` `audio_source:=mic\|topic` | `topic`: gói từ robot đi thẳng vào hàng đợi cũ (VAD, khử ồn, Google / Whisper giữ nguyên). 5 s không có gói thì log nhắc |
+| Laptop nói | `tts_node` `output:=speaker\|topic\|both` | `topic`: tạo file như cũ (cache gTTS / espeak) rồi gửi cả file xuống robot; robot tự tắt micro |
+| Launch | `perception.launch.py robot_audio`, `demo.launch.py robot_audio` | Một tham số đặt cả hai node |
+
+Chỉ dùng `std_msgs` (không cần `audio_common_msgs`) và công cụ ALSA có sẵn trên Ubuntu. Test:
+`voice_person_perception/test/test_robot_audio.py` (chọn card, nhận dạng WAV / MP3, đóng gói
+PCM, gói robot qua VAD, mic tắt khi mute, phát không chồng câu, bỏ câu cũ, tts gửi file).
+Chưa chạy trên robot.
+
 ## Kiểm tra vật cấm bằng nút 3, dạy vật cấm mới (vòng 24)
 
 Bật bằng `demo.launch.py inspect:=true` (mặc định tắt). Cách dùng: HUONG_DAN_CHAY mục 16.
@@ -817,6 +834,9 @@ message. Các node ROS được kiểm tra bằng bản giả (stub) của `rclp
 
 ## Chưa kiểm chứng (cần làm trên robot thật)
 
+- **Vòng 25 (âm thanh trên robot)**: độ trễ từ lúc nói tới lúc có chữ qua wifi; tỉ lệ mất gói
+  BEST_EFFORT có làm sai nhận dạng không; loa và micro gần nhau có vọng không; CPU của
+  `arecord` + `mpg123` trên Pi khi Nav2 đang chạy.
 - **Vòng 24 (vật cấm)**: YOLOv8n trên ảnh preview 250×250 có bắt được dao / kéo cầm tay ở
   25–40 cm không; số điểm ORB của vật dạy thêm ở độ phân giải này; ngưỡng 15 điểm khớp có báo
   nhầm với hàng thường không. Đo trên 20–30 lần thử bằng nút "Thử nhận diện".
@@ -849,6 +869,8 @@ thì xóa khỏi bảng.
 | H8 (vòng 22) | Tiếng "ting" mỗi 15–20 s khi chờ ở trạm, chào khi người bước tới, nhắc khi người đứng lâu mà chưa xác nhận | Để sau | Đang có lời mời lúc robot tới trạm và lời mời xác minh mặt. Thêm âm định kỳ cần thử thật để chọn nhịp không gây phiền. Làm sau buổi chạy thật |
 | H9 (vòng 22) | Hết giờ chờ nhận: hỏi "chờ thêm 60 s" hay "mang hàng về trạm gửi" | Để sau | Đáng làm, nhưng phải thêm một chặng trả hàng vào máy trạng thái đơn (đơn mới hay chặng mới, ai nhận hàng trả). Việc lớn, cần nhóm thống nhất cách làm trước |
 | H10 (vòng 22) | Robot chủ động nhờ giúp khi kẹt / lạc / không vào được dock; vòng đèn báo hướng rẽ | Để sau | Phần nhờ giúp: mỗi lỗi đã có thông báo trên web và lời nói riêng (không vào được dock, bánh bị khoá, mất TF). Vòng đèn báo rẽ đọc `cmd_vel` 2 Hz dễ nháy lung tung khi Nav2 chỉnh hướng liên tục; cần thử trên robot |
+| Vòng 25 | Truyền tiếng nói xuống robot dạng luồng (stream) | Làm cách khác: gửi cả một file câu | Câu robot nói ngắn (gTTS ~10–40 KB), gửi một lần qua RELIABLE thì không bị đứt giữa câu; luồng phải tự xử lý mất gói và đệm. Đổi lại câu bắt đầu chậm hơn vài chục ms |
+| Vòng 25 | `tts_node` vẫn gửi `/asr_mute` khi `output:=topic` | Không: để Pi gửi | Chỉ Pi biết lúc nào loa thật sự bắt đầu và hết phát. Laptop gửi mute theo thời gian đoán sẽ tắt micro quá sớm hoặc quá muộn |
 | H2 (vòng 22) → vòng 24 | Kiểm tra vật cấm | Đã làm theo yêu cầu Hiệp (nút 3, `inspect:=true`, mặc định tắt) | Giữ các lo ngại cũ làm giới hạn đã ghi: ảnh 250×250 bắt vật nhỏ kém, có thể bỏ sót, nên đây là lớp **hỗ trợ**, không phải kiểm tra an ninh. Vì vậy quản trị vẫn cho đi được |
 | Vòng 24 | Lớp 2 "Few-shot / Embedding matching" (mạng nhúng ảnh) | Làm cách khác: ORB + RANSAC | Không cần tải thêm model (máy nhóm và sandbox không chắc có mạng), chạy CPU vài ms, và có hình học kiểm chứng nên ít báo nhầm với vật chỉ "giống giống". Đổi lại không nhận được vật trơn một màu: từ chối ngay lúc dạy để nhóm biết. Nếu thử thật thấy thiếu, thay hàm `Library.match` bằng embedding mà không đổi giao diện |
 | Vòng 24 | Bíp cảnh báo khi phát hiện vật cấm | Không làm riêng | Robot đã nói to tên vật cấm và lý do qua loa (TTS), màn hình OLED hiện "KHONG DUOC GIAO!", web đỏ kèm ảnh. Bíp của Create 3 (`/cmd_audio`) dễ lẫn với tiếng bíp lỗi của chính robot |

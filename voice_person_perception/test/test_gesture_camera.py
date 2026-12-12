@@ -13,7 +13,8 @@ def load_launch():
                  'launch_ros', 'launch_ros.actions'):
         mod = sys.modules.setdefault(name, types.ModuleType(name))
         for attr in ('LaunchDescription', 'DeclareLaunchArgument', 'OpaqueFunction',
-                     'IfCondition', 'EnvironmentVariable', 'LaunchConfiguration', 'Node'):
+                     'IfCondition', 'EnvironmentVariable', 'LaunchConfiguration', 'Node',
+                     'PythonExpression'):
             if not hasattr(mod, attr):
                 setattr(mod, attr, object)
     path = os.path.join(os.path.dirname(__file__), '..', 'launch', 'perception.launch.py')

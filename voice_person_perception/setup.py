@@ -45,6 +45,7 @@ setup(
             'oakd_person_node = voice_person_perception.oakd_person_node:main',
             'qr_node = voice_person_perception.qr_node:main',
             'item_check_node = voice_person_perception.item_check_node:main',
+            'robot_audio = voice_person_perception.robot_audio:main',
         ],
     },
 )

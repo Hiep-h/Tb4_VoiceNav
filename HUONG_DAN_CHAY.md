@@ -862,3 +862,59 @@ Ghi chú:
   nhầm, không phải bảo mật chặt. Muốn chặt hơn phải bật đăng nhập và chỉ cho người nhận xem.
 - Thử camera đọc QR riêng: `ros2 run voice_person_perception qr_node --ros-args -p follow_mode:=false`
   rồi đưa mã trước camera, log in ra "Mã QR: …"
+
+---
+
+## 17. Micro và loa USB trên robot (vòng 25)
+
+Người đứng cạnh robot nói và nghe robot trả lời ngay tại robot. Pi chỉ thu và phát (vài % CPU,
+~32 KB/s qua wifi khi đang nghe). Laptop vẫn nhận dạng (Google / Whisper) và tạo tiếng (gTTS /
+espeak), nên Pi **không cần Internet**.
+
+**1. Cắm và kiểm tra trên Pi** (một lần):
+
+```bash
+bash scripts/robot_audio.sh copy ubuntu@<IP robot>      # trên laptop: chép 2 file sang ~/tb4_audio
+ssh ubuntu@<IP robot>
+bash ~/tb4_audio/robot_audio.sh check                   # liệt kê card, thu 3 s rồi phát lại
+```
+
+`check` in `arecord -l` (micro) và `aplay -l` (loa), thu 3 giây từ card USB đầu tiên rồi phát
+lại. Nghe được tiếng mình là ổn. Chưa có `mpg123` thì cài: `sudo apt install mpg123` (cần cho
+giọng Google; giọng espeak chỉ cần `aplay` có sẵn).
+
+**2. Chạy trên Pi** (mỗi lần dùng, để cửa sổ ssh mở):
+
+```bash
+bash ~/tb4_audio/robot_audio.sh
+# micro và loa là hai card khác nhau, hoặc chọn sai card:
+bash ~/tb4_audio/robot_audio.sh run -p mic_device:=plughw:2,0 -p speaker_device:=plughw:3,0
+```
+
+Log phải có "Mic: plughw:… -> /audio/mic" và "Loa: plughw:…". Script tự `source` ROS và file
+cài đặt của TurtleBot 4 (namespace, ROS_DOMAIN_ID, Discovery Server).
+
+**3. Chạy trên laptop**:
+
+```bash
+ros2 launch mission_manager demo.launch.py stations_file:=$DEST robot_audio:=true
+```
+
+`robot_audio:=true` cho `asr_node` nghe `/audio/mic` thay micro laptop, và `tts_node` gửi câu
+nói xuống `/audio/speaker` thay vì phát ở loa laptop.
+
+**Kiểm tra từng chiều**:
+
+| Chiều | Lệnh trên laptop | Đúng khi |
+|---|---|---|
+| Micro robot → laptop | `ros2 topic hz /audio/mic` | ~10 Hz (0 Hz khi robot đang nói là đúng) |
+| Laptop → loa robot | `ros2 topic pub --once /tts/say std_msgs/String "{data: 'Xin chào'}"` | Loa robot nói, log Pi "Nhận câu nói … KB" |
+
+**Lỗi hay gặp**:
+
+- `asr_node` log "Chưa nhận âm thanh từ micro robot": chưa chạy `robot_audio.sh` trên Pi,
+  khác `ROS_DOMAIN_ID`, hoặc khác namespace.
+- Robot tự nghe lại tiếng mình: loa đặt sát micro. Tăng khoảng cách, hoặc giảm âm lượng
+  loa trên Pi (`alsamixer`, chọn card USB).
+- Tiếng nhận dạng bị đứt quãng: wifi mất gói (micro dùng BEST_EFFORT để không nghẽn). Lại gần
+  router hoặc dùng mạng 5 GHz.
