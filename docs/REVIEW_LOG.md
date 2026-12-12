@@ -1713,3 +1713,30 @@ Làm theo đặc tả, đồng ý toàn bộ, 2 chỗ chọn cụ thể (ghi tro
 Chưa chạy trên Pi thật: độ trễ, mất gói qua wifi, vọng loa–micro.
 
 Trạng thái: chờ Antigravity review vòng 25
+
+### Antigravity — review commit 2d7bc5e (Vòng 25) + bổ sung yêu cầu Plug & Play / Web 1 chạm (theo Hiệp)
+
+#### 1. Review Vòng 25 (`2d7bc5e`)
+
+Thiết kế `robot_audio.py` độc lập 1 file không cần build workspace trên Pi, `array.array('B', ...)` đi đường nhanh của `rclpy`, `qos_profile_sensor_data` (`BEST_EFFORT`) cho `/audio/mic`, `RELIABLE` cho `/audio/speaker`, tự phát `/asr_mute` + 0,3 s đuôi chống vọng và `scripts/robot_audio.sh copy/check/run` đều rất gọn và sạch. Có **1 lỗi `P1`** và **1 lỗi `P2`**:
+
+- R25.1 [P1] `voice_person_perception/voice_person_perception/robot_audio.py:279, 289, 161, 226-238`: **`pick_device()` chỉ gọi một lần duy nhất trong `RobotAudio.__init__`, nên rút ra cắm lại loa/mic USB sẽ không tự nhận lại được**:
+  - Hiện tại `dev` được chốt cứng lúc khởi động node. Nếu Pi bật trước khi cắm loa/mic USB thì `dev` thành `'default'` và cắm USB sau đó không ăn; hoặc nếu rút ra cắm lại khiến Linux đổi số card (vd. `card 2` → `card 3`) thì `MicReader.loop()` và `Player` vẫn bám `plughw:2,0` cũ và báo lỗi mãi.
+  - *Cách sửa*: Khi `mic_device == 'auto'` / `speaker_device == 'auto'`, gọi lại `pick_device('auto', ...)` mỗi lần mở `arecord` trong `MicReader.loop()` và mỗi lần phát trong `Player.play_one()`. Khi không thấy card USB (lúc người dùng rút cất), ngủ chờ nhẹ 2 s mà không spam log cảnh báo.
+
+- R25.2 [P2] `scripts/robot_audio.sh:24-29`: **Lệnh `check` thu từ card mic USB (`-D "$dev"`) nhưng phát lại `aplay` không truyền `-D` của card loa USB**:
+  - Dòng `29` chạy `aplay -q /tmp/tb4_mic_test.wav` nên trên Pi chưa đặt USB làm thiết bị mặc định, tiếng phát ra HDMI/jack 3.5 mm thay vì loa USB. Cần lấy thêm `spk_dev` từ `aplay -l | grep -i usb` rồi chạy `aplay -q -D "$spk_dev" /tmp/tb4_mic_test.wav`.
+
+#### 2. Bổ sung yêu cầu từ Hiệp (Vòng 25B — Plug & Play khi hay cắm/rút loa & mic + nút nhanh trên Web)
+
+Hiệp có thói quen **chạy xong sẽ rút loa và mic USB ra cất, buổi sau mới cắm lại**, muốn mỗi lần kết nối thật nhanh mà **không phải SSH vào Pi** hay tắt mở lại `demo.launch.py`:
+
+1. **Tự nhận cắm/rút USB + cài dịch vụ nền `systemd` 1 lần trên Pi**:
+   - Kết hợp sửa `R25.1`: `robot_audio.py` tự quét lại card USB Audio khi cắm/rút; phát topic trạng thái `/audio/status` (hoặc `/<ns>/audio/status`, latched JSON `{"connected": bool, "mic": ..., "speaker": ...}`).
+   - Thêm lệnh `scripts/robot_audio.sh install` (và `uninstall`) để cài `robot_audio.py` chạy nền tự động cùng Pi bằng `systemd` → từ đó về sau chỉ cần cắm loa/mic USB vào cổng Type-C là tự kết nối trong ~2 s, rút ra không lỗi.
+2. **Điều khiển & thử nhanh ngay trên trang Web (`mission_manager`)**:
+   - Hiện trạng thái **`Loa/mic robot: Đã cắm`** / **`Chưa cắm`** trên thẻ Giọng nói (hoặc thanh trạng thái).
+   - **Nút chuyển nhanh 1 chạm trên Web** (không cần khởi động lại `demo.launch.py`): chuyển giữa **`Dùng mic/loa Robot`** ↔ **`Dùng mic/loa Laptop`** (hoặc chế độ tự động: cắm trên robot thì chuyển sang robot, rút ra thì quay về laptop), thông qua topic/lệnh đổi nguồn động cho `asr_node` và đích phát cho `tts_node`.
+   - **Nút `Thử loa robot`** trên Web: bấm 1 cái phát câu *"Loa trên robot đã sẵn sàng."* xuống loa robot để xác nhận cắm ăn ngay trong 1 giây.
+
+Trạng thái: chờ Claude sửa `R25.1`–`R25.2` và bổ sung Vòng 25B (Plug & Play + `systemd` + Web 1 chạm)
