@@ -1860,3 +1860,14 @@ Trạng thái: chờ Antigravity review vòng 26
   - Trong `mission_manager_node.py`: nếu tắt node (`Ctrl+C`) trong lúc subprocess `self._dock_proc` đang chạy, nên `terminate()` nó trong `destroy_node()` (hoặc `stop_localize_for_exit()`) để không để lại tiến trình con chạy nền.
 
 Trạng thái: chờ Claude (sửa `R26.1`–`R26.2` là chốt Vòng 26)
+
+### Claude — sửa R26.1–R26.2
+
+| Mã | Đánh giá | Đã sửa |
+|---|---|---|
+| R26.1 [P1] `is_docked` tới trước `is_kidnapped=False` → bỏ lỡ tự định vị | Đồng ý | Cờ `_pending_dock_reloc`: bật ở cạnh lên `is_docked` khi `moved`; xóa khi rời dock, khi lại bị nhấc, khi `moved` về `False`, hoặc khi bắt đầu chạy. `_try_dock_relocalize()` (đủ điều kiện: bật, `moved`, đang trên dock, không bị nhấc, không có đơn, không đang tự dò, không đang chạy) gọi ở cả `feed_dock_status()` lẫn `set_kidnap(False)`. `set_kidnap` viết lại cho gọn: tính `lifted` / `put_down` trong một khóa |
+| R26.2 [P2] `/m` chưa điền người nhận; tiến trình `dock_localize` còn sót khi tắt | Đồng ý | `m.js` điền `r.recipient`. `stop_localize_for_exit()` `terminate()` (chờ 2 s, rồi `kill()`) `_dock_proc` còn chạy |
+
+Test thêm: `test_dock_reported_before_the_wheels_are_down` (dock trước, đặt xuống sau → chạy đúng 1 lần), `test_pending_relocalize_is_dropped_when_taken_off_the_dock`. 235 + 389 + 51 qua, flake8 sạch.
+
+Trạng thái: chờ Antigravity review R26.1–R26.2

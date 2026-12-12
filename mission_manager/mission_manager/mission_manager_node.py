@@ -536,6 +536,13 @@ class MissionManagerNode(Node):
     def stop_localize_for_exit(self):
         """Shutting down while turning: cancel /spin and give the cancel time to reach
         Nav2, or an external Nav2 keeps turning the robot."""
+        proc = self._dock_proc                  # R26.2: no dock_localize left running
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2)
+            except Exception:  # noqa: BLE001 - best effort while shutting down
+                proc.kill()
         if self._localizer is not None and self._localizer.active:
             try:
                 self._localizer.stop()

@@ -138,3 +138,31 @@ def test_no_auto_relocalize_when_not_moved_or_turned_off(setup):
     bridge.set_kidnap(False)
     bridge.feed_dock_status(True)
     assert run.calls == 0
+
+
+def test_dock_reported_before_the_wheels_are_down(setup):
+    """R26.1: is_docked=True arrives while kidnap is still true; put down a moment later."""
+    _, bridge, _ = setup
+    run = bridge.on_dock_localize = Runner()
+    bridge.dock_relocalize = True
+    bridge.feed_dock_status(False)
+    bridge.set_kidnap(True)
+    bridge.feed_dock_status(True)            # contacts first
+    assert run.calls == 0
+    bridge.set_kidnap(False)                 # wheels down 50 ms later
+    assert run.calls == 1
+    bridge.set_kidnap(False)
+    bridge.feed_dock_status(True)
+    assert run.calls == 1                    # once
+
+
+def test_pending_relocalize_is_dropped_when_taken_off_the_dock(setup):
+    _, bridge, _ = setup
+    run = bridge.on_dock_localize = Runner()
+    bridge.dock_relocalize = True
+    bridge.feed_dock_status(False)
+    bridge.set_kidnap(True)
+    bridge.feed_dock_status(True)
+    bridge.feed_dock_status(False)           # changed their mind: off the dock again
+    bridge.set_kidnap(False)
+    assert run.calls == 0

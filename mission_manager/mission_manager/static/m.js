@@ -196,6 +196,7 @@ if (Rec) {
         const r = await api('POST', '/api/parse', { text });
         if (r.source_station) $('#src').value = r.source_station;
         if (r.destination_station) $('#dst').value = r.destination_station;
+        if (r.recipient) $('#recipient').value = r.recipient;           // R26.2
         $('#create-msg').textContent = r.intent === 'CREATE_DELIVERY'
           ? `Nghe: “${text}”. Kiểm tra rồi bấm Gửi đơn.` : `Nghe: “${text}” (chưa hiểu, chọn tay)`;
       } catch (err) { $('#create-msg').textContent = err.message; }

@@ -116,6 +116,7 @@ class Bridge:
         self.dock_relocalize = False  # run it by itself when a lifted robot is set on the dock
         self.dock_loc = {'running': False, 'last': None}
         self._was_docked = None
+        self._pending_dock_reloc = False   # R26.1: set on the dock, waiting to be put down
         self._kidnapped = False
         self._bump_at = -1e9
         self.hmi = hmi.Buttons()      # TB4 Standard buttons 3 / 4 on the robot
@@ -241,12 +242,27 @@ class Bridge:
         with self.lock:
             self.seen['dock'] = self.clock()
             self.core.on_dock_status(docked, visible)
-            # round 26: lifted, put down, then set on the dock -> the dock is a known pose
-            put_on = bool(docked) and self._was_docked is False
+            # round 26: lifted, put down, then set on the dock -> the dock is a known pose.
+            # R26.1: the dock contacts may report before the wheels do (kidnap still true):
+            # remember it and try again when the robot is down (set_kidnap)
+            if bool(docked) and self._was_docked is False and self.moved:
+                self._pending_dock_reloc = True
+            if not docked:
+                self._pending_dock_reloc = False
             self._was_docked = bool(docked)
-            auto = put_on and self.dock_relocalize and self.moved and not self._kidnapped \
-                and self.core.active is None and not self.core.localizing
-        if auto:
+        self._try_dock_relocalize()
+
+    def _try_dock_relocalize(self):
+        with self.lock:
+            if not self.moved:
+                self._pending_dock_reloc = False
+            go = self._pending_dock_reloc and self.dock_relocalize and \
+                bool(self.core.power.get('docked')) and not self._kidnapped and \
+                self.core.active is None and not self.core.localizing and \
+                not self.dock_loc['running']
+            if go:
+                self._pending_dock_reloc = False
+        if go:
             self.dock_localize(Actor('đặt lên dock', SYSTEM, 'ROBOT'))
 
     # ----- find the pose again on the dock (round 26) -----
@@ -443,9 +459,16 @@ class Bridge:
         pause = None
         with self.lock:
             was, self._kidnapped = self._kidnapped, kidnapped
-            if not kidnapped or was:
-                return
-            self.moved = True
+            lifted = kidnapped and not was
+            put_down = was and not kidnapped
+            if lifted:
+                self.moved = True
+                self._pending_dock_reloc = False
+        if put_down:                            # R26.1: maybe already on the dock
+            self._try_dock_relocalize()
+        if not lifted:
+            return
+        with self.lock:
             self.core._log('Robot bị nhấc lên khỏi sàn')
             self.core._say('Robot bị nhấc lên. Đặt lại vị trí robot sau khi đặt xuống.')
             a = self.core.orders.get(self.core.active) if self.core.active else None
