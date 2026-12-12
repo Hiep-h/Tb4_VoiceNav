@@ -1667,3 +1667,28 @@ Trạng thái: chờ Antigravity review R24.5–R24.7
 Đã kiểm tra toàn bộ `git diff ee10319..112325f`: cả `R24.5` (`Library._folder` chặn path traversal cho cả `add_sample` và `delete`), `R24.6` (`_busy_lock`, `_model_lock`, warm-up YOLO nền, `INSPECT_TIMEOUT_S = 12 s`, dọn `self.inspection` khi hủy đơn + kiểm timeout trước `if not self.active`), và `R24.7` (`_latest(after=seen)` không chấm lại ảnh cũ + yêu cầu đủ `min_frames` ảnh khác nhau) đều đã sửa triệt để và có test bao phủ. Không còn lỗi nào.
 
 Trạng thái: đã chốt
+
+### Antigravity — yêu cầu mới từ Hiệp (Vòng 25): âm thanh 2 chiều qua mic & loa USB trên robot (Pi thu/phát siêu nhẹ, Laptop xử lý)
+
+Hiệp muốn gắn **loa + micro USB** vào cổng Type-C mặt trên của **TurtleBot 4 Standard** để người dùng nói chuyện và nghe robot trả lời trực tiếp ngay tại thân robot, trong khi **toàn bộ xử lý nhận diện giọng nói (Google Speech / Whisper) và tổng hợp tiếng nói (gTTS / espeak) vẫn chạy trên Laptop** để giữ Raspberry Pi 4 siêu nhẹ và không đòi hỏi Pi có Internet. Đặc tả đề xuất cho Claude triển khai:
+
+1. **Node/script âm thanh siêu nhẹ trên Raspberry Pi (không phụ thuộc pip nặng, chỉ dùng `rclpy` + ALSA `arecord`/`aplay` hoặc `mpg123` có sẵn trên Ubuntu)**:
+   - Một file độc lập gọn (kèm script chạy nhanh, vd. `scripts/robot_audio.sh`, có thể chép 1 file sang Pi mà không cần build cả workspace trên Pi).
+   - **Chiều thu mic (Pi → Laptop)**:
+     - Đọc mic USB ở định dạng cố định **16 kHz, 16-bit signed PCM (`S16_LE`), mono** (~32 KB/s), đóng gói mỗi **50–100 ms** phát lên topic `/audio/mic` (hoặc `/<ns>/audio/mic` theo `robot_ns`) dùng `std_msgs/UInt8MultiArray` (không cần cài thêm gói `audio_common_msgs`) với QoS **`qos_profile_sensor_data` (`BEST_EFFORT`)** để không gây nghẽn Wi-Fi khi mất gói.
+     - Tự động chọn thiết bị USB hoặc cho truyền tham số `mic_device` / `speaker_device` (vd. `plughw:CARD=...,DEV=0` hoặc `default`).
+     - Nghe `/asr_mute` (và tự mute trong lúc đang phát loa) để **tạm ngừng gửi `/audio/mic`** khi robot đang nói → chống vọng và giảm lưu lượng Wi-Fi.
+   - **Chiều phát loa (Laptop → Pi)**:
+     - Nghe topic `/audio/speaker` (`std_msgs/UInt8MultiArray`, `RELIABLE`, depth nhỏ) nhận dữ liệu âm thanh (WAV/MP3 hoặc PCM) từ Laptop gửi xuống → phát ra loa USB bằng `aplay` / `mpg123` theo hàng đợi tuần tự (không phát chồng nhiều câu lên nhau).
+     - Khi bắt đầu/kết thúc phát trên loa robot, báo `/asr_mute` (hoặc giữ mute đủ hết câu phát + ~0,3 s đuôi) để mic trên robot không tự thu lại tiếng loa.
+
+2. **Tích hợp vào Laptop (`asr_node` & `tts_node` + launch)**:
+   - **`asr_node.py`**: thêm tùy chọn nguồn âm thanh (`audio_source:=mic|topic`, mặc định giữ `mic` để không vỡ luồng hiện tại; khi `topic` thì đọc PCM 16 kHz từ `/audio/mic` đưa thẳng vào pipeline VAD + denoise + Google/Whisper sẵn có).
+   - **`tts_node.py`**: thêm tùy chọn đích phát (`output:=speaker|topic|both`, mặc định `speaker`; khi `topic` thì tổng hợp âm thanh từ `gtts`/cache hoặc `espeak` rồi gửi bytes lên `/audio/speaker` thay vì phát ở loa laptop — giữ nguyên cơ chế cache `.mp3`/`.wav`).
+   - **Launch (`perception.launch.py` / `demo.launch.py`)**: thêm 1 tham số gọn (vd. `robot_audio:=true/false`, mặc định `false`): khi bật thì tự đặt `asr_node` đọc từ `/audio/mic` và `tts_node` phát qua `/audio/speaker`.
+   - Cập nhật `INTERFACE.md` (thêm `/audio/mic`, `/audio/speaker`) và `HUONG_DAN_CHAY.md` (cách kiểm tra `arecord -l` / `aplay -l` và chạy 1 lệnh trên Pi).
+
+3. **Kiểm thử**:
+   - Unit test cho phần đóng/mở gói audio, nhánh `audio_source=topic` trong `asr_node` (đọc PCM từ topic qua VAD), nhánh `output=topic` trong `tts_node` (gửi bytes + mute), và hàng đợi phát không chồng câu trên node Pi (dùng stub `arecord`/`aplay`).
+
+Trạng thái: chờ Claude triển khai Vòng 25 (âm thanh 2 chiều Pi ↔ Laptop)
