@@ -1819,3 +1819,15 @@ Hiệp chốt 3 nâng cấp phục vụ demo và báo cáo môn HRI:
    - Tăng nhẹ `INSPECT_TIMEOUT_S` (vd. `14.0 s`) để bao gồm `prepare_s`.
 
 Trạng thái: chờ Claude triển khai Vòng 26 (`/m`, hiển thị người + Proxemics trên bản đồ Web, Nút 3 chờ 2 s trước khi chụp)
+
+### Antigravity — bổ sung thêm 2 mục cho Vòng 26 (theo yêu cầu Hiệp)
+
+4. **Nâng cấp mặc định nhận diện giọng nói cho chuẩn hơn trong phòng lab**:
+   - Trong `demo.launch.py` (và `perception.launch.py`): bật mặc định `denoise:=true`, `whisper_prompt:=true` (khi dùng Whisper hoặc fallback Whisper sẽ tự nạp tên trạm/aliases làm prompt), và đặt `vad:=silero` mặc định nhưng **tự fallback gọn về `energy`** (kèm log thông báo 1 dòng) nếu máy chưa cài Silero/PyTorch để không làm vỡ máy cài gọn.
+   - Bổ sung sẵn các `aliases` 2–3 âm tiết dễ nghe (vd. `"trạm một"`, `"trạm hai"`, `"trạm ba"`, `"trạm bốn"`, `"khu A"`, `"khu B"`...) trong file trạm mẫu `destinations.yaml`, và ghi rõ mẹo đặt tên 2–3 âm tiết + cách chuyển `backend:=whisper` trong `HUONG_DAN_CHAY.md`.
+
+5. **Tự động định vị lại (`dock_localize`) khi nhấc robot đặt lại lên dock sạc + nút `"Định vị lại trên dock"` trên Web**:
+   - Khi robot từng bị nhấc (`moved == True`, đã đặt xuống sàn `not _kidnapped`) và `/dock_status` chuyển sang `is_docked == True` (không đang `localizing` / chạy đơn): **tự động chạy lại `dock_localize`** (khớp 5 vòng `/scan` + ICP quanh `dock_pose` trong ~1–2 s → gửi `/initialpose` chuẩn cho AMCL → tự xóa cờ `moved` và ghi log/nói báo đã lấy lại vị trí trên dock).
+   - Thêm nút **`Định vị lại trên dock`** trên Web (`POST /api/localize/dock`, nhân viên trở lên, hiện ở dải cảnh báo `"Robot vừa bị nhấc lên"` và/hoặc khu định vị dưới bản đồ khi `docked == True`) để chạy lại `dock_localize` bất cứ lúc nào mà không cần mở terminal chạy script.
+
+Trạng thái: chờ Claude triển khai Vòng 26 (đủ 5 mục)
