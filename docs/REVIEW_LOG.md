@@ -1795,3 +1795,27 @@ Trạng thái: chờ Antigravity review R25.3
 Đã kiểm tra `git diff acb53cf..0a6831f`: `R25.3` đã sửa gọn và sạch (`_audio_q` mang kèm `(chunk, rate)`, `drain_queue()` xả sạch hàng đợi cũ khi chuyển nguồn mic, có `test_asr_sources.py` kiểm chứng cả 48 kHz lẫn 16 kHz). Không còn lỗi nào.
 
 Trạng thái: đã chốt
+
+### Antigravity — yêu cầu mới từ Hiệp (Vòng 26): Web riêng cho điện thoại (`/m`), hiện người + vùng Proxemics trên bản đồ Web, và bấm Nút 3 trước rồi mới đưa hàng vào camera
+
+Hiệp chốt 3 nâng cấp phục vụ demo và báo cáo môn HRI:
+
+1. **Trang Web riêng cho điện thoại người dùng (`GET /m`) — tách hẳn giao diện quản trị (`/`)**:
+   - Chạy trên cùng server FastAPI cổng `8080` (`mission_manager/web.py`), giao diện tối ưu riêng cho màn hình dọc điện thoại (nút to, chữ rõ, không cần cuộn phức tạp).
+   - **Ẩn hoàn toàn** bản đồ kỹ thuật, nhật ký, chỉnh vị trí, cài đặt robot, loa/mic, thẻ dạy vật cấm.
+   - **Chỉ giữ 3 phần cho người gửi/nhận hàng**:
+     1. **Đặt giao hàng nhanh**: chọn Trạm lấy → Trạm giao, tên người nhận (tùy chọn), nút gửi đơn + nút nói bằng giọng nói trình duyệt (nếu trình duyệt hỗ trợ).
+     2. **Theo dõi tiến độ đơn**: thanh 4 bước trực quan (*Đang tới lấy → Chờ bỏ hàng → Đang giao → Đã tới nơi*) + thông báo trạng thái rõ ràng.
+     3. **Thẻ Mã QR lớn + Mã PIN 4 số**: phóng to sắc nét nền trắng (dễ đưa trước camera OAK-D quét) + ô nhập PIN 4 số dự phòng khi ở trạm giao + nút xác nhận khi hợp lệ.
+   - Tiện tay hiển thị trên trang quản trị `/` (hoặc terminal) đường dẫn / mã QR mở nhanh `http://<IP_laptop>:8080/m` (dùng luôn `qrcode_svg.py` có sẵn) để người dùng giơ điện thoại quét 1 cái là mở được trang `/m`.
+
+2. **Hiển thị rõ biểu tượng người & lớp vùng tránh người (Proxemics costmap) trên bản đồ Web quản trị để chụp/quay báo cáo**:
+   - Nâng cấp phần vẽ người trên canvas bản đồ ở `/` (`app.js`): hiện **biểu tượng người** rõ ràng kèm khoảng cách (`m`) và mũi tên hướng di chuyển (nếu có).
+   - Hiện **lớp vùng chi phí Proxemics** (lấy trực tiếp từ `/proxemics_grid` khi `proxemics:=true` — vẽ ảnh PNG/heatmap bán trong suốt chồng lên bản đồ đúng tọa độ, hoặc vẽ vùng Gaussian bất đối xứng quanh mỗi người), kèm nút bật/tắt gọn trên thanh bản đồ (vd. `☑ Vùng tránh người`) và chú giải màu để báo cáo trực quan.
+
+3. **Đổi luồng Nút 3 kiểm tra vật cấm sang "bấm Nút 3 trước → chờ ~2 s → mới chụp"**:
+   - Khi robot tới trạm lấy hàng (`WAIT_LOADING`, `inspect_item=true`): robot nói *"Đã tới trạm [A]. Mời bấm nút 3 rồi đưa hàng trước camera để kiểm tra."* (OLED: `"KIEM TRA HANG / Bam nut 3 roi dua / hang truoc cam"` — giữ mọi dòng `≤ 18` ký tự).
+   - Khi người dùng bấm **Nút 3** (hoặc bấm nút "Kiểm tra hàng" trên Web): robot nói *"Mời đưa hàng trước camera."*, **chờ `prepare_s = 2.0 s`** (tham số cấu hình được trong `item_check_node.py`, để `0.0` trong test nhanh; OLED hiện `"Dua hang truoc cam / Chup sau 2s..."`) để người gửi kịp đưa món hàng vào cách camera 25–40 cm, rồi mới chụp 5 khung hình trong `1,5 s` như hiện tại.
+   - Tăng nhẹ `INSPECT_TIMEOUT_S` (vd. `14.0 s`) để bao gồm `prepare_s`.
+
+Trạng thái: chờ Claude triển khai Vòng 26 (`/m`, hiển thị người + Proxemics trên bản đồ Web, Nút 3 chờ 2 s trước khi chụp)
