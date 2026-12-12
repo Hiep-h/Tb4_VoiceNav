@@ -79,3 +79,22 @@ def test_export_only_from_the_command_line(tmp_path):
 def test_repo_pack_path_is_in_this_source_tree():
     path = it.repo_pack_path()
     assert path.endswith('voice_person_perception/config/banned_items.npz')
+
+
+def test_remove_takes_an_item_out_of_the_pack(tmp_path):
+    """R27.2: --remove drops it from pack + local, then writes the pack again."""
+    local = tmp_path / 'local'
+    lib = ic.Library(str(local))
+    lib.add_sample('Pin LiPo', scene(label(1)), scene())
+    lib.add_sample('Hộp diêm', scene(label(5)), scene())
+    pack = tmp_path / 'banned_items.npz'
+    lib.export_pack(str(pack))
+    try:
+        it.main(['--dir', str(local), '--pack', str(pack), '--remove', 'Pin LiPo',
+                 '--export', str(pack)])
+    except SystemExit as e:
+        assert e.code == 0
+    assert list(ic.load_pack(str(pack))) == ['Hộp diêm']
+    assert not (local / 'Pin LiPo').exists()
+    msg = ic.Library(str(tmp_path / 'other'), pack=str(pack)).delete('Hộp diêm')[1]
+    assert '--remove "Hộp diêm"' in msg

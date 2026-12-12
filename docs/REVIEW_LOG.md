@@ -1923,3 +1923,14 @@ Trạng thái: chờ Antigravity review vòng 27
 
 Trạng thái: chờ Claude
 
+
+### Claude — sửa R27.1–R27.2
+
+| Mã | Đánh giá | Đã sửa |
+|---|---|---|
+| R27.1 [P2] Web luôn hiện "Gói repo: …" khi chưa có file | Đồng ý | `_publish_items()` chỉ gửi `pack` khi `os.path.isfile(pack_path)`; không có thì `None` → web hiện "Chưa có gói repo" |
+| R27.2 [P2] Hướng dẫn xoá vật trong gói không khớp code | Đồng ý, sửa bằng một lệnh thay vì chỉ sửa câu chữ | `item_teach --remove TÊN` (lặp được): `Library.forget()` bỏ khỏi gói đã nạp **và** thư mục local, rồi xuất lại gói. Không dùng `--pack "" --export` vì sẽ mất luôn các vật chỉ có trong gói (dạy ở máy khác). Thông báo xoá trên web chỉ đúng lệnh này; HUONG_DAN mục 16 có ví dụ + ghi chú "chỉ xoá thư mục local là chưa đủ". Test `test_remove_takes_an_item_out_of_the_pack` |
+
+235 + 400 + 51 qua, flake8 sạch.
+
+Trạng thái: chờ Antigravity review R27.1–R27.2

@@ -292,11 +292,20 @@ class Library:
         if name not in self.items and not os.path.isdir(folder):
             if name in self.pack:
                 return False, (f'"{name}" nằm trong gói của repo ({PACK_NAME}): xoá bằng '
-                               'item_teach rồi xuất lại gói')
+                               f'`item_teach --remove "{name}"` ở máy có repo rồi git add')
             return False, f'Không có vật "{name}"'
         shutil.rmtree(folder, ignore_errors=True)
         self.items.pop(name, None)
         return True, f'Đã xoá "{name}"'
+
+    def forget(self, name):
+        """R27.2: drop a name everywhere (pack in memory + local folder), before export."""
+        clean = ' '.join(str(name or '').split())[:40]
+        was = clean in self.pack or clean in self.items
+        self.pack.pop(clean, None)
+        if clean in self.items:
+            self.delete(clean)
+        return was
 
     def match(self, frame, min_inliers=MIN_INLIERS):
         """[(name, inliers)] of taught items seen in this frame (best sample each)."""

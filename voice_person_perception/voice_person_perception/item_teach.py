@@ -3,6 +3,7 @@
     ros2 run voice_person_perception item_teach                       # webcam 0
     python3 -m voice_person_perception.item_teach --camera 2 --name "Bật lửa"
     ros2 run voice_person_perception item_teach --export              # only write the pack
+    ros2 run voice_person_perception item_teach --remove "Bật lửa"    # drop it, write the pack
 
 The robot checks goods on the OAK-D 250x250 preview (the centre square of its camera). This
 tool cuts the webcam picture the same way (centre square -> 250x250), so samples look like
@@ -193,6 +194,8 @@ def main(argv=None):
     ap.add_argument('--export', nargs='?', const='', default=None, metavar='PATH',
                     help='chỉ xuất gói rồi thoát (không PATH: config/banned_items.npz)')
     ap.add_argument('--yolo', default='', help='thêm lớp YOLO COCO khi thử, vd. yolov8n.pt')
+    ap.add_argument('--remove', action='append', default=[], metavar='TÊN',
+                    help='bỏ vật khỏi gói (và khỏi máy này) rồi xuất lại gói; lặp được')
     args = ap.parse_args(argv)
 
     out = repo_pack_path()
@@ -200,6 +203,10 @@ def main(argv=None):
     lib = ic.Library(args.dir, pack=pack if os.path.isfile(pack) else None)
     if lib.pack_error:
         print(lib.pack_error)
+    if args.remove:                     # R27.2: the only way to take an item out of the pack
+        for name in args.remove:
+            print(('Đã bỏ: ' if lib.forget(name) else 'Không có: ') + name)
+        args.export = args.export or ''
     if args.export is not None:
         teacher = Teacher(lib, export_path=args.export or out)
         raise SystemExit(0 if teacher.export() else 1)

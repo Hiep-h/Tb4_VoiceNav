@@ -847,7 +847,15 @@ git commit -m "Thêm vật cấm" && git push
 Máy khác `git pull` rồi `colcon build --packages-select voice_person_perception` là
 `item_check_node` tự nạp gói (log "Gói vật cấm: … (N vật)"), cộng với vật dạy riêng ở máy đó.
 Thẻ "Vật cấm" trên web ghi nguồn từng vật: **gói repo** / **máy này**. Vật trong gói repo không xóa
-trên web được: xóa bằng `item_teach` ở máy có mẫu gốc rồi xuất lại (hoặc xoá file gói).
+trên web được (chỉ đọc). Bỏ một vật khỏi gói, ở máy có repo:
+
+```bash
+ros2 run voice_person_perception item_teach --remove "Bật lửa"     # bỏ khỏi gói + máy này, xuất lại
+git add voice_person_perception/config/banned_items.npz && git commit -m "Bỏ vật cấm" && git push
+```
+
+Chỉ xoá thư mục `~/.tb4_mission/banned_items/<tên>` là **chưa đủ**: lần xuất sau vẫn gộp vật đó từ
+gói cũ.
 Chỉ xuất lại gói mà không mở webcam: `ros2 run voice_person_perception item_teach --export`.
 
 Giới hạn: vật dạy thêm được so bằng điểm đặc trưng (ORB), nên cần vật **có hình in, chữ, hoa

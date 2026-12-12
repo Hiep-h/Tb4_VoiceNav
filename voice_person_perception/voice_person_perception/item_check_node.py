@@ -250,7 +250,10 @@ class ItemCheckNode(Node):
     def _publish_items(self):
         self._items_pub.publish(String(data=json.dumps(
             {'taught': self.library.listing(), 'coco': self.banned,
-             'pack': self.library.pack_path, 'pack_error': self.library.pack_error,
+             # R27.1: only a pack file that is really there
+             'pack': self.library.pack_path if self.library.pack_path and
+             os.path.isfile(self.library.pack_path) else None,
+             'pack_error': self.library.pack_error,
              'export_file': os.path.expanduser(self.get_parameter('export_file').value)},
             ensure_ascii=False)))
 
