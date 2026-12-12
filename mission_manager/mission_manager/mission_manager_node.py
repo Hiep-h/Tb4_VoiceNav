@@ -167,6 +167,8 @@ class MissionManagerNode(Node):
         p('dock_after_delivery_s', 10.0)      # time to take the goods off first
         # check the goods for things not allowed at the pickup (button 3, item_check_node)
         p('inspect_item', False)
+        # round 25B: microphone / speaker on the robot or the laptop ('' = leave as launched)
+        p('robot_audio', '')
         p('max_queue', 10)
         p('loading_timeout_s', 300.0)
         p('unloading_timeout_s', 300.0)
@@ -276,6 +278,19 @@ class MissionManagerNode(Node):
         self._say_pub = self.create_publisher(String, '/tts/say', 10)
         self._listen_pub = self.create_publisher(Bool, '/asr_listen', 10)
         self.bridge.on_listen = lambda on: self._listen_pub.publish(Bool(data=bool(on)))
+        # round 25B: robot USB microphone / speaker (robot_audio.py on the Pi)
+        audio_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                               durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self._use_pub = self.create_publisher(String, '/audio/use', audio_qos)
+        self._say_robot_pub = self.create_publisher(String, '/tts/say_robot', 10)
+        self.bridge.on_audio_use = lambda use: self._use_pub.publish(String(data=use))
+        self.bridge.on_say_robot = lambda text: self._say_robot_pub.publish(String(data=text))
+        self.create_subscription(String, self._rn('/audio/status'),
+                                 self._json(self.bridge.robot_audio), audio_qos)
+        first = str(get('robot_audio')).strip().lower()
+        if first:
+            self.bridge.set_audio_use({'true': 'robot', 'false': 'laptop'}.get(first, first),
+                                      None)
         stamped = str(get('cmd_vel_stamped')).lower()
         self._stamped = (os.environ.get('ROS_DISTRO', 'humble') not in ('humble', 'iron')
                          if stamped == 'auto' else _bool(stamped))

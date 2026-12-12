@@ -865,55 +865,63 @@ Ghi chú:
 
 ---
 
-## 17. Micro và loa USB trên robot (vòng 25)
+## 17. Micro và loa USB trên robot (vòng 25, 25B)
 
 Người đứng cạnh robot nói và nghe robot trả lời ngay tại robot. Pi chỉ thu và phát (vài % CPU,
 ~32 KB/s qua wifi khi đang nghe). Laptop vẫn nhận dạng (Google / Whisper) và tạo tiếng (gTTS /
 espeak), nên Pi **không cần Internet**.
 
-**1. Cắm và kiểm tra trên Pi** (một lần):
+**Cài một lần** (trên laptop, không cần ssh tay):
 
 ```bash
-bash scripts/robot_audio.sh copy ubuntu@<IP robot>      # trên laptop: chép 2 file sang ~/tb4_audio
+bash scripts/robot_audio.sh setup ubuntu@<IP robot>     # chép 2 file + cài chạy nền cùng robot
+```
+
+Lệnh hỏi mật khẩu sudo của robot một lần. Từ đó `robot_audio` tự chạy mỗi khi bật robot.
+
+**Mỗi buổi**: cắm loa / mic USB vào cổng USB-C trên robot. Khoảng 2 s sau web hiện
+**"Loa/mic robot: Đã cắm"** và robot tự nghe / nói bằng chúng. Chạy xong rút ra cất: robot tự
+quay về micro / loa laptop, không lỗi, không cần khởi động lại gì.
+
+```bash
+ros2 launch mission_manager demo.launch.py stations_file:=$DEST     # robot_audio:=auto mặc định
+```
+
+**Trên web** (thẻ Giọng nói):
+
+| Chỗ | Việc |
+|---|---|
+| Dòng "Loa/mic robot: …" | Đã cắm (mic ✓/✗, loa ✓/✗) / Chưa cắm / robot_audio chưa chạy trên Pi; đang nghe và nói bằng robot hay laptop |
+| Ô chọn | **Tự động** (cắm thì robot, rút thì laptop) / **Mic/loa robot** / **Mic/loa laptop**. Đổi ngay, không cần chạy lại launch |
+| Nút **Thử loa robot** | Robot nói "Loa trên robot đã sẵn sàng." trên loa robot (dù đang chọn laptop) |
+
+Lần đầu cắm, hoặc có lỗi, kiểm tra trên Pi:
+
+```bash
 ssh ubuntu@<IP robot>
-bash ~/tb4_audio/robot_audio.sh check                   # liệt kê card, thu 3 s rồi phát lại
+bash ~/tb4_audio/robot_audio.sh check        # liệt kê card, thu 3 s từ mic USB, phát lại ra loa USB
+bash ~/tb4_audio/robot_audio.sh status       # dịch vụ có chạy không + 20 dòng log cuối
 ```
 
-`check` in `arecord -l` (micro) và `aplay -l` (loa), thu 3 giây từ card USB đầu tiên rồi phát
-lại. Nghe được tiếng mình là ổn. Chưa có `mpg123` thì cài: `sudo apt install mpg123` (cần cho
-giọng Google; giọng espeak chỉ cần `aplay` có sẵn).
-
-**2. Chạy trên Pi** (mỗi lần dùng, để cửa sổ ssh mở):
-
-```bash
-bash ~/tb4_audio/robot_audio.sh
-# micro và loa là hai card khác nhau, hoặc chọn sai card:
-bash ~/tb4_audio/robot_audio.sh run -p mic_device:=plughw:2,0 -p speaker_device:=plughw:3,0
-```
-
-Log phải có "Mic: plughw:… -> /audio/mic" và "Loa: plughw:…". Script tự `source` ROS và file
-cài đặt của TurtleBot 4 (namespace, ROS_DOMAIN_ID, Discovery Server).
-
-**3. Chạy trên laptop**:
-
-```bash
-ros2 launch mission_manager demo.launch.py stations_file:=$DEST robot_audio:=true
-```
-
-`robot_audio:=true` cho `asr_node` nghe `/audio/mic` thay micro laptop, và `tts_node` gửi câu
-nói xuống `/audio/speaker` thay vì phát ở loa laptop.
+Chưa có `mpg123` thì cài: `sudo apt install mpg123` (cần cho giọng Google; giọng espeak chỉ cần
+`aplay` có sẵn). Micro và loa là hai card khác nhau mà robot chọn sai: gỡ dịch vụ
+(`sudo bash ~/tb4_audio/robot_audio.sh uninstall`) rồi chạy tay
+`bash ~/tb4_audio/robot_audio.sh run -p mic_device:=plughw:2,0 -p speaker_device:=plughw:3,0`.
+Không muốn dùng dịch vụ nền: bỏ `setup`, dùng `copy ubuntu@<IP>` rồi chạy tay
+`bash ~/tb4_audio/robot_audio.sh` trong cửa sổ ssh.
 
 **Kiểm tra từng chiều**:
 
 | Chiều | Lệnh trên laptop | Đúng khi |
 |---|---|---|
+| Robot có chạy | `ros2 topic echo /audio/status --once` | `"mic": "plughw:…"`, `"speaker": "plughw:…"` |
 | Micro robot → laptop | `ros2 topic hz /audio/mic` | ~10 Hz (0 Hz khi robot đang nói là đúng) |
-| Laptop → loa robot | `ros2 topic pub --once /tts/say std_msgs/String "{data: 'Xin chào'}"` | Loa robot nói, log Pi "Nhận câu nói … KB" |
+| Laptop → loa robot | Nút "Thử loa robot", hoặc `ros2 topic pub --once /tts/say_robot std_msgs/String "{data: 'Xin chào'}"` | Loa robot nói |
 
 **Lỗi hay gặp**:
 
-- `asr_node` log "Chưa nhận âm thanh từ micro robot": chưa chạy `robot_audio.sh` trên Pi,
-  khác `ROS_DOMAIN_ID`, hoặc khác namespace.
+- Web "robot_audio chưa chạy trên Pi": chưa `setup`, robot chưa bật xong, khác `ROS_DOMAIN_ID`
+  hoặc namespace. Xem `robot_audio.sh status` trên Pi.
 - Robot tự nghe lại tiếng mình: loa đặt sát micro. Tăng khoảng cách, hoặc giảm âm lượng
   loa trên Pi (`alsamixer`, chọn card USB).
 - Tiếng nhận dạng bị đứt quãng: wifi mất gói (micro dùng BEST_EFFORT để không nghẽn). Lại gần

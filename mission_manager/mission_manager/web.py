@@ -257,6 +257,20 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
             raise HTTPException(503, 'Không gửi được /asr_listen')
         return {'ok': True}
 
+    @app.post('/api/audio/use')
+    async def audio_use(request: Request, actor: Actor = Depends(operator)):
+        """Robot or laptop microphone / speaker, without restarting (round 25B)."""
+        data = await body(request)
+        if not bridge.set_audio_use(str(data.get('use', '')), actor):
+            raise HTTPException(400, 'Chọn auto, robot hoặc laptop')
+        return {'ok': True}
+
+    @app.post('/api/audio/test')
+    def audio_test(actor: Actor = Depends(operator)):
+        if not bridge.test_robot_speaker():
+            raise HTTPException(503, 'Không gửi được /tts/say_robot')
+        return {'ok': True}
+
     @app.get('/api/stats')
     def stats(period: str = 'all', actor: Actor = Depends(current)):
         since = None

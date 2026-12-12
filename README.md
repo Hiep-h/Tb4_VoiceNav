@@ -664,9 +664,11 @@ và `demo.launch.py`):
 - Cử chỉ tay (MediaPipe) và đọc mã QR (OpenCV) luôn chạy trên laptop, chỉ khi đã bấm nút 4 ở
   trạm. Bật NN trên camera là việc trên robot, không tự làm từ laptop được.
 
-## Micro và loa USB trên robot, xử lý giọng nói trên laptop (vòng 25)
+## Micro và loa USB trên robot, xử lý giọng nói trên laptop (vòng 25, 25B)
 
-Bật bằng `demo.launch.py robot_audio:=true` (mặc định tắt) và `scripts/robot_audio.sh` trên Pi.
+Cài một lần `bash scripts/robot_audio.sh setup ubuntu@<IP robot>` (chép sang Pi + dịch vụ
+`systemd` chạy cùng robot). Sau đó cắm loa / mic USB là dùng (~2 s), rút ra thì về laptop.
+`demo.launch.py robot_audio:=auto` mặc định; trên web đổi Tự động / Robot / Laptop và thử loa.
 Cách cắm, kiểm tra, lỗi hay gặp: HUONG_DAN_CHAY mục 17.
 
 | Phần | File | Việc |
@@ -674,11 +676,15 @@ Cách cắm, kiểm tra, lỗi hay gặp: HUONG_DAN_CHAY mục 17.
 | Trên Pi | `voice_person_perception/robot_audio.py` (một file, chép sang Pi không cần build), `scripts/robot_audio.sh` (`copy` / `check` / `run`) | Thu: `arecord` 16 kHz S16_LE mono, gói 100 ms lên `/audio/mic` (BEST_EFFORT). Phát: nhận file WAV / MP3 trên `/audio/speaker` (RELIABLE), phát lần lượt bằng `aplay` / `mpg123`, tối đa 3 câu chờ. Tự chọn card USB đầu tiên, hoặc `mic_device` / `speaker_device`. Không gửi micro khi `/asr_mute` hoặc khi đang phát; tự gửi `/asr_mute` quanh câu nói (+0,3 s) |
 | Laptop nghe | `asr_node` `audio_source:=mic\|topic` | `topic`: gói từ robot đi thẳng vào hàng đợi cũ (VAD, khử ồn, Google / Whisper giữ nguyên). 5 s không có gói thì log nhắc |
 | Laptop nói | `tts_node` `output:=speaker\|topic\|both` | `topic`: tạo file như cũ (cache gTTS / espeak) rồi gửi cả file xuống robot; robot tự tắt micro |
-| Launch | `perception.launch.py robot_audio`, `demo.launch.py robot_audio` | Một tham số đặt cả hai node |
+| Launch | `perception.launch.py robot_audio`, `demo.launch.py robot_audio` | `auto` (mặc định ở demo) / `true` / `false`, một tham số đặt cả hai node |
+| Cắm / rút (25B) | `robot_audio._scan`, `MicReader.loop`, `Player.play_one` | Dò lại card USB mỗi 2 s; `/audio/status` latched + mỗi 2 s. Rút mic: chờ im lặng (báo 1 lần). Rút loa: bỏ câu, không bật mute. Cắm lại (số card đổi cũng được): dùng ngay |
+| Đổi trên web (25B) | `asr_node._route`, `tts_node.speakers_for`, `bridge.set_audio_use`, `app.js renderRobotAudio` | `/audio/use` auto / robot / laptop đổi lúc đang chạy; micro laptop chỉ mở khi cần. Nút "Thử loa robot" (`/tts/say_robot`). Dòng trạng thái Đã cắm / Chưa cắm |
+| Dịch vụ nền (25B) | `scripts/robot_audio.sh setup / install / uninstall / status` | `tb4-robot-audio.service`, `Restart=always`, nhóm `audio` |
 
 Chỉ dùng `std_msgs` (không cần `audio_common_msgs`) và công cụ ALSA có sẵn trên Ubuntu. Test:
 `voice_person_perception/test/test_robot_audio.py` (chọn card, nhận dạng WAV / MP3, đóng gói
-PCM, gói robot qua VAD, mic tắt khi mute, phát không chồng câu, bỏ câu cũ, tts gửi file).
+PCM, gói robot qua VAD, mic tắt khi mute, phát không chồng câu, bỏ câu cũ, tts gửi file, rút /
+cắm mic và loa, chọn robot / laptop), `test_web.py::test_robot_audio_status_switch_and_test_speaker`.
 Chưa chạy trên robot.
 
 ## Kiểm tra vật cấm bằng nút 3, dạy vật cấm mới (vòng 24)
@@ -869,6 +875,8 @@ thì xóa khỏi bảng.
 | H8 (vòng 22) | Tiếng "ting" mỗi 15–20 s khi chờ ở trạm, chào khi người bước tới, nhắc khi người đứng lâu mà chưa xác nhận | Để sau | Đang có lời mời lúc robot tới trạm và lời mời xác minh mặt. Thêm âm định kỳ cần thử thật để chọn nhịp không gây phiền. Làm sau buổi chạy thật |
 | H9 (vòng 22) | Hết giờ chờ nhận: hỏi "chờ thêm 60 s" hay "mang hàng về trạm gửi" | Để sau | Đáng làm, nhưng phải thêm một chặng trả hàng vào máy trạng thái đơn (đơn mới hay chặng mới, ai nhận hàng trả). Việc lớn, cần nhóm thống nhất cách làm trước |
 | H10 (vòng 22) | Robot chủ động nhờ giúp khi kẹt / lạc / không vào được dock; vòng đèn báo hướng rẽ | Để sau | Phần nhờ giúp: mỗi lỗi đã có thông báo trên web và lời nói riêng (không vào được dock, bánh bị khoá, mất TF). Vòng đèn báo rẽ đọc `cmd_vel` 2 Hz dễ nháy lung tung khi Nav2 chỉnh hướng liên tục; cần thử trên robot |
+| Vòng 25B | Tự đổi robot ↔ laptop theo udev (sự kiện cắm USB) | Làm cách khác: dò `arecord -l` / `aplay -l` mỗi 2 s | Không phải cài luật udev bằng root, không thêm thư viện (pyudev) lên Pi. Hai lệnh `-l` mỗi 2 s gần như không tốn CPU; trễ tối đa 2 s là đủ cho việc cắm tay |
+| Vòng 25B | Chế độ "Tự động" đổi luôn khi đang giữa câu | Không: câu dở bị bỏ | Đổi micro giữa lúc người đang nói thì nửa câu ở mỗi micro, nhận dạng sai. Khi đổi nguồn, `asr_node` xoá câu dở; người nói lại |
 | Vòng 25 | Truyền tiếng nói xuống robot dạng luồng (stream) | Làm cách khác: gửi cả một file câu | Câu robot nói ngắn (gTTS ~10–40 KB), gửi một lần qua RELIABLE thì không bị đứt giữa câu; luồng phải tự xử lý mất gói và đệm. Đổi lại câu bắt đầu chậm hơn vài chục ms |
 | Vòng 25 | `tts_node` vẫn gửi `/asr_mute` khi `output:=topic` | Không: để Pi gửi | Chỉ Pi biết lúc nào loa thật sự bắt đầu và hết phát. Laptop gửi mute theo thời gian đoán sẽ tắt micro quá sớm hoặc quá muộn |
 | H2 (vòng 22) → vòng 24 | Kiểm tra vật cấm | Đã làm theo yêu cầu Hiệp (nút 3, `inspect:=true`, mặc định tắt) | Giữ các lo ngại cũ làm giới hạn đã ghi: ảnh 250×250 bắt vật nhỏ kém, có thể bỏ sót, nên đây là lớp **hỗ trợ**, không phải kiểm tra an ninh. Vì vậy quản trị vẫn cho đi được |

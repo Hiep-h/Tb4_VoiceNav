@@ -1,9 +1,12 @@
 """Microphone -> utterance segmentation -> speech-to-text -> /speech_text.
 
 audio_source: mic (the laptop microphone, sounddevice) | topic (round 25: the robot's USB
-microphone, 16 kHz S16_LE packets on /audio/mic from robot_audio.py on the Pi).
+microphone, 16 kHz S16_LE packets on /audio/mic from robot_audio.py on the Pi) | auto
+(round 25B: the robot's when /audio/status says one is plugged in, else the laptop's).
+The web changes it while running: /audio/use (auto | robot | laptop).
 """
 
+import json
 import os
 import queue
 import threading
@@ -13,10 +16,13 @@ import rclpy
 import yaml
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import Bool, String, UInt8MultiArray
 
 from voice_person_perception import contract, robot_ns
-from voice_person_perception.robot_audio import MIC_TOPIC, pcm16_from_bytes
+from voice_person_perception.robot_audio import (MIC_TOPIC, STATUS_TOPIC, USE_TOPIC,
+                                                 pcm16_from_bytes, robot_side,
+                                                 use_from_param)
 from voice_person_perception import vocab
 from voice_person_perception.asr_backends import FallbackBackend, make_backend
 from voice_person_perception.intent_resolver_node import _default_destinations_file
@@ -161,23 +167,33 @@ class AsrNode(Node):
         self.create_timer(0.05, self._flush)
         self.create_timer(0.1, self._publish_status)
 
-        self._source = str(get('audio_source'))
+        # round 25B: robot or laptop microphone, switched while running
+        self._use = use_from_param(get('audio_source'))
+        self._robot_status = None
+        self._robot_mic = None              # decided in _route
+        self._reset_vad = False
+        self._stream = None
+        self._stream_failed = False
+        self._device_index = int(get('device_index'))
         self._last_packet = None
-        if self._source == 'topic':
-            topic = robot_ns.name(robot_ns.resolve(get('robot_ns')), '/' + MIC_TOPIC)
-            self.create_subscription(UInt8MultiArray, topic, self._on_packet,
-                                     qos_profile_sensor_data)
-            self.create_timer(5.0, self._check_packets)
-            log.info(f'Nghe micro của robot qua {topic} (robot_audio.py trên Pi)')
-        else:
-            self._open_stream(int(get('device_index')))
+        ns = robot_ns.resolve(get('robot_ns'))
+        topic = robot_ns.name(ns, '/' + MIC_TOPIC)
+        self.create_subscription(UInt8MultiArray, topic, self._on_packet,
+                                 qos_profile_sensor_data)
+        latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                             durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(String, robot_ns.name(ns, '/' + STATUS_TOPIC),
+                                 self._on_robot_status, latched)
+        self.create_subscription(String, USE_TOPIC, self._on_use, latched)
+        self.create_timer(5.0, self._check_packets)
+        self.create_timer(0.5, self._route)
+        self._route()
         self._worker = threading.Thread(target=self._work, daemon=True)
         self._worker.start()
         self.get_logger().info(
             f"asr_node sẵn sàng: backend={get('backend')}, "
             f"dự phòng={get('fallback') or 'không'}, "
-            + (f'mic {self._capture_rate} Hz. ' if self._source != 'topic' else
-               'micro robot 16 kHz. ')
+            + f'nguồn âm thanh {self._use}. '
             + ('Bấm nút trong voice_gui (hoặc /asr_listen true) để nói.' if self._ptt
                else 'Đang nghe...'))
 
@@ -201,7 +217,7 @@ class AsrNode(Node):
         self._stream.start()
 
     def _on_audio(self, indata, frames, time_info, status):
-        if self._muted:
+        if self._muted or self._robot_mic:
             # drop at capture time: audio queued while the robot speaks would otherwise be
             # recognised after unmuting (the robot hearing itself)
             return
@@ -212,10 +228,41 @@ class AsrNode(Node):
                 self._dropped = True
                 self.get_logger().warn('Hàng đợi âm thanh đầy, đang bỏ bớt dữ liệu')
 
+    def _on_robot_status(self, msg):
+        try:
+            status = json.loads(msg.data)
+        except ValueError:
+            return
+        if isinstance(status, dict):
+            status['received'] = time.monotonic()
+            self._robot_status = status
+
+    def _on_use(self, msg):
+        use = use_from_param(msg.data)
+        if use != self._use:
+            self.get_logger().info(f'Đổi nguồn micro: {use} (từ web)')
+            self._use = use
+            self._route()
+
+    def _route(self):
+        """Robot or laptop microphone now; opens the laptop one the first time it is needed."""
+        robot = robot_side(self._use, self._robot_status, time.monotonic(), 'mic')
+        if robot != self._robot_mic:
+            self._robot_mic = robot
+            self._reset_vad = True          # half a sentence from the other mic: drop it
+            self.get_logger().info('Nghe bằng ' + ('micro trên robot (/audio/mic)' if robot
+                                                   else 'micro laptop'))
+        if not robot and self._stream is None and not self._stream_failed:
+            try:
+                self._open_stream(self._device_index)
+            except Exception as exc:  # noqa: BLE001 - no laptop mic: the robot's still works
+                self._stream_failed = True
+                self.get_logger().error(f'Không mở được micro laptop: {exc}')
+
     def _on_packet(self, msg):
         """/audio/mic: 100 ms of 16 kHz S16_LE from the robot, same path as the mic."""
         self._last_packet = time.monotonic()
-        if self._muted:
+        if self._muted or not self._robot_mic:
             return
         try:
             self._audio_q.put_nowait(pcm16_from_bytes(msg.data))
@@ -225,7 +272,7 @@ class AsrNode(Node):
                 self.get_logger().warn('Hàng đợi âm thanh đầy, đang bỏ bớt dữ liệu')
 
     def _check_packets(self):
-        if self._muted:
+        if self._muted or not self._robot_mic:
             return
         if self._last_packet is None or time.monotonic() - self._last_packet > 5.0:
             self.get_logger().warn('Chưa nhận âm thanh từ micro robot: trên Pi đã chạy '
@@ -286,6 +333,9 @@ class AsrNode(Node):
 
     def _work(self):
         while not self._stop.is_set():
+            if self._reset_vad:
+                self._reset_vad = False
+                self._vad.clear()
             if self._finish_now:
                 self._finish_now = False
                 utterance = self._vad.flush()

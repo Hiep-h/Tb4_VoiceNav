@@ -734,6 +734,22 @@ $('#btn-undock').addEventListener('click', () => send({ intent: 'UNDOCK' }));
 
 /* ---------- robot microphone and speech ---------- */
 
+// round 25B: USB microphone / speaker on the robot, robot <-> laptop in one click
+function renderRobotAudio() {
+  const r = snap.robot_audio || {};
+  const parts = [];
+  if (!r.running) parts.push('Loa/mic robot: robot_audio chưa chạy trên Pi');
+  else if (!r.mic && !r.speaker) parts.push('Loa/mic robot: Chưa cắm');
+  else parts.push(`Loa/mic robot: Đã cắm (mic ${r.mic ? '✓' : '✗'}, loa ${r.speaker ? '✓' : '✗'})`);
+  parts.push(`· đang nghe bằng ${r.mic_on_robot ? 'robot' : 'laptop'}, nói bằng ` +
+    `${r.speaker_on_robot ? 'robot' : 'laptop'}`);
+  $('#robot-audio-text').textContent = parts.join(' ');
+  const sel = $('#audio-use');
+  if (document.activeElement !== sel) sel.value = r.use || 'auto';
+  sel.disabled = !r.available;
+  $('#btn-audio-test').disabled = !r.available || !r.speaker;
+}
+
 function renderVoiceRobot() {
   const a = snap.asr;
   const fresh = a && snap.ages?.asr !== undefined && snap.ages.asr < 3;
@@ -768,6 +784,8 @@ function renderVoiceRobot() {
     pill.textContent = 'Không có micro';
     pill.className = 'pill';
   }
+
+  renderRobotAudio();
 
   const said = (snap.spoken || []).slice(-1)[0];
   $('#robot-said').hidden = !said;
@@ -1257,4 +1275,18 @@ $('#banned-form')?.addEventListener('submit', (ev) => {
   const name = $('#banned-name').value.trim();
   if (!name) { toast('Nhập tên vật trước', 'warn'); return; }
   teach('sample', name);
+});
+
+$('#audio-use')?.addEventListener('change', async (ev) => {
+  try {
+    await api('POST', '/api/audio/use', { use: ev.target.value });
+    toast(`Đã chuyển: ${ev.target.selectedOptions[0].textContent}`, 'ok');
+    poll();
+  } catch (e) { toast(e.message, 'err'); }
+});
+$('#btn-audio-test')?.addEventListener('click', async () => {
+  try {
+    await api('POST', '/api/audio/test');
+    toast('Đã gửi câu thử xuống loa robot', 'ok');
+  } catch (e) { toast(e.message, 'err'); }
 });

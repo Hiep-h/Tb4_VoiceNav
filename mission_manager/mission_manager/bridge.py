@@ -43,6 +43,11 @@ def person_world(robot, person):
             'y': round(robot['y'] + person['distance_m'] * math.sin(ang), 3)}
 
 
+AUDIO_USES = ('auto', 'robot', 'laptop')
+AUDIO_STALE_S = 6.0          # robot_audio.py sends /audio/status every 2 s
+ROBOT_SPEAKER_TEST = 'Loa trên robot đã sẵn sàng.'
+
+
 class Bridge:
     def __init__(self, core, store, parser=None, publish=None, clock=time.time,
                  default_source=None, near_station_m=1.5):
@@ -62,6 +67,10 @@ class Bridge:
         self.seen = {}                # topic -> last time a message arrived
         self.on_initial_pose = None   # callback(x, y, yaw): tell localization where the robot is
         self.on_item_request = None   # callback(dict): /hri/item_check/request (teaching)
+        self.on_audio_use = None      # callback(str): /audio/use auto | robot | laptop
+        self.on_say_robot = None      # callback(str): /tts/say_robot (test the robot speaker)
+        self.audio = None             # last /audio/status from robot_audio.py on the Pi
+        self.audio_use = None         # what the web chose (None: as launched)
         self.item_teach = None        # last teaching / test answer from item_check_node
         self.banned = None            # /hri/banned_items: taught items + COCO labels
         # "giao tới B" without a pickup station: the station the robot stands at, else this one
@@ -461,6 +470,42 @@ class Bridge:
                 self.item_teach = dict(msg, t=self.clock())
             self._flush()
 
+    def robot_audio(self, msg):
+        """/audio/status: is a USB microphone / speaker plugged into the robot."""
+        with self.lock:
+            if isinstance(msg, dict):
+                self.audio = msg
+                self.seen['audio'] = self.clock()
+
+    def set_audio_use(self, use, actor):
+        if use not in AUDIO_USES or self.on_audio_use is None:
+            return False
+        with self.lock:
+            self.audio_use = use
+        self.on_audio_use(use)
+        if actor is not None:
+            self.store.audit(actor, {'intent': 'AUDIO_USE', 'text': use},
+                             {'decision': 'ACCEPTED', 'reason': ''})
+        return True
+
+    def test_robot_speaker(self):
+        if self.on_say_robot is None:
+            return False
+        self.on_say_robot(ROBOT_SPEAKER_TEST)
+        return True
+
+    def _audio_snapshot(self, now):
+        a = self.audio or {}
+        fresh = now - self.seen.get('audio', -1e9) <= AUDIO_STALE_S
+        mic = a.get('mic') if fresh else None
+        speaker = a.get('speaker') if fresh else None
+        use = self.audio_use or 'auto'
+        return {'running': fresh, 'mic': mic, 'speaker': speaker, 'use': self.audio_use,
+                # what asr_node / tts_node do now (same rule as robot_audio.robot_side)
+                'mic_on_robot': use == 'robot' or (use == 'auto' and bool(mic)),
+                'speaker_on_robot': use == 'robot' or (use == 'auto' and bool(speaker)),
+                'available': self.on_audio_use is not None}
+
     def banned_items(self, msg):
         with self.lock:
             self.banned = msg if isinstance(msg, dict) else None
@@ -608,6 +653,7 @@ class Bridge:
                 'hmi_ack': self.hmi_ack,
                 'time': now,
             })
+            snap['robot_audio'] = self._audio_snapshot(now)
             snap['item_teach'] = self.item_teach
             snap['banned'] = self.banned
             return snap

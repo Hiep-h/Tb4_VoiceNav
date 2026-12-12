@@ -3,7 +3,7 @@
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition
-from launch.substitutions import EnvironmentVariable, LaunchConfiguration, PythonExpression
+from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
 
 
@@ -109,8 +109,8 @@ def generate_launch_description():
                               description='auto: chip OAK-D nếu camera robot đang chạy NN, '
                                           'không thì YOLO trên máy này; oakd; yolo'),
         DeclareLaunchArgument('robot_audio', default_value='false',
-                              description='true: nghe micro USB trên robot qua /audio/mic '
-                                          '(chạy scripts/robot_audio.sh trên Pi)'),
+                              description='true: micro USB trên robot (/audio/mic); auto: '
+                                          'robot khi đã cắm, không thì laptop; false: laptop'),
         DeclareLaunchArgument('item_check', default_value='false',
                               description='Kiểm tra vật cấm khi bỏ hàng (nút 3) + dạy vật mới '
                                           '(item_check_node)'),
@@ -150,9 +150,8 @@ def generate_launch_description():
                  'save_audio_dir': LaunchConfiguration('save_audio_dir'),
                  'vad': LaunchConfiguration('vad'),
                  'denoise': LaunchConfiguration('denoise'),
-                 'audio_source': PythonExpression([
-                     "'topic' if '", LaunchConfiguration('robot_audio'),
-                     "'.lower() == 'true' else 'mic'"]),
+                 # true -> robot, false -> laptop, auto (round 25B)
+                 'audio_source': LaunchConfiguration('robot_audio'),
                  'robot_ns': LaunchConfiguration('robot_ns'),
              }]),
         Node(package='voice_person_perception', executable='intent_resolver_node',

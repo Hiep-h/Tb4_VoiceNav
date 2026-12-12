@@ -124,6 +124,16 @@ Có namespace thì thành `/<ns>/audio/...`.
 
 Khi bắt đầu phát, `robot_audio.py` gửi `/asr_mute` true; hết câu cuối 0,3 s thì gửi false.
 
+Vòng 25B (cắm / rút USB, đổi trên web):
+
+| Topic | Kiểu, QoS | Ai phát → ai nghe | Nội dung |
+|---|---|---|---|
+| `/audio/status` (`/<ns>/…`) | `std_msgs/String` JSON, latched, gửi lại mỗi 2 s | `robot_audio.py` → `asr_node`, `tts_node`, mission_manager | `{"v": 1, "stamp", "connected", "mic": "plughw:2,0" \| null, "speaker": … \| null}`. Quá 6 s không có tin = coi như chưa cắm |
+| `/audio/use` | `std_msgs/String`, latched | mission_manager (web) → `asr_node`, `tts_node` | `auto` (cắm thì robot, rút thì laptop) \| `robot` \| `laptop` |
+| `/tts/say_robot` | `std_msgs/String` | mission_manager (nút "Thử loa robot") → `tts_node` | Như `/tts/say` nhưng luôn phát ở loa robot |
+
+Web: `POST /api/audio/use {"use"}`, `POST /api/audio/test` (nhân viên trở lên).
+
 ## `/asr_status` và `/asr_listen` (giao diện `voice_gui`)
 
 `/asr_status` (`std_msgs/String`, JSON), ví dụ:

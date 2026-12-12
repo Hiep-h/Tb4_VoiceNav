@@ -751,3 +751,24 @@ def test_teaching_banned_items_is_admin_only(setup):
     bridge.banned_items({'taught': [{'name': 'Bật lửa', 'samples': 1}], 'coco': {}})
     snap = admin.get('/api/state').json()
     assert snap['item_teach']['ok'] and snap['banned']['taught'][0]['name'] == 'Bật lửa'
+
+
+def test_robot_audio_status_switch_and_test_speaker(setup):
+    app, bridge, store, _ = setup
+    used, said = [], []
+    bridge.on_audio_use = used.append
+    bridge.on_say_robot = said.append
+    an = client(app, 'an')
+    snap = an.get('/api/state').json()['robot_audio']
+    assert not snap['running'] and not snap['mic_on_robot']        # Pi not running
+    bridge.robot_audio({'v': 1, 'connected': True, 'mic': 'plughw:2,0', 'speaker': None})
+    snap = an.get('/api/state').json()['robot_audio']
+    assert snap['running'] and snap['mic_on_robot'] and not snap['speaker_on_robot']
+    assert an.post('/api/audio/use', json={'use': 'laptop'}, headers=H).status_code == 200
+    assert used == ['laptop']
+    assert not an.get('/api/state').json()['robot_audio']['mic_on_robot']
+    assert an.post('/api/audio/use', json={'use': 'loa'}, headers=H).status_code == 400
+    assert an.post('/api/audio/test', headers=H).status_code == 200
+    assert said == ['Loa trên robot đã sẵn sàng.']
+    xem = client(app, 'xem')
+    assert xem.post('/api/audio/use', json={'use': 'robot'}, headers=H).status_code == 403

@@ -134,6 +134,15 @@
             <span id="asr-info" class="muted small"></span>
           </div>
         </div>
+        <div id="robot-audio" class="robot-audio">
+          <span id="robot-audio-text" class="small"></span>
+          <select id="audio-use" class="operator-only" aria-label="Dùng micro / loa của">
+            <option value="auto">Tự động</option>
+            <option value="robot">Mic/loa robot</option>
+            <option value="laptop">Mic/loa laptop</option>
+          </select>
+          <button id="btn-audio-test" class="btn small operator-only" type="button">Thử loa robot</button>
+        </div>
         <div id="robot-said" class="said" hidden></div>
         <ul id="voice-log" class="vlog"></ul>
       </article>

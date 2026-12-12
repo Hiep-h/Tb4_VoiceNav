@@ -141,10 +141,11 @@ def generate_launch_description():
                               description='Tự mở trang web trên máy này'),
         DeclareLaunchArgument('tts', default_value='true',
                               description='Robot nói (tts_node, loa của máy chạy lệnh này)'),
-        DeclareLaunchArgument('robot_audio', default_value='false',
-                              description='true: micro + loa USB trên robot (chạy '
-                                          'scripts/robot_audio.sh trên Pi); laptop vẫn nhận '
-                                          'dạng giọng nói và tổng hợp tiếng'),
+        DeclareLaunchArgument('robot_audio', default_value='auto',
+                              description='auto: micro + loa USB trên robot khi đã cắm '
+                                          '(robot_audio trên Pi), rút ra thì dùng của laptop; '
+                                          'true: luôn robot; false: luôn laptop. Đổi được '
+                                          'trên web'),
         DeclareLaunchArgument('tts_engine', default_value='auto',
                               description='auto | gtts (cần mạng lần đầu) | espeak (offline)'),
         DeclareLaunchArgument('require_login', default_value='false',
@@ -222,6 +223,7 @@ def generate_launch_description():
             'complete_on_verify': arg('complete_on_verify'),
             'dock_after_delivery': arg('dock_after_delivery'),
             'inspect_item': arg('inspect'),
+            'robot_audio': arg('robot_audio'),
             'dock_localize': PythonExpression(["'true' if '", arg('localize_on_dock'),
                                                "'.lower() == 'true' and '", arg('sim'),
                                                "'.lower() != 'true' else 'false'"]),
@@ -244,7 +246,5 @@ def generate_launch_description():
              output='screen', condition=IfCondition(arg('tts')),
              parameters=[{'engine': arg('tts_engine'),
                           'robot_ns': arg('robot_ns'),
-                          'output': PythonExpression([
-                              "'topic' if '", arg('robot_audio'),
-                              "'.lower() == 'true' else 'speaker'"])}]),
+                          'output': arg('robot_audio')}]),
     ])

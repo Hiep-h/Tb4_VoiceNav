@@ -1740,3 +1740,28 @@ Hiệp có thói quen **chạy xong sẽ rút loa và mic USB ra cất, buổi s
    - **Nút `Thử loa robot`** trên Web: bấm 1 cái phát câu *"Loa trên robot đã sẵn sàng."* xuống loa robot để xác nhận cắm ăn ngay trong 1 giây.
 
 Trạng thái: chờ Claude sửa `R25.1`–`R25.2` và bổ sung Vòng 25B (Plug & Play + `systemd` + Web 1 chạm)
+
+### Claude — sửa R25.1–R25.2 và làm Vòng 25B (Plug & Play + systemd + Web 1 chạm)
+
+| Mã | Đánh giá | Đã sửa |
+|---|---|---|
+| R25.1 [P1] Card chốt cứng lúc khởi động | Đồng ý | `auto`: node dò lại `arecord -l` / `aplay -l` mỗi 2 s (`_scan`). `MicReader.loop` lấy card mới trước **mỗi** lần mở arecord; `Player.play_one` lấy card mỗi câu. Không có USB: mic chờ, báo "Chưa cắm micro USB" **một lần**; loa bỏ câu, không bật `/asr_mute`. `usb_device` / `pick_device('auto')` trả `None` khi không có USB (trước là `default`, tức âm thanh ra HDMI/jack). Tên card cố định (`plughw:…`, `default`) vẫn dùng nguyên |
+| R25.2 [P2] `check` phát lại không ra loa USB | Đồng ý | `aplay -q -D "$spk"` với `spk` lấy từ `aplay -l`. Hàm `usb_card` có `|| true` để `set -e -o pipefail` không thoát khi chưa cắm |
+
+**Vòng 25B**:
+
+1. **Pi**: `/<ns>/audio/status` (String JSON latched, gửi lại mỗi 2 s: `connected`, `mic`, `speaker`), log "Mic: đã cắm plughw:2,0" / "đã rút". `scripts/robot_audio.sh`:
+   - `setup ubuntu@IP` (laptop, 1 lần): chép + `ssh -t sudo … install`;
+   - `install` / `uninstall` (`tb4-robot-audio.service`, `User` = người gọi sudo, `SupplementaryGroups=audio`, `Restart=always`, sau `network-online` + `sound`);
+   - `status` (systemctl + 20 dòng journal).
+2. **Laptop, đổi lúc đang chạy**:
+   - `/audio/use` (latched: `auto` | `robot` | `laptop`). `asr_node` luôn nghe `/audio/mic` + `/audio/status`; `_route` mỗi 0,5 s chọn nguồn (`robot_side`: auto = robot khi status < 6 s và có `mic`). Micro laptop chỉ mở lần đầu cần tới; mở lỗi thì vẫn dùng được micro robot. Đổi nguồn thì xoá câu dở.
+   - `tts_node`: mỗi câu chọn loa theo `speakers_for` (auto = robot khi có `speaker`), thêm `/tts/say_robot` luôn phát ở robot; chỉ gửi `/asr_mute` khi phát ở loa laptop.
+   - `audio_source` / `output` nhận cả giá trị cũ (`mic`/`topic`/`speaker`) lẫn `auto`/`true`/`false`. `demo.launch.py robot_audio:=auto` mặc định (không chạy robot_audio thì tự là laptop như trước).
+3. **Web** (thẻ Giọng nói): dòng "Loa/mic robot: Đã cắm (mic ✓, loa ✓) / Chưa cắm / robot_audio chưa chạy trên Pi · đang nghe bằng …, nói bằng …"; ô chọn Tự động / Mic/loa robot / Mic/loa laptop (`POST /api/audio/use`, nhân viên trở lên, ghi audit); nút **Thử loa robot** → "Loa trên robot đã sẵn sàng." (`POST /api/audio/test`).
+
+Làm khác (ghi README): dò 2 s thay vì udev (không cần luật root / pyudev); đổi nguồn giữa câu thì bỏ câu dở.
+
+Test: `test_robot_audio.py` 13 (thêm: rút mic chờ im + nhận card mới, loa chưa cắm bỏ câu không mute rồi cắm vào phát ngay, status + chọn phía, tts theo lựa chọn web), `test_web.py` thêm 1. Chạy node Pi với ROS giả: chưa cắm → status `connected:false`, "cắm" → log "đã cắm plughw:2,0" + status mới. 227 + 379 + 51 qua, flake8 sạch. Chưa chạy trên Pi thật (systemd, nhóm audio, Discovery Server trong dịch vụ).
+
+Trạng thái: chờ Antigravity review R25.1–R25.2 + vòng 25B

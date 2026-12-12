@@ -14,8 +14,15 @@ Speaker (laptop -> Pi): /audio/speaker, std_msgs/UInt8MultiArray, RELIABLE: a wh
     top of each other; /asr_mute true while playing, false 0.3 s after the last one.
 
 Parameters: mic_device / speaker_device ('auto' = first USB card in arecord -l / aplay -l,
-else 'default'; or e.g. plughw:CARD=Device,DEV=0), robot_ns ('' = $ROBOT_NAMESPACE,
+looked up again every 2 s, so a USB speaker / mic plugged in or out later is picked up; or a
+fixed name, e.g. plughw:CARD=Device,DEV=0 or default), robot_ns ('' = $ROBOT_NAMESPACE,
 'none' = no namespace), mic (true), speaker (true), chunk_ms (100), max_backlog (3).
+
+Status (round 25B): /audio/status (<ns>/audio/status), std_msgs/String JSON, latched and
+again every 2 s: {"v": 1, "stamp", "connected", "mic": "plughw:2,0" | null,
+"speaker": ... | null}. The laptop takes it as "unplugged" after 6 s without one.
+
+Runs at boot (round 25B): scripts/robot_audio.sh setup ubuntu@<IP> (copy + systemd).
 
 The laptop side: perception.launch.py / demo.launch.py robot_audio:=true
 (asr_node audio_source:=topic, tts_node output:=topic).
@@ -36,6 +43,13 @@ import time
 RATE = 16000
 MIC_TOPIC = 'audio/mic'
 SPEAKER_TOPIC = 'audio/speaker'
+STATUS_TOPIC = 'audio/status'
+# laptop side (round 25B): which microphone / speaker to use, set from the web
+USE_TOPIC = '/audio/use'            # std_msgs/String, latched: auto | robot | laptop
+SAY_ROBOT_TOPIC = '/tts/say_robot'  # like /tts/say, always on the robot speaker
+USES = ('auto', 'robot', 'laptop')
+STATUS_STALE_S = 6.0
+SCAN_S = 2.0
 MUTE_TOPIC = '/asr_mute'
 ECHO_TAIL_S = 0.3
 
@@ -60,24 +74,50 @@ def resolve_ns(value, env=os.environ):
 
 def usb_device(listing):
     """`arecord -l` / `aplay -l` output -> 'plughw:<card>,<device>' of the first USB card,
-    else 'default'."""
+    else None (nothing plugged in)."""
     for line in listing.splitlines():
         m = re.match(r'card (\d+): .*?, device (\d+):', line)
         if m and 'usb' in line.lower():
             return f'plughw:{m.group(1)},{m.group(2)}'
-    return 'default'
+    return None
 
 
 def pick_device(value, kind, run=subprocess.run):
-    """value 'auto' -> the USB card from arecord -l (kind 'mic') / aplay -l ('speaker')."""
+    """value 'auto' -> the USB card from arecord -l (kind 'mic') / aplay -l ('speaker'),
+    None when no USB card is plugged in; any other value is used as it is."""
     if value and value != 'auto':
         return value
     exe = 'arecord' if kind == 'mic' else 'aplay'
     try:
         out = run([exe, '-l'], capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
-        return 'default'
+        return None
     return usb_device(out or '')
+
+
+def status_message(mic, speaker, stamp):
+    import json
+    return json.dumps({'v': 1, 'stamp': stamp, 'connected': bool(mic or speaker),
+                       'mic': mic, 'speaker': speaker})
+
+
+def robot_side(use, status, now, kind):
+    """Laptop: does the `kind` ('mic' | 'speaker') go through the robot?
+    use: auto | robot | laptop (from the web); status: last /audio/status dict with
+    'received' (monotonic time it came) or None."""
+    if use == 'robot':
+        return True
+    if use == 'laptop':
+        return False
+    return bool(status and now - status.get('received', -1e9) <= STATUS_STALE_S
+                and status.get(kind))
+
+
+def use_from_param(value):
+    """Old audio_source / output values -> auto | robot | laptop."""
+    value = str(value or '').strip().lower()
+    return {'mic': 'laptop', 'speaker': 'laptop', 'topic': 'robot', 'true': 'robot',
+            'false': 'laptop', 'robot': 'robot', 'laptop': 'laptop'}.get(value, 'auto')
 
 
 def audio_kind(data):
@@ -122,6 +162,7 @@ class Player:
         self.tail_s = tail_s
         self.q = queue.Queue()
         self.playing = False
+        self._warned = False
         self._stop = threading.Event()
         self._thread = None
 
@@ -158,7 +199,14 @@ class Player:
         try:
             with os.fdopen(fd, 'wb') as f:
                 f.write(data)
-            cmd = play_command(path, kind, self.device, self.which)
+            device = self.device() if callable(self.device) else self.device
+            if device is None:
+                if not self._warned:
+                    self._warned = True
+                    self.log('Chưa cắm loa USB vào robot: bỏ câu nói')
+                return
+            self._warned = False
+            cmd = play_command(path, kind, device, self.which)
             if cmd is None:
                 self.log('Chưa cài ' + ('aplay (alsa-utils)' if kind == 'wav' else
                                         'mpg123 (sudo apt install mpg123)'))
@@ -201,13 +249,16 @@ class MicReader:
         self.sent = 0
         self._stop = threading.Event()
 
-    def command(self):
-        return ['arecord', '-q', '-D', self.device, '-f', 'S16_LE', '-r', str(RATE),
-                '-c', '1', '-t', 'raw']
+    def current(self):
+        return self.device() if callable(self.device) else self.device
 
-    def read_once(self):
+    def command(self, device=None):
+        return ['arecord', '-q', '-D', device or self.current(), '-f', 'S16_LE',
+                '-r', str(RATE), '-c', '1', '-t', 'raw']
+
+    def read_once(self, device=None):
         """One arecord run until it stops; -> True if it gave any audio."""
-        self.proc = self.popen(self.command(), stdout=subprocess.PIPE,
+        self.proc = self.popen(self.command(device), stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL)
         got = False
         try:
@@ -224,17 +275,28 @@ class MicReader:
         return got
 
     def loop(self):
+        quiet = False                       # unplugged: say it once, not every 2 s
         while not self._stop.is_set():
+            device = self.current()         # R25.1: a mic plugged in / moved card later
+            if device is None:
+                if not quiet:
+                    quiet = True
+                    self.log('Chưa cắm micro USB vào robot: chờ cắm')
+                self._stop.wait(SCAN_S)
+                continue
             try:
-                got = self.read_once()
+                got = self.read_once(device)
             except OSError as exc:
                 self.log(f'Không chạy được arecord: {exc}')
                 got = False
             if self._stop.is_set():
                 break
-            self.log('Mic dừng ' + ('' if got else '(không có tiếng: kiểm tra mic_device, '
-                                    'arecord -l) ') + '— thử lại sau 2 s')
-            self._stop.wait(2.0)
+            if got or not quiet:
+                self.log(f'Mic {device} dừng (rút ra?) — thử lại sau 2 s' if got else
+                         f'Mic {device} không có tiếng (kiểm tra mic_device, arecord -l) '
+                         '— thử lại sau 2 s')
+            quiet = not got
+            self._stop.wait(SCAN_S)
 
     def start(self):
         threading.Thread(target=self.loop, daemon=True).start()
@@ -259,7 +321,8 @@ def main(args=None):
     import rclpy
     from rclpy.node import Node
     from rclpy.qos import QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
-    from std_msgs.msg import Bool, UInt8MultiArray
+    from rclpy.qos import DurabilityPolicy
+    from std_msgs.msg import Bool, String, UInt8MultiArray
 
     class RobotAudio(Node):
         def __init__(self):
@@ -274,25 +337,49 @@ def main(args=None):
             self._ext_mute = False
             self.mute_pub = self.create_publisher(Bool, MUTE_TOPIC, 10)
             self.create_subscription(Bool, MUTE_TOPIC, self._on_mute, 10)
+            self.want = {'mic': get('mic_device') if get('mic') else None,
+                         'speaker': get('speaker_device') if get('speaker') else None}
+            self.devices = {'mic': None, 'speaker': None}
+            latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                                 durability=DurabilityPolicy.TRANSIENT_LOCAL)
+            self.status_pub = self.create_publisher(String, topic_name(ns, STATUS_TOPIC),
+                                                    latched)
+            self._scan()
+            self.create_timer(SCAN_S, self._scan)
             self.player = None
             if get('speaker'):
-                dev = pick_device(get('speaker_device'), 'speaker')
-                self.player = Player(dev, on_mute=self._publish_mute,
+                self.player = Player(lambda: self.devices['speaker'],
+                                     on_mute=self._publish_mute,
                                      max_backlog=int(get('max_backlog')), log=log.warn)
                 reliable = QoSProfile(depth=5, reliability=ReliabilityPolicy.RELIABLE)
                 self.create_subscription(UInt8MultiArray, topic_name(ns, SPEAKER_TOPIC),
                                          self._on_speaker, reliable)
                 self.player.start()
-                log.info(f'Loa: {dev}, nghe {topic_name(ns, SPEAKER_TOPIC)}')
+                log.info(f"Loa: {self.devices['speaker'] or 'chưa cắm'}, nghe "
+                         f'{topic_name(ns, SPEAKER_TOPIC)}')
             self.mic = None
             if get('mic'):
-                dev = pick_device(get('mic_device'), 'mic')
                 self.mic_pub = self.create_publisher(
                     UInt8MultiArray, topic_name(ns, MIC_TOPIC), qos_profile_sensor_data)
-                self.mic = MicReader(dev, self._send, self._muted,
+                self.mic = MicReader(lambda: self.devices['mic'], self._send, self._muted,
                                      int(get('chunk_ms')), log=log.warn)
                 self.mic.start()
-                log.info(f'Mic: {dev} 16 kHz mono -> {topic_name(ns, MIC_TOPIC)}')
+                log.info(f"Mic: {self.devices['mic'] or 'chưa cắm'} 16 kHz mono -> "
+                         f'{topic_name(ns, MIC_TOPIC)}')
+
+        def _scan(self):
+            """R25.1 / 25B: look for the USB cards again; status latched + every 2 s."""
+            found = {k: (pick_device(v, k) if v is not None else None)
+                     for k, v in self.want.items()}
+            if found != self.devices:
+                for k in found:
+                    if found[k] != self.devices[k]:
+                        self.get_logger().info(
+                            f"{'Mic' if k == 'mic' else 'Loa'}: "
+                            + (f'đã cắm {found[k]}' if found[k] else 'đã rút'))
+                self.devices = found
+            self.status_pub.publish(String(data=status_message(
+                found['mic'], found['speaker'], time.time())))
 
         def _publish_mute(self, muted):
             self.mute_pub.publish(Bool(data=bool(muted)))

@@ -12,7 +12,9 @@ While speaking it mutes the microphone (/asr_mute), so the robot does not hear i
 
 output: speaker (this computer's speaker) | topic (round 25: send the sound file to the
 robot on /audio/speaker; robot_audio.py on the Pi plays it on the USB speaker and mutes
-the microphone itself) | both.
+the microphone itself) | both | auto (round 25B: the robot's speaker when /audio/status
+says one is plugged in, else this one). The web changes it while running (/audio/use);
+/tts/say_robot always goes to the robot ("Thử loa robot").
 
 engine: gtts (Google, natural voice, needs internet the first time each sentence is said;
 then it is cached in cache_dir) | espeak (espeak-ng, offline, robotic) | auto (gtts, and
@@ -138,7 +140,26 @@ def audio_bytes(path):
         return f.read()
 
 
-OUTPUTS = ('speaker', 'topic', 'both')
+OUTPUTS = ('speaker', 'topic', 'both', 'auto')
+
+
+def output_use(value):
+    """output parameter / web choice -> auto | robot | laptop | both."""
+    value = str(value or '').strip().lower()
+    if value == 'both':
+        return 'both'
+    from voice_person_perception.robot_audio import use_from_param
+    return use_from_param(value)
+
+
+def speakers_for(use, status, now, force_robot=False):
+    """Where a sentence is played: {'robot'}, {'laptop'} or both."""
+    if force_robot:
+        return {'robot'}
+    if use == 'both':
+        return {'robot', 'laptop'}
+    from voice_person_perception.robot_audio import robot_side
+    return {'robot'} if robot_side(use, status, now, 'speaker') else {'laptop'}
 
 
 def main(args=None):
@@ -147,10 +168,12 @@ def main(args=None):
     import array
 
     from rclpy.qos import QoSProfile, ReliabilityPolicy
+    from rclpy.qos import DurabilityPolicy
     from std_msgs.msg import Bool, String, UInt8MultiArray
 
     from voice_person_perception import robot_ns
-    from voice_person_perception.robot_audio import SPEAKER_TOPIC
+    from voice_person_perception.robot_audio import (SAY_ROBOT_TOPIC, SPEAKER_TOPIC,
+                                                     STATUS_TOPIC, USE_TOPIC)
 
     class TtsNode(Node):
         def __init__(self):
@@ -163,17 +186,18 @@ def main(args=None):
             self.declare_parameter('output', 'speaker')
             self.declare_parameter('robot_ns', '')
             get = lambda n: self.get_parameter(n).value  # noqa: E731
-            self.output = str(get('output'))
-            if self.output not in OUTPUTS:
-                self.get_logger().error(f'output={self.output}? dùng speaker')
-                self.output = 'speaker'
-            self.audio_pub = None
-            if self.output in ('topic', 'both'):
-                topic = robot_ns.name(robot_ns.resolve(get('robot_ns')), '/' + SPEAKER_TOPIC)
-                self.audio_pub = self.create_publisher(
-                    UInt8MultiArray, topic,
-                    QoSProfile(depth=5, reliability=ReliabilityPolicy.RELIABLE))
-                self.get_logger().info(f'Gửi tiếng nói xuống loa robot: {topic}')
+            self.use = output_use(get('output'))
+            self.robot_status = None
+            ns = robot_ns.resolve(get('robot_ns'))
+            topic = robot_ns.name(ns, '/' + SPEAKER_TOPIC)
+            self.audio_pub = self.create_publisher(
+                UInt8MultiArray, topic,
+                QoSProfile(depth=5, reliability=ReliabilityPolicy.RELIABLE))
+            latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                                 durability=DurabilityPolicy.TRANSIENT_LOCAL)
+            self.create_subscription(String, robot_ns.name(ns, '/' + STATUS_TOPIC),
+                                     self._on_status, latched)
+            self.create_subscription(String, USE_TOPIC, self._on_use, latched)
             self.speaker = Speaker(get('engine'), get('lang'), get('cache_dir'),
                                    log=self.get_logger().warn)
             self.mute = bool(get('mute_asr'))
@@ -181,11 +205,29 @@ def main(args=None):
             self.mute_pub = self.create_publisher(Bool, '/asr_mute', 10)
             self.q = queue.Queue()
             self.create_subscription(String, '/tts/say', self._on_say, 10)
+            self.create_subscription(String, SAY_ROBOT_TOPIC,
+                                     lambda m: self._on_say(m, robot=True), 10)
             threading.Thread(target=self._worker, daemon=True).start()
-            self.get_logger().info(f"Đọc /tts/say bằng {get('engine')}; "
-                                   f'cache {self.speaker.cache_dir}')
+            self.get_logger().info(f"Đọc /tts/say bằng {get('engine')}, loa: {self.use} "
+                                   f'(robot: {topic}); cache {self.speaker.cache_dir}')
 
-        def _on_say(self, msg):
+        def _on_status(self, msg):
+            import json
+            try:
+                status = json.loads(msg.data)
+            except ValueError:
+                return
+            if isinstance(status, dict):
+                status['received'] = time.monotonic()
+                self.robot_status = status
+
+        def _on_use(self, msg):
+            use = output_use(msg.data)
+            if use != self.use:
+                self.get_logger().info(f'Đổi loa: {use} (từ web)')
+                self.use = use
+
+        def _on_say(self, msg, robot=False):
             text = clean_text(msg.data)
             if not text:
                 return
@@ -194,30 +236,32 @@ def main(args=None):
                     self.q.get_nowait()
                 except queue.Empty:
                     break
-            self.q.put(text)
+            self.q.put((text, robot))
 
         def _worker(self):
             while True:
-                text = self.q.get()
+                text, force = self.q.get()
+                local = False
                 try:
                     # make the audio first (gTTS may wait on the network): the robot must
                     # keep hearing "dừng lại" meanwhile; mute only while it really speaks
                     path = self.speaker.audio_file(text)
-                    if self.audio_pub is not None:
+                    where = speakers_for(self.use, self.robot_status, time.monotonic(), force)
+                    if 'robot' in where:
                         # the robot plays it and mutes its own microphone (robot_audio.py)
                         self.audio_pub.publish(UInt8MultiArray(
                             data=array.array('B', audio_bytes(path))))
                         self.get_logger().info(f'Nói (loa robot): {text}')
-                        if self.output == 'topic':
-                            continue
-                    if self.mute:
-                        self.mute_pub.publish(Bool(data=True))
-                    self.get_logger().info(f'Nói: {text}')
-                    self.speaker.play(path, text)
+                    if 'laptop' in where:
+                        local = True
+                        if self.mute:
+                            self.mute_pub.publish(Bool(data=True))
+                        self.get_logger().info(f'Nói: {text}')
+                        self.speaker.play(path, text)
                 except Exception as exc:
                     self.get_logger().error(f'Không nói được "{text}": {exc}')
                 finally:
-                    if self.mute and self.output != 'topic' and self.q.empty():
+                    if self.mute and local and self.q.empty():
                         time.sleep(0.3)     # room echo
                         self.mute_pub.publish(Bool(data=False))
 

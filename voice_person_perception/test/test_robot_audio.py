@@ -32,7 +32,7 @@ def test_topic_names_and_namespace():
 
 def test_usb_card_is_picked():
     assert ra.usb_device(ARECORD_L) == 'plughw:2,0'
-    assert ra.usb_device('card 0: Headphones [bcm2835], device 0: x [y]') == 'default'
+    assert ra.usb_device('card 0: Headphones [bcm2835], device 0: x [y]') is None
     assert ra.pick_device('plughw:1,0', 'mic') == 'plughw:1,0'
 
     def run(cmd, **kw):
@@ -42,7 +42,8 @@ def test_usb_card_is_picked():
 
     def broken(cmd, **kw):
         raise FileNotFoundError(cmd[0])
-    assert ra.pick_device('auto', 'mic', run=broken) == 'default'
+    assert ra.pick_device('auto', 'mic', run=broken) is None
+    assert ra.pick_device('default', 'mic', run=broken) == 'default'
 
 
 def test_audio_kind_and_player_command():
@@ -149,4 +150,62 @@ def test_tts_topic_sends_the_cached_file(tmp_path):
     open(path, 'wb').write(b'ID3\x04fake mp3')
     data = t.audio_bytes(sp.audio_file('Xin chào'))
     assert ra.audio_kind(data) == 'mp3' and data.endswith(b'fake mp3')
-    assert t.OUTPUTS == ('speaker', 'topic', 'both')
+    assert 'auto' in t.OUTPUTS
+
+
+def test_unplugged_mic_waits_quietly_and_picks_up_a_new_card():
+    """R25.1: the device is looked up again before each arecord run."""
+    logs, cmds = [], []
+    cards = iter([None, None, 'plughw:3,0'])
+    mic = None
+
+    def popen(cmd, **kw):
+        cmds.append(cmd)
+        mic._stop.set()
+        return FakeProc(b'\0' * 3200)
+    mic = ra.MicReader(lambda: next(cards), lambda d: None, lambda: False,
+                       log=logs.append, popen=popen)
+    mic._stop.wait = lambda s: None                         # no real 2 s sleeps
+    mic.loop()
+    assert cmds and cmds[0][3] == 'plughw:3,0'
+    assert sum('Chưa cắm micro' in m for m in logs) == 1    # said once, not every 2 s
+
+
+def test_player_without_a_speaker_drops_quietly_and_never_mutes():
+    events, logs = [], []
+    device = {'now': None}
+    player = ra.Player(lambda: device['now'], on_mute=lambda m: events.append(m),
+                       run=lambda cmd, **kw: events.append(cmd[0]), which=lambda n: n,
+                       tail_s=0, log=logs.append)
+    player.play_one('wav', b'RIFF')
+    player.play_one('wav', b'RIFF')
+    assert events == [] and len(logs) == 1
+    device['now'] = 'plughw:4,0'                            # plugged in: played at once
+    player.play_one('wav', b'RIFF')
+    assert events == [True, 'aplay', False]
+
+
+def test_status_and_which_side_is_used():
+    msg = __import__('json').loads(ra.status_message('plughw:2,0', None, 5.0))
+    assert msg['connected'] and msg['speaker'] is None
+    now = 100.0
+    fresh = dict(msg, received=99.0)
+    old = dict(msg, received=90.0)
+    assert ra.robot_side('auto', fresh, now, 'mic')
+    assert not ra.robot_side('auto', fresh, now, 'speaker')    # no USB speaker
+    assert not ra.robot_side('auto', old, now, 'mic')          # Pi stopped sending
+    assert not ra.robot_side('auto', None, now, 'mic')
+    assert ra.robot_side('robot', None, now, 'mic')
+    assert not ra.robot_side('laptop', fresh, now, 'mic')
+    assert [ra.use_from_param(v) for v in ('mic', 'topic', 'auto', 'true', 'false')] == \
+        ['laptop', 'robot', 'auto', 'robot', 'laptop']
+
+
+def test_tts_speakers_follow_the_web_choice():
+    st = {'speaker': 'plughw:2,0', 'received': 99.0}
+    assert t.speakers_for('auto', st, 100.0) == {'robot'}
+    assert t.speakers_for('auto', None, 100.0) == {'laptop'}
+    assert t.speakers_for('laptop', st, 100.0) == {'laptop'}
+    assert t.speakers_for('both', None, 100.0) == {'robot', 'laptop'}
+    assert t.speakers_for('laptop', None, 100.0, force_robot=True) == {'robot'}
+    assert t.output_use('speaker') == 'laptop' and t.output_use('topic') == 'robot'

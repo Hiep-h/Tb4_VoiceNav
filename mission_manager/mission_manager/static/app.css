@@ -335,3 +335,5 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .inspect.ok { color: var(--ok, #1a7f37); }
 .inspect.bad { color: var(--err, #c62828); font-weight: 600; }
 #banned-list li { display: flex; justify-content: space-between; align-items: center; }
+.robot-audio { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.robot-audio select { width: auto; }
