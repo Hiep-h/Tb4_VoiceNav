@@ -673,7 +673,7 @@ Cách dùng: HUONG_DAN_CHAY mục 16 ("Dạy vật cấm ở nhà bằng webcam 
 | Gói 1 file | `item_check.save_pack / load_pack / default_pack`, `Library(pack=…)`, `Library.export_pack / all_items / listing` | `.npz` nén: `meta` JSON + `p<k>` / `d<k>` (điểm ORB), không ảnh. Nạp 2 tầng: gói repo (`pack`) + dạy ở máy (`local`), cùng tên thì gộp mẫu. Gói hỏng: báo lỗi, vẫn chạy với vật `local`. Xoá trên web chỉ xoá `local` |
 | Khung như robot | `item_check.crop_robot_frame` | Vuông giữa ảnh → 250×250 (OAK-D preview giữ tỉ lệ bằng cắt giữa) |
 | Xem trước | `Library.preview`, `add_sample(features=…)` | Tính điểm đặc trưng mà chưa lưu; lưu đúng cái đã xem |
-| Công cụ laptop | `voice_person_perception/item_teach.py` (`ros2 run … item_teach`, `python3 -m …`, `--export`) | Webcam, không ROS. B nền, Space chụp → xem điểm + Đạt / Quá ít → Y/Enter lưu, N/Esc lại; T thử (YOLO nếu `--yolo`); E xuất `config/banned_items.npz` của cây nguồn |
+| Công cụ laptop | `voice_person_perception/item_teach.py` (`ros2 run … item_teach`, `python3 -m …`, `--export`) | Webcam, không ROS. Space chụp → **kéo chuột khoanh vật** (`cv2.selectROI`, `Library.preview(box=…)`: chỉ lấy điểm trong khung; thử thật 15/12: không khoanh thì 800 điểm phần lớn rơi vào mặt người) → xem điểm + Đạt / Quá ít → Y/Enter lưu, N/Esc lại; `--no-box` dùng ảnh nền B như cũ; T thử (YOLO nếu `--yolo`); E xuất `config/banned_items.npz` của cây nguồn |
 | Node + web | `item_check_node` (`pack_file`, `export_file`, action `export`), web "Xuất gói" + tải về, nguồn từng vật | `setup.py` cài `config/*.npz` |
 
 Test: `test_item_check.py` (+5: khung giữa 250×250, chỉ gói vẫn nhận ra, gói + local, gói thiếu /

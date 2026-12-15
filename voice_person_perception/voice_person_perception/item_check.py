@@ -251,11 +251,18 @@ class Library:
             return None, None
         return name, folder
 
-    def preview(self, frame, background=None):
+    def preview(self, frame, background=None, box=None):
         """Features a sample of this picture would keep, without saving:
-        {'pts', 'desc', 'mask', 'how', 'ok', 'text'} (item_teach shows them first)."""
-        mask = object_mask(frame, background)
-        how = 'so với ảnh nền'
+        {'pts', 'desc', 'mask', 'how', 'ok', 'text'} (item_teach shows them first).
+        box (x, y, w, h): only inside it (drawn around the object by hand, round 27)."""
+        mask, how = None, 'so với ảnh nền'
+        if box is not None:
+            x, y, w, h = (int(v) for v in box)
+            mask = np.zeros(frame.shape[:2], np.uint8)
+            mask[max(0, y):y + h, max(0, x):x + w] = 255
+            how = 'trong khung đã khoanh'
+        else:
+            mask = object_mask(frame, background)
         if mask is None:
             mask, how = center_mask(frame), 'giữa ảnh (chưa có ảnh nền hoặc không thấy khác)'
         pts, desc = self.orb.features(frame, mask)

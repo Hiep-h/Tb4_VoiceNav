@@ -11,9 +11,12 @@ what the robot will see. The square is drawn on the webcam picture: hold the obj
 it, 25-40 cm away.
 
 Keys (in the window):
-    B        background: the square empty (then the object is told apart from it)
-    Space    take a sample -> preview with the ORB points found on the object, their
-             number and Đạt / Quá ít điểm; then Y or Enter = keep it, N or Esc = again
+    Space    take a picture -> drag the mouse around the object (only that part is kept),
+             Enter / Space -> preview with the ORB points found on the object, their
+             number and Đạt / Quá ít điểm; then Y or Enter = keep it, N or Esc = again.
+             (C or an empty box while dragging: cancel)
+    B        background: the square empty; then Space with --no-box tells the object
+             apart from it without dragging
     R        new name (typed in the terminal)
     T        test on / off: what the robot would find in the square right now
     E        export everything (repo pack + taught here) to ONE file, banned_items.npz
@@ -67,7 +70,7 @@ def guide_box(shape):
 class Teacher:
     """What the keys do (no window here: tested without a camera)."""
 
-    def __init__(self, library, name='', export_path=None, log=print):
+    def __init__(self, library, name='', export_path=None, log=print, select_box=None):
         self.lib = library
         self.name = name
         self.export_path = export_path or repo_pack_path()
@@ -75,7 +78,10 @@ class Teacher:
         self.background = None
         self.pending = None            # (frame 250x250, preview) waiting for Y / N
         self.testing = False
-        self.message = 'B: chup nen, Space: chup mau'
+        # select_box(square) -> (x, y, w, h) on the 250x250 picture, or None (cancelled);
+        # None here: no dragging (background / middle of the picture)
+        self.select_box = select_box
+        self.message = 'Space: chup, keo chuot quanh vat, Enter'
 
     def key(self, k, square, ask_name=input):
         """One key press with the current 250x250 picture; -> False to quit."""
@@ -109,7 +115,13 @@ class Teacher:
         if not self.name:
             self.message = 'Chua co ten vat: bam R de dat ten'
             return
-        self.pending = (square.copy(), self.lib.preview(square, self.background))
+        box = None
+        if self.select_box is not None:
+            box = self.select_box(square.copy())
+            if box is None or box[2] < 8 or box[3] < 8:
+                self.message = 'Chua khoanh vat. Space: chup lai'
+                return
+        self.pending = (square.copy(), self.lib.preview(square, self.background, box))
         f = self.pending[1]
         verdict = 'DAT' if f['ok'] else 'QUA IT DIEM'
         self.message = f"{len(f['desc'])} diem - {verdict}. Y/Enter: luu, N/Esc: chup lai"
@@ -145,6 +157,18 @@ class Teacher:
                  f'  git add {self.export_path}')
         self.message = f"Da xuat {info['items']} vat ({info['bytes'] // 1024} KB)"
         return info
+
+
+def drag_box(cv2, square):
+    """Drag a box around the object on the enlarged square; -> (x, y, w, h) on 250x250."""
+    big = cv2.resize(square, (250 * SHOW, 250 * SHOW), interpolation=cv2.INTER_CUBIC)
+    hint = 'Keo chuot quanh VAT (khong lay mat, tay), Enter/Space: xong, C: huy'
+    cv2.rectangle(big, (0, 0), (big.shape[1], 30), (32, 32, 32), -1)
+    cv2.putText(big, hint, (8, 21), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 200, 255), 1)
+    x, y, w, h = cv2.selectROI(WINDOW, big, showCrosshair=False, fromCenter=False)
+    if w <= 0 or h <= 0:
+        return None
+    return (x // SHOW, y // SHOW, w // SHOW, h // SHOW)
 
 
 def draw(cv2, frame, square, teacher, found, coco):
@@ -194,6 +218,8 @@ def main(argv=None):
     ap.add_argument('--export', nargs='?', const='', default=None, metavar='PATH',
                     help='chỉ xuất gói rồi thoát (không PATH: config/banned_items.npz)')
     ap.add_argument('--yolo', default='', help='thêm lớp YOLO COCO khi thử, vd. yolov8n.pt')
+    ap.add_argument('--no-box', action='store_true',
+                    help='không khoanh bằng chuột: tách vật bằng ảnh nền (B) / giữa ảnh')
     ap.add_argument('--remove', action='append', default=[], metavar='TÊN',
                     help='bỏ vật khỏi gói (và khỏi máy này) rồi xuất lại gói; lặp được')
     args = ap.parse_args(argv)
@@ -215,7 +241,8 @@ def main(argv=None):
     cap = cv2.VideoCapture(args.camera)
     if not cap.isOpened():
         raise SystemExit(f'Không mở được camera {args.camera}')
-    teacher = Teacher(lib, args.name, export_path=out)
+    teacher = Teacher(lib, args.name, export_path=out,
+                      select_box=None if args.no_box else (lambda sq: drag_box(cv2, sq)))
     if not teacher.name:
         teacher.rename(input)
     yolo = None

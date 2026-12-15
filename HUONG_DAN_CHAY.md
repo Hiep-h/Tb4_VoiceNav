@@ -827,8 +827,8 @@ thu về 250×250 như camera OAK-D), phải là khung đó phóng to. Tên vậ
 
 | Phím | Việc |
 |---|---|
-| **B** | Chụp nền: khung trống (để tách vật ra khỏi nền) |
-| **Space** | Chụp mẫu → **xem trước**: các điểm đặc trưng tìm được trên vật (xanh = Đạt, đỏ = Quá ít điểm) và số điểm |
+| **Space** | Chụp → **kéo chuột khoanh quanh vật** (chỉ vật, không lấy mặt, tay, áo) → **Enter** → **xem trước**: các điểm đặc trưng trong khung (xanh = Đạt, đỏ = Quá ít điểm) và số điểm. **C** khi đang khoanh: huỷ |
+| **B** | Chụp nền (khung trống); chỉ cần khi chạy `--no-box` (tách vật bằng nền thay vì khoanh) |
 | **Y** / **Enter** | Giữ mẫu vừa xem (chỉ khi Đạt) |
 | **N** / **Esc** | Bỏ, chụp lại |
 | **T** | Bật / tắt thử nhận diện ngay trên khung (thêm `--yolo yolov8n.pt` để thử cả dao, kéo, chai…) |

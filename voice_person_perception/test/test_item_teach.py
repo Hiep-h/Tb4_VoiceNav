@@ -98,3 +98,29 @@ def test_remove_takes_an_item_out_of_the_pack(tmp_path):
     assert not (local / 'Pin LiPo').exists()
     msg = ic.Library(str(tmp_path / 'other'), pack=str(pack)).delete('Hộp diêm')[1]
     assert '--remove "Hộp diêm"' in msg
+
+
+def test_dragged_box_keeps_only_the_object(tmp_path):
+    """Points only inside the box drawn around the object, not on the face / clothes."""
+    lib = ic.Library(str(tmp_path))
+    busy = scene(label(3), at=(10, 10))                     # other print = "a face"
+    busy[120:210, 130:230] = label(1)                       # the object, bottom right
+    box = (130, 120, 100, 90)
+    t = it.Teacher(lib, 'Pin LiPo', export_path=str(tmp_path / 'p.npz'),
+                   log=lambda m: None, select_box=lambda sq: box)
+    t.key(ord(' '), busy)
+    f = t.pending[1]
+    assert f['ok'] and 'khoanh' in f['how']
+    x, y = f['pts'][:, 0], f['pts'][:, 1]
+    assert (x >= 129).all() and (x <= 231).all() and (y >= 119).all() and (y <= 211).all()
+    t.key(ord('y'), busy)
+    assert lib.match(scene(label(1), at=(60, 60)))[0][0] == 'Pin LiPo'
+    assert lib.match(scene(label(3), at=(60, 60))) == []    # the "face" was not learnt
+
+
+def test_cancelled_drag_takes_nothing(tmp_path):
+    lib = ic.Library(str(tmp_path))
+    t = it.Teacher(lib, 'Pin LiPo', export_path=str(tmp_path / 'p.npz'),
+                   log=lambda m: None, select_box=lambda sq: None)
+    t.key(ord(' '), scene(label(1)))
+    assert t.pending is None and 'Chua khoanh' in t.message
