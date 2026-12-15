@@ -182,7 +182,9 @@ def draw(cv2, frame, square, teacher, found, coco):
         shown, f = teacher.pending
         view = cv2.resize(shown, (big, big), interpolation=cv2.INTER_NEAREST)
         dark = f['mask'] == 0
-        view[cv2.resize(dark.astype(np.uint8), (big, big)) > 0] //= 3
+        outside = cv2.resize(dark.astype(np.uint8), (big, big),
+                             interpolation=cv2.INTER_NEAREST) > 0
+        view[outside] = 0                       # only the object, the rest black
         colour = (60, 200, 60) if f['ok'] else (40, 40, 230)
         for x, y in f['pts']:
             cv2.circle(view, (int(x * SHOW), int(y * SHOW)), 2, colour, -1)

@@ -124,3 +124,18 @@ def test_cancelled_drag_takes_nothing(tmp_path):
                    log=lambda m: None, select_box=lambda sq: None)
     t.key(ord(' '), scene(label(1)))
     assert t.pending is None and 'Chua khoanh' in t.message
+
+
+def test_saved_picture_is_black_outside_the_box(tmp_path):
+    lib = ic.Library(str(tmp_path))
+    busy = scene(label(3), at=(10, 10))
+    busy[120:210, 130:230] = label(1)
+    t = it.Teacher(lib, 'Pin LiPo', export_path=str(tmp_path / 'p.npz'),
+                   log=lambda m: None, select_box=lambda sq: (130, 120, 100, 90))
+    t.key(ord(' '), busy)
+    view = it.draw(cv2, busy, busy, t, [], {})             # preview: black outside too
+    assert view[60:180, 520:680].max() == 0                 # the "face" area, x2, right half
+    t.key(ord('y'), busy)
+    jpg = next((tmp_path / 'Pin LiPo').glob('*.jpg'))
+    img = cv2.imread(str(jpg))
+    assert img[:100, :100].max() == 0 and img[130:200, 140:220].max() > 0

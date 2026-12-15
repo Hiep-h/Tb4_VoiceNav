@@ -287,7 +287,7 @@ class Library:
         stem = os.path.join(folder, f'sample_{int(time.time() * 1000)}')
         np.savez(stem + '.npz', pts=pts, desc=desc)
         cut = frame.copy()
-        cut[mask == 0] //= 3
+        cut[mask == 0] = 0                 # only the object in the saved picture
         cv2.imwrite(stem + '.jpg', cut)
         self.items.setdefault(name, []).append((pts, desc))
         return True, f'Đã lưu mẫu {len(self.items[name])} của "{name}" ({len(desc)} điểm, {how})'
