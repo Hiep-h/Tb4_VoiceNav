@@ -31,7 +31,10 @@ def label(seed, w=100, h=90):
         cv2.rectangle(p, (int(x), int(y)), (int(x + rng.integers(4, 14)),
                                             int(y + rng.integers(4, 14))),
                       tuple(int(c) for c in rng.integers(0, 200, 3)), -1)
-    cv2.putText(p, 'LiPo 3S', (5, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 180), 2)
+    # each label its own print: the same text on two labels is the same object to ORB
+    # (it made test_pack_and_local_together match both with OpenCV 4.11 in the team CI)
+    text = 'LiPo 3S' if seed == 1 else f'ZX-{seed * 7919 % 1000:03d}'
+    cv2.putText(p, text, (5, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 180), 2)
     return p
 
 
