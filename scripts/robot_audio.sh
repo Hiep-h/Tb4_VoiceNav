@@ -20,9 +20,17 @@ usb_card() {   # $1 = arecord | aplay -> plughw:<card>,<device> of the first USB
     | sed -n 's/^card \([0-9]*\):.*device \([0-9]*\):.*/plughw:\1,\2/p' || true
 }
 
+find_py() {    # personal repo layout, or the team repo (package in another folder)
+  local f="$here/../voice_person_perception/voice_person_perception/robot_audio.py"
+  [ -f "$f" ] || f=$(find "$here/.." -path '*/voice_person_perception/robot_audio.py' \
+                     -not -path '*/build/*' -not -path '*/install/*' 2>/dev/null | head -1)
+  echo "$f"
+}
+
 copy_to() {
   target=${1:?ubuntu@<IP robot>}
-  src="$here/../voice_person_perception/voice_person_perception/robot_audio.py"
+  src=$(find_py)
+  [ -f "$src" ] || { echo "Không thấy robot_audio.py trong repo"; exit 1; }
   ssh "$target" "mkdir -p ~/tb4_audio"
   scp "$src" "$here/robot_audio.sh" "$target:~/tb4_audio/"
 }
@@ -90,7 +98,7 @@ UNIT
     # TurtleBot 4: ROBOT_NAMESPACE, ROS_DOMAIN_ID, Discovery Server come from its setup file
     [ -f /etc/turtlebot4/setup.bash ] && source /etc/turtlebot4/setup.bash
     py="$here/robot_audio.py"
-    [ -f "$py" ] || py="$here/../voice_person_perception/voice_person_perception/robot_audio.py"
+    [ -f "$py" ] || py=$(find_py)
     exec python3 -u "$py" --ros-args "$@"
     ;;
   *) echo "setup|copy ubuntu@<IP> | check | install | uninstall | status | run [-p ...]"; exit 1 ;;

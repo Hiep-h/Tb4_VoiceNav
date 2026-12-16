@@ -11,7 +11,10 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 cfg=/opt/ros/humble/share/turtlebot4_bringup/config/oakd_pro.yaml
 case "$mode" in
   on)
-    scp "$here/robot_bringup/config/oakd_pro_spatial.yaml" "$user@$ip:/tmp/oakd_pro_spatial.yaml"
+    src="$here/robot_bringup/config/oakd_pro_spatial.yaml"     # team repo: another folder
+    [ -f "$src" ] || src=$(find "$here" -path '*robot_bringup/config/oakd_pro_spatial.yaml' \
+                           -not -path '*/install/*' -not -path '*/build/*' | head -1)
+    scp "$src" "$user@$ip:/tmp/oakd_pro_spatial.yaml"
     ssh -t "$user@$ip" "sudo cp -n $cfg $cfg.orig && sudo cp /tmp/oakd_pro_spatial.yaml $cfg \
       && sudo systemctl restart turtlebot4 && echo 'Đã bật NN trên OAK-D, chờ ~30 s'"
     ;;

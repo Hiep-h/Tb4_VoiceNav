@@ -58,6 +58,14 @@ for pair in "README.md:$voice_dir/README.md" "requirements.txt:$voice_dir/requir
   [ -n "${DRY:-}" ] || { mkdir -p "$(dirname "$to")"; cp "$SRC/$from" "$to"; }
 done
 
+# scripts người dùng chạy (robot_audio.sh, dinh_vi_tren_dock.sh, ...): tự tìm package trong repo
+for f in "$SRC"/scripts/*.sh; do
+  name=$(basename "$f")
+  [ "$name" = sync_team_repo.sh ] && continue
+  echo "== scripts/$name"
+  [ -n "${DRY:-}" ] || { mkdir -p scripts; cp "$f" "scripts/$name"; chmod +x "scripts/$name"; }
+done
+
 echo "== CI: .github/workflows/ci.yml (đường dẫn theo repo nhóm)"
 if [ -z "${DRY:-}" ]; then
   mkdir -p .github/workflows
