@@ -1968,3 +1968,24 @@ Làm khác / để sau (ghi README): đăng nhập email thay số điện tho�
 robot ghi bảng thay Broadcast; chọn vị trí trên bản đồ để giai đoạn 2; thư viện không dùng CDN.
 
 Trạng thái: chờ Antigravity review vòng 28
+
+### Claude — Vòng 28 (bổ sung 19/12): dựng thật Supabase + Cloudflare, sửa 4 lỗi tìm ra khi chạy thật
+
+Đã dựng: Supabase "Robot giao hàng" (Singapore), web https://robot-giao-hang.pages.dev, đăng nhập
+Google (thêm nút Google, tên lấy từ `full_name`, trang `rieng-tu.html` cho Google xuất bản OAuth).
+Robot giả trên laptop Hiệp + đơn từ web: đơn #3 A → C đi đủ 4 bước tới "Đã giao xong", tự duyệt bật.
+
+Lỗi tìm ra khi chạy thật và đã sửa (mỗi lỗi có test bắt được bản cũ):
+- **Quyền upsert**: PostgREST `merge-duplicates` ghi lại cả cột khoá → 403. Cấp `update` thêm cột
+  khoá cho `stations`, `maps`, `order_secrets`; test schema giả lập đúng câu PostgREST (ad76631).
+- **Robot giả không báo nhận mục tiêu** → lõi huỷ đơn sau 5 s ở chặng dài. Báo như Navigation
+  Client; `cloud/tests/test_fake_robot.py` (a5e51a1).
+- **Mã đơn trùng sau khi khởi động lại robot giả** (session cố định) → cloud từ chối ghi
+  `delivery_id`, đơn kẹt `da_xep` dù lõi đã giao. Robot giả dùng session theo giờ như node thật;
+  cầu nối nhớ liên kết đơn và ghi lại ở bước sau nếu lần đầu lỗi (`test_failed_link_write_is_retried`,
+  aa8650a).
+- Cloudflare tự cài `requirements.txt` của robot (biên dịch numpy): biến `SKIP_DEPENDENCY_INSTALL=1`.
+
+Test: mission_manager 251, cloud 9. Chưa làm: `rls_check.py` trên project thật, robot thật.
+
+Trạng thái: chờ Antigravity review vòng 28
