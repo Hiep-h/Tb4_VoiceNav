@@ -276,7 +276,14 @@ function renderDetail() {
   if (!canCancel) $('#cancel-confirm').hidden = true;
 
   const showCode = S.secret && !FINAL.includes(o.trang_thai);
-  $('#d-verify').hidden = !showCode;
+  // the recipient does not see the code (only the sender does): tell them whom to ask
+  const askSender = !S.secret && o.nguoi_nhan === S.user.id && o.nguoi_gui !== S.user.id &&
+    !FINAL.includes(o.trang_thai);
+  $('#d-verify').hidden = !showCode && !askSender;
+  $('#d-code').hidden = !showCode;
+  $('#d-verify-hint').textContent = showCode
+    ? 'Chỉ bạn thấy mã này. Gửi cho người nhận (chụp màn hình mã QR hoặc báo PIN). Ở trạm giao, người nhận đưa mã QR trước camera robot (bấm nút 4 nếu robot yêu cầu) hoặc đọc PIN.'
+    : `Hỏi ${o.ten_nguoi_gui || 'người gửi'} mã QR hoặc PIN. Ở trạm giao, đưa mã QR trước camera robot hoặc đọc PIN.`;
   if (showCode) {
     $('#d-pin').textContent = S.secret.pin;
     const box = $('#d-qr');

@@ -387,11 +387,10 @@ create policy "vận hành sửa đơn" on public.orders for update to authentic
   using (public.my_role() = 'van_hanh') with check (public.my_role() = 'van_hanh');
 
 -- order_secrets: PIN chỉ người gửi, người nhận, vận hành (và robot của đơn) đọc được
+-- Chỉ NGƯỜI GỬI (và robot) đọc PIN; người gửi tự chuyển mã cho người nhận (Hiệp 19/12).
 create policy "xem PIN đơn của mình" on public.order_secrets for select to authenticated
   using (exists (select 1 from public.orders o where o.id = order_id
-                 and (o.nguoi_gui = auth.uid() or o.nguoi_nhan = auth.uid()
-                      or o.robot_id = public.my_robot()))
-         or public.my_role() = 'van_hanh');
+                 and (o.nguoi_gui = auth.uid() or o.robot_id = public.my_robot())));
 create policy "robot ghi PIN" on public.order_secrets for insert to authenticated
   with check (exists (select 1 from public.orders o where o.id = order_id
                       and o.robot_id = public.my_robot()));

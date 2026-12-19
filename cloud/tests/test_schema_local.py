@@ -137,11 +137,12 @@ def test_order_flow_and_rls(db, people):
     assert not _run(db, f"update orders set trang_thai = 'cho_bo_hang' where id = {oid}", r1)[0]
     assert not _run(db, f"update orders set trang_thai = 'cho_nhan' where id = {oid}", r2)[0] \
         or one(db, f'select trang_thai from orders where id = {oid}') == 'dang_giao'
-    # PIN: robot writes, sender + recipient read, others do not
+    # PIN: robot writes, only the sender reads (passes it on); recipient / operator do not
     assert _run(db, f"insert into order_secrets values ({oid}, '4829', 'TB4:order-t-001:4829')",
                 r1)[0]
     assert one(db, 'select pin from order_secrets', a) == '4829'
-    assert one(db, 'select pin from order_secrets', b) == '4829'
+    assert one(db, 'select count(*) from order_secrets', b) == '0'
+    assert one(db, 'select count(*) from order_secrets', people['op']) == '0'
     assert one(db, 'select count(*) from order_secrets', other) == '0'
     assert one(db, 'select count(*) from order_secrets', r2) == '0'
     assert not _run(db, f"insert into order_secrets values ({oid}, '1111', 'x')", r2)[0]

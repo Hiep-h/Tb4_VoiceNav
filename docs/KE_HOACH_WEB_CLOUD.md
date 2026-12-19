@@ -61,7 +61,7 @@ nguyên cho người vận hành trong phòng.
 | Dừng khẩn = web ghi `robots.trang_thai = 'dung_khan'` | Robot cũng ghi `trang_thai` mỗi giây → ghi đè lẫn nhau | Tách cột **`lenh`** (web ghi) và **`trang_thai`** (robot ghi) |
 | Policy "robot cập nhật chính nó" cho sửa mọi cột | Robot có thể tự đổi `tai_khoan` | Cấp quyền sửa **theo cột** (`grant update (cột,...)`) |
 | Người nhận là `uuid` | Khách không biết uuid của nhau | Khách nhập **tên** (bắt buộc) và **email** người nhận (không bắt buộc); trigger tự tìm tài khoản theo email |
-| Không có PIN / QR | Robot thật xác thực người nhận bằng QR + PIN | Bảng `order_secrets` (chỉ người gửi, người nhận, vận hành đọc được) |
+| Không có PIN / QR | Robot thật xác thực người nhận bằng QR + PIN | Bảng `order_secrets` (chỉ người gửi đọc được, tự chuyển cho người nhận; Hiệp chốt 19/12) |
 | Vị trí robot qua Broadcast | Thư viện realtime Python cần 3.11 (Humble là 3.10); Broadcast qua REST phức tạp hơn | Bản 1: ghi `robots.x, y, yaw` mỗi **2 s** (đủ mượt cho bản đồ, ~43 000 lần ghi/ngày khi chạy suốt, trong hạn mức miễn phí) |
 
 ---

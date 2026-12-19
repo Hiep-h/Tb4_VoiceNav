@@ -152,9 +152,11 @@
 
     <section id="d-verify" class="card" hidden>
       <h2>Mã nhận hàng</h2>
-      <p class="muted" id="d-verify-hint">Ở trạm giao, đưa mã này trước camera robot (bấm nút 4 trên robot nếu robot yêu cầu). Không quét được thì đọc PIN cho robot.</p>
-      <div class="qr" id="d-qr" role="img" aria-label="Mã QR nhận hàng"></div>
-      <p class="pin">PIN <b id="d-pin"></b></p>
+      <p class="muted" id="d-verify-hint">Chỉ bạn thấy mã này. Gửi cho người nhận (chụp màn hình mã QR hoặc báo PIN). Ở trạm giao, người nhận đưa mã QR trước camera robot (bấm nút 4 nếu robot yêu cầu) hoặc đọc PIN.</p>
+      <div id="d-code">
+        <div class="qr" id="d-qr" role="img" aria-label="Mã QR nhận hàng"></div>
+        <p class="pin">PIN <b id="d-pin"></b></p>
+      </div>
     </section>
 
     <section class="card">

@@ -1998,3 +1998,8 @@ Theo Hiệp: đơn đặt từ cloud, robot không nói "Mã nhận hàng là �
 Chọn vị trí trên bản đồ: Hiệp tạm bỏ qua (README).
 
 Trạng thái: chờ Antigravity review vòng 28
+- (bổ sung 3) PIN / QR đơn cloud **chỉ người gửi đọc được** (policy `order_secrets`, đã áp lên project
+  thật); người gửi tự chuyển cho người nhận. Người nhận mở đơn thấy "Hỏi <người gửi> mã QR hoặc PIN".
+  Test schema: người nhận và vận hành đọc 0 dòng.
+
+Trạng thái: chờ Antigravity review vòng 28
