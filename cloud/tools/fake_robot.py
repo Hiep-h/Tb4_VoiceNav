@@ -53,12 +53,14 @@ class PretendRobot:
         self.arrived_at = None
         self.x, self.y, self.yaw = STATIONS['S'][1], STATIONS['S'][2], 0.0
         self.lock = threading.Lock()
+        self.acked = True
 
     def publish(self, commands, statuses, responses, speech):
         for cmd in commands:
             if cmd.get('action') == 'NAVIGATE_TO':
                 with self.lock:
                     self.goal = (cmd['request_id'], cmd['station_id'])
+                    self.acked = False
         for line in speech:
             print('  robot nói:', line)
 
@@ -68,6 +70,12 @@ class PretendRobot:
         if goal:
             _, sx, sy = STATIONS[goal[1]]
             d = math.hypot(sx - self.x, sy - self.y)
+            if not self.acked:
+                # like Navigation Client: accept the goal at once (core waits 5 s for this)
+                self.acked = True
+                self.bridge.feed_nav_response({'request_id': goal[0], 'accepted': True})
+                self.bridge.feed_nav_status({'request_id': goal[0], 'state': 'MOVING',
+                                             'station_id': goal[1]})
             if d < 0.05:
                 with self.lock:
                     self.goal = None
