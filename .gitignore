@@ -21,3 +21,6 @@ results_*.csv
 # Bản lưu tự động của waypoint_marker
 *.yaml.bak
 
+.env
+*.env
+!cloud/robot.env.example
