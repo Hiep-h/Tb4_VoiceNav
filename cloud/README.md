@@ -1,5 +1,7 @@
 # Web giao hàng cho khách trên cloud (Supabase + Cloudflare Pages)
 
+**Đang chạy: https://robot-giao-hang.pages.dev** (Supabase `ftyovmhjidpyoainbsjn`, Singapore; Cloudflare Pages `robot-giao-hang`).
+
 Khách mở một link https cố định trên điện thoại (4G hay wifi nào cũng được), đăng nhập, gửi
 hàng từ trạm này tới trạm khác, theo dõi robot và lấy mã QR + PIN nhận hàng. Robot nhận đơn qua
 Supabase, chạy bằng mission_manager như mọi đơn khác. Kế hoạch đầy đủ:

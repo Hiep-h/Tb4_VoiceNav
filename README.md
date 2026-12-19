@@ -1,5 +1,14 @@
 # voice_person_perception: lệnh thoại tiếng Việt và nhận diện người
 
+> ## 🌐 Web gửi hàng cho khách: **https://robot-giao-hang.pages.dev**
+>
+> <img src="docs/img/web_khach_qr.svg" alt="Mã QR mở web gửi hàng" width="140" align="right">
+>
+> Mở trên điện thoại hoặc máy tính (4G / wifi nào cũng được), **đăng nhập bằng Google**, chọn trạm
+> lấy và trạm giao. Đơn tự được duyệt; robot nhận đơn khi mission_manager chạy với
+> `cloud_env:=$HOME/.tb4_mission/cloud.env`. Quét mã QR bên phải để mở nhanh.
+> Mã nguồn web: [`cloud/web/`](cloud/web) · cách dựng: [`cloud/README.md`](cloud/README.md).
+
 Module HRI của dự án robot giao hàng TurtleBot 4 (`tb4-hri-delivery`, thư mục
 `src/voice_interaction/`), người phụ trách: Hiệp. Package làm hai việc và **chỉ phát thông tin**:
 
