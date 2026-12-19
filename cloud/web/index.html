@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#11151b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f4f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1318" media="(prefers-color-scheme: dark)">
 <meta name="description" content="Gửi đồ giữa các phòng bằng robot TurtleBot 4">
 <title>Robot giao hàng</title>
 <link rel="stylesheet" href="app.css">
@@ -56,15 +56,15 @@
       <p id="auth-msg" class="form-msg" role="alert"></p>
       <button id="auth-submit" class="btn primary" type="submit">Đăng nhập</button>
       <button id="btn-forgot" class="link small" type="button">Quên mật khẩu?</button>
-      <p class="hint"><a href="rieng-tu.html">Chính sách bảo mật</a></p>
     </form>
   </section>
+  <p class="foot"><a href="rieng-tu.html">Chính sách bảo mật</a></p>
 </main>
 
 <!-- ===== ứng dụng ===== -->
 <div id="view-app" hidden>
   <header class="topbar">
-    <a href="#gui" class="title">Robot giao hàng</a>
+    <a href="#gui" class="title"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="9" width="22" height="15" rx="4"/><circle cx="11" cy="27" r="2.5"/><circle cx="21" cy="27" r="2.5"/><rect x="9" y="4" width="14" height="6" rx="2"/></svg><span class="title-text">Robot giao hàng</span></a>
     <span id="robot-pill" class="pill" title="Trạng thái robot">…</span>
     <button id="btn-account" class="avatar" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="account-menu"></button>
   </header>
@@ -88,21 +88,22 @@
     <section class="card">
       <h2>Gửi hàng</h2>
       <form id="order-form" novalidate>
-        <div class="two">
-          <label>Lấy hàng ở
+        <div class="leg">
+          <label class="leg-from">Lấy hàng ở
             <select id="f-src" required><option value="">Chọn trạm…</option></select>
           </label>
-          <label>Giao đến
+          <label class="leg-to">Giao đến
             <select id="f-dst" required><option value="">Chọn trạm…</option></select>
           </label>
         </div>
         <label>Tên người nhận
           <input id="f-to" maxlength="40" required autocomplete="off" placeholder="vd. thầy Nam">
         </label>
-        <label>Email người nhận <span class="muted">(không bắt buộc, để họ theo dõi đơn)</span>
-          <input id="f-email" type="email" maxlength="120" inputmode="email" autocomplete="off">
+        <label>Email người nhận <span class="opt">không bắt buộc</span>
+          <input id="f-email" type="email" maxlength="120" inputmode="email" autocomplete="off" aria-describedby="f-email-hint">
+          <span class="field-hint" id="f-email-hint">Có email thì người nhận cũng theo dõi được đơn.</span>
         </label>
-        <label>Ghi chú <span class="muted">(không bắt buộc)</span>
+        <label>Ghi chú <span class="opt">không bắt buộc</span>
           <textarea id="f-note" maxlength="200" rows="2" placeholder="vd. 2 bộ tài liệu, để trên khay"></textarea>
         </label>
         <p id="order-msg" class="form-msg" role="alert"></p>
@@ -110,7 +111,7 @@
       </form>
       <p id="no-stations" class="empty" hidden>Robot chưa gửi danh sách trạm. Thử lại sau khi robot bật.</p>
     </section>
-    <p class="hint">Đơn mới có thể cần người vận hành duyệt. Robot chở được đồ nhẹ trên khay; không gửi dao, kéo, chai lọ, bật lửa, pin.</p>
+    <p class="hint">Robot chở đồ nhẹ trên khay. Không gửi dao, kéo, chai lọ, bật lửa, pin. Đơn mới có thể cần người vận hành duyệt.</p>
   </main>
 
   <!-- Đơn của tôi -->

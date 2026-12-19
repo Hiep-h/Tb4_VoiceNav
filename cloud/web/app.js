@@ -209,6 +209,12 @@ $('#order-form').addEventListener('submit', async ev => {
 
 /* ---------- danh sách đơn ---------- */
 
+// tuyến đường vẽ như tuyến xe: chấm trạm lấy, vạch, chấm trạm giao (CSS .route)
+const routeEl = o => el('span', { class: 'route' },
+  el('span', { class: 'stop from' }, stationName(o.tram_lay)),
+  el('span', { class: 'sr' }, ' tới '),
+  el('span', { class: 'stop to' }, stationName(o.tram_giao)));
+
 const mine = o => o.nguoi_gui === S.user.id || o.nguoi_nhan === S.user.id;
 
 function orderItem(o, { href = `#don/${o.id}`, extra = null } = {}) {
@@ -217,7 +223,7 @@ function orderItem(o, { href = `#don/${o.id}`, extra = null } = {}) {
   return el('li', {},
     el('a', { href, class: 'row' },
       el('span', { class: 'main' },
-        el('span', { class: 'route' }, `${stationName(o.tram_lay)} → ${stationName(o.tram_giao)}`),
+        routeEl(o),
         el('span', { class: 'meta' }, `${role} · cho ${o.ten_nguoi_nhan} · ${when(o.tao_luc)}`)),
       el('span', { class: `state s-${o.trang_thai}` }, STATE[o.trang_thai] || o.trang_thai)),
     extra);
@@ -255,7 +261,7 @@ async function loadSecret(o) {
 function renderDetail() {
   const o = S.orders.find(x => x.id === S.detail);
   if (!o) return;
-  $('#d-title').textContent = `${stationName(o.tram_lay)} → ${stationName(o.tram_giao)}`;
+  $('#d-title').replaceChildren(routeEl(o));
   $('#d-role').textContent = `Đơn #${o.id} · ${when(o.tao_luc)}`;
   const step = STEP[o.trang_thai];
   [...$('#d-steps').children].forEach((li, i) => {
@@ -358,15 +364,15 @@ function drawMap(o) {
   for (const s of S.stations) {
     const [x, y] = P(s.x, s.y);
     const on = s.id === o.tram_lay || s.id === o.tram_giao;
-    ctx.fillStyle = on ? '#1f5fbf' : '#8a94a6';
+    ctx.fillStyle = on ? (dark ? '#e9edf2' : '#121821') : '#8a94a6';
     ctx.beginPath(); ctx.arc(x, y, on ? 7 : 5, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
     if (on) {
       const label = s.id === o.tram_lay ? `Lấy: ${s.id}` : `Giao: ${s.id}`;
       const tw = ctx.measureText(label).width;
-      ctx.fillStyle = dark ? 'rgba(17,21,27,.85)' : 'rgba(255,255,255,.9)';
+      ctx.fillStyle = dark ? 'rgba(15,19,24,.88)' : 'rgba(255,255,255,.92)';
       ctx.fillRect(x + 9, y - 9, tw + 8, 18);
-      ctx.fillStyle = dark ? '#cfe0ff' : '#123e80';
+      ctx.fillStyle = dark ? '#e9edf2' : '#121821';
       ctx.fillText(label, x + 13, y + 5);
     }
   }
@@ -374,7 +380,7 @@ function drawMap(o) {
   if (r && r.x != null) {
     const [x, y] = P(r.x, r.y), a = -(r.yaw || 0);
     ctx.save(); ctx.translate(x, y); ctx.rotate(a);
-    ctx.fillStyle = '#d4570f'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+    ctx.fillStyle = '#e2560f'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, -7); ctx.lineTo(-4, 0); ctx.lineTo(-7, 7);
     ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
   }
