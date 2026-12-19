@@ -1989,3 +1989,12 @@ Lỗi tìm ra khi chạy thật và đã sửa (mỗi lỗi có test bắt đư�
 Test: mission_manager 251, cloud 9. Chưa làm: `rls_check.py` trên project thật, robot thật.
 
 Trạng thái: chờ Antigravity review vòng 28
+
+### Claude — Vòng 28 (bổ sung 2): không đọc to PIN với đơn từ cloud
+
+Theo Hiệp: đơn đặt từ cloud, robot không nói "Mã nhận hàng là …" (người gửi ở xa, xem PIN trên
+điện thoại; ai đứng cạnh robot cũng nghe được). Đơn web laptop / giọng nói vẫn đọc như cũ.
+`core._create`: bỏ câu PIN khi `actor.channel == 'CLOUD'`; test `test_cloud_order_pin_not_said_aloud`.
+Chọn vị trí trên bản đồ: Hiệp tạm bỏ qua (README).
+
+Trạng thái: chờ Antigravity review vòng 28

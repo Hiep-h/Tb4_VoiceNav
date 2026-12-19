@@ -434,8 +434,10 @@ class MissionCore:
         else:
             reason = f'Đã tạo đơn, robot đi tới trạm {src} lấy hàng'
             self._say(f'Đã nhận đơn từ trạm {src} tới trạm {dst}{who}. Robot đi tới trạm {src}.')
-        if order.pin:
-            # said digit by digit, so the sender can pass it on to the recipient
+        if order.pin and actor.channel != 'CLOUD':
+            # said digit by digit, so the sender can pass it on to the recipient. Not for a
+            # cloud order: its sender is far away and sees the PIN on the phone, while whoever
+            # stands by the robot would hear it (Hiệp 19/12)
             self._say(f'Mã nhận hàng là {" ".join(order.pin)}.')
         return response(rid, ACCEPTED, reason, order.delivery_id)
 

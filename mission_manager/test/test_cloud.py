@@ -264,6 +264,15 @@ def test_paused_and_blocked_keep_state_change_detail():
     assert o['chi_tiet'] is None
 
 
+def test_cloud_order_pin_not_said_aloud():
+    sync, fake, bridge, core, clock, logs = make(verify=True)
+    fake.add_order(9, 'A', 'B')
+    sync.step()
+    order = core.orders[core.active]
+    assert order.pin and all('Mã nhận hàng' not in t for _, t in core.spoken)
+    assert all(order.pin not in t.replace(' ', '') for _, t in core.spoken)
+
+
 def test_pin_written_once():
     sync, fake, bridge, core, clock, _ = make(verify=True)
     fake.add_order(5)
