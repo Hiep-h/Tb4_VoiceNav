@@ -208,6 +208,29 @@ def test_order_created_in_core_and_states_mirrored():
         ['dang_toi_lay', 'cho_bo_hang', 'dang_giao', 'cho_nhan', 'da_giao']
 
 
+def test_failed_link_write_is_retried():
+    """Core accepted the order but writing delivery_id failed: retried, not stuck at da_xep."""
+    sync, fake, bridge, core, clock, logs = make()
+    fake.add_order(7, 'A', 'B')
+    real = fake.patch
+    failed = []
+
+    def flaky(url, json=None, headers=None, timeout=None):
+        if json and 'delivery_id' in json and not failed:
+            failed.append(1)
+            return Resp(409, {'message': 'duplicate key'})
+        return real(url, json=json, headers=headers, timeout=timeout)
+
+    fake.patch = flaky
+    sync.step()
+    assert failed and core.active and fake.order(7)['delivery_id'] is None
+    clock.t += 60
+    sync.step()
+    o = fake.order(7)
+    assert o['delivery_id'] == core.active and o['trang_thai'] == 'dang_toi_lay'
+    assert len(core.orders) == 1                      # not created twice
+
+
 def test_only_writes_when_something_changed():
     sync, fake, bridge, core, clock, _ = make()
     fake.add_order(1)

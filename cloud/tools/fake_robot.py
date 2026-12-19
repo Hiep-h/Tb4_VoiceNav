@@ -119,7 +119,9 @@ def main(argv=None):
     ap.add_argument('--verify', action='store_true', help='đơn cần QR / PIN người nhận')
     args = ap.parse_args(argv)
     env = cloud.load_env(os.path.expanduser(args.env))
-    core = c.MissionCore({k: True for k in STATIONS}, session='gia',
+    # session = start time (core default): delivery ids never repeat across runs; a fixed
+    # session reused order-...-001 after a restart and the cloud refused it (unique, 19/12)
+    core = c.MissionCore({k: True for k in STATIONS},
                          verify_recipient=args.verify)
     robot = PretendRobot(None, args.speed, args.wait, args.verify)
     bridge = Bridge(core, Store(':memory:'), publish=robot.publish)

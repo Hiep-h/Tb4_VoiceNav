@@ -171,6 +171,7 @@ class CloudSync:
         self._sent = {}          # cloud order id -> (trang_thai, chi_tiet, ly_do) last written
         self._pins = set()       # cloud order ids whose PIN is written
         self._recovered = False
+        self._links = {}         # cloud order id -> delivery_id the core runs, not yet written
         self.actor_op = c.Actor('web cloud (vận hành)', c.OPERATOR, 'CLOUD')
 
     # ----- status for the laptop web -----
@@ -197,6 +198,7 @@ class CloudSync:
                 self._beat_at = now
             self._command(snap)
             mine = self._my_orders()
+            self._write_links(mine)
             if not self._recovered:
                 self._recover(mine)
                 self._recovered = True
@@ -309,15 +311,27 @@ class CloudSync:
             req['recipient'] = str(row['ten_nguoi_nhan'])[:40]
         out = self.bridge.request(req, self.customer(row))
         if out.get('decision') == c.ACCEPTED and out.get('delivery_id'):
-            self.supa.patch('orders', f"id=eq.{row['id']}", {'delivery_id': out['delivery_id']})
-            row['delivery_id'] = out['delivery_id']
+            # the core runs it now: remember the link first, so a failed write is retried
+            # next step instead of leaving the cloud order stuck at da_xep (found 19/12)
+            self._links[row['id']] = out['delivery_id']
             self.log(f"Cloud: nhận đơn {row['id']} → {out['delivery_id']}")
+            self._write_links([row])
             return True
         reason = str(out.get('reason') or 'Robot từ chối đơn')[:200]
         self.supa.patch('orders', f"id=eq.{row['id']}", {'trang_thai': 'loi', 'ly_do': reason})
         self._sent[row['id']] = ('loi', None, reason)
         self.log(f"Cloud: robot từ chối đơn {row['id']}: {reason}")
         return False
+
+    def _write_links(self, mine):
+        for row in mine:
+            did = self._links.get(row['id'])
+            if did is None:
+                continue
+            if row.get('delivery_id') != did:
+                self.supa.patch('orders', f"id=eq.{row['id']}", {'delivery_id': did})
+            row['delivery_id'] = did
+            del self._links[row['id']]
 
     def _recover(self, mine):
         """After a restart: orders taken but not created yet, or unknown to the core."""
