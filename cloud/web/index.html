@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11151b" media="(prefers-color-scheme: dark)">
+<meta name="description" content="Gửi đồ giữa các phòng bằng robot TurtleBot 4">
+<title>Robot giao hàng</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<div id="update-bar" class="banner" hidden role="status">
+  Có bản web mới. <button id="btn-reload" class="link" type="button">Tải lại</button>
+</div>
+<div id="net-bar" class="banner warn" hidden role="status">Mất kết nối, đang thử lại…</div>
+
+<!-- ===== chưa cấu hình ===== -->
+<main id="view-setup" class="page" hidden>
+  <section class="card">
+    <h1>Chưa cấu hình</h1>
+    <p>Điền <code>SUPABASE_URL</code> và <code>SUPABASE_KEY</code> trong <code>config.js</code> (xem <code>cloud/README.md</code>).</p>
+  </section>
+</main>
+
+<!-- ===== đăng nhập / đăng ký ===== -->
+<main id="view-auth" class="page narrow" hidden>
+  <header class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="9" width="22" height="15" rx="4"/><circle cx="11" cy="27" r="2.5"/><circle cx="21" cy="27" r="2.5"/><rect x="9" y="4" width="14" height="6" rx="2"/></svg>
+    <div>
+      <h1>Robot giao hàng</h1>
+      <p class="muted">Gửi đồ giữa các phòng, robot tự mang tới.</p>
+    </div>
+  </header>
+  <section class="card">
+    <div class="seg" role="tablist" aria-label="Đăng nhập hoặc đăng ký">
+      <button id="tab-login" role="tab" aria-selected="true" type="button">Đăng nhập</button>
+      <button id="tab-signup" role="tab" aria-selected="false" type="button">Tạo tài khoản</button>
+    </div>
+    <form id="auth-form" novalidate>
+      <label id="row-name" hidden>Tên hiển thị
+        <input id="auth-name" name="ten" maxlength="40" autocomplete="name" placeholder="vd. Nguyễn An">
+      </label>
+      <label>Email
+        <input id="auth-email" name="email" type="email" required autocomplete="email" inputmode="email">
+      </label>
+      <label>Mật khẩu
+        <input id="auth-pass" name="password" type="password" required minlength="6" autocomplete="current-password">
+      </label>
+      <p id="auth-msg" class="form-msg" role="alert"></p>
+      <button id="auth-submit" class="btn primary" type="submit">Đăng nhập</button>
+      <button id="btn-forgot" class="link small" type="button">Quên mật khẩu?</button>
+    </form>
+  </section>
+</main>
+
+<!-- ===== ứng dụng ===== -->
+<div id="view-app" hidden>
+  <header class="topbar">
+    <a href="#gui" class="title">Robot giao hàng</a>
+    <span id="robot-pill" class="pill" title="Trạng thái robot">…</span>
+    <button id="btn-account" class="avatar" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="account-menu"></button>
+  </header>
+  <div id="account-menu" class="menu" hidden>
+    <p class="menu-name" id="menu-name"></p>
+    <form id="name-form">
+      <label>Tên hiển thị <input id="me-name" maxlength="40" autocomplete="name"></label>
+      <button class="btn small" type="submit">Lưu</button>
+    </form>
+    <button id="btn-logout" class="btn small ghost" type="button">Đăng xuất</button>
+  </div>
+
+  <nav class="tabs" aria-label="Mục">
+    <a href="#gui" data-tab="gui">Gửi hàng</a>
+    <a href="#don" data-tab="don">Đơn của tôi <span id="badge-active" class="count" hidden></span></a>
+    <a href="#van-hanh" data-tab="van-hanh" id="tab-op" hidden>Vận hành <span id="badge-pending" class="count" hidden></span></a>
+  </nav>
+
+  <!-- Gửi hàng -->
+  <main id="page-gui" class="page" hidden>
+    <section class="card">
+      <h2>Gửi hàng</h2>
+      <form id="order-form" novalidate>
+        <div class="two">
+          <label>Lấy hàng ở
+            <select id="f-src" required><option value="">Chọn trạm…</option></select>
+          </label>
+          <label>Giao đến
+            <select id="f-dst" required><option value="">Chọn trạm…</option></select>
+          </label>
+        </div>
+        <label>Tên người nhận
+          <input id="f-to" maxlength="40" required autocomplete="off" placeholder="vd. thầy Nam">
+        </label>
+        <label>Email người nhận <span class="muted">(không bắt buộc, để họ theo dõi đơn)</span>
+          <input id="f-email" type="email" maxlength="120" inputmode="email" autocomplete="off">
+        </label>
+        <label>Ghi chú <span class="muted">(không bắt buộc)</span>
+          <textarea id="f-note" maxlength="200" rows="2" placeholder="vd. 2 bộ tài liệu, để trên khay"></textarea>
+        </label>
+        <p id="order-msg" class="form-msg" role="alert"></p>
+        <button id="btn-order" class="btn primary" type="submit">Gửi đơn</button>
+      </form>
+      <p id="no-stations" class="empty" hidden>Robot chưa gửi danh sách trạm. Thử lại sau khi robot bật.</p>
+    </section>
+    <p class="hint">Đơn mới có thể cần người vận hành duyệt. Robot chở được đồ nhẹ trên khay; không gửi dao, kéo, chai lọ, bật lửa, pin.</p>
+  </main>
+
+  <!-- Đơn của tôi -->
+  <main id="page-don" class="page" hidden>
+    <section class="card flush">
+      <h2 class="pad">Đơn của tôi</h2>
+      <ul id="my-orders" class="list" aria-live="polite"></ul>
+      <p id="my-empty" class="empty" hidden>Chưa có đơn nào. <a href="#gui">Gửi hàng</a></p>
+    </section>
+  </main>
+
+  <!-- Chi tiết đơn -->
+  <main id="page-chi-tiet" class="page" hidden>
+    <a href="#don" class="back">← Đơn của tôi</a>
+    <section class="card" aria-live="polite">
+      <div class="head-row">
+        <h2 id="d-title">Đơn</h2>
+        <span id="d-role" class="muted small"></span>
+      </div>
+      <ol id="d-steps" class="steps">
+        <li>Tới lấy</li><li>Bỏ hàng</li><li>Đang giao</li><li>Tới nơi</li>
+      </ol>
+      <p id="d-main" class="big"></p>
+      <p id="d-sub" class="muted"></p>
+      <dl class="facts">
+        <dt>Người gửi</dt><dd id="d-from"></dd>
+        <dt>Người nhận</dt><dd id="d-to"></dd>
+        <dt>Ghi chú</dt><dd id="d-note"></dd>
+      </dl>
+      <div class="actions">
+        <button id="btn-cancel" class="btn danger" type="button" hidden>Huỷ đơn</button>
+        <div id="cancel-confirm" class="confirm" hidden>
+          <span>Huỷ đơn này?</span>
+          <button id="btn-cancel-yes" class="btn small danger" type="button">Huỷ đơn</button>
+          <button id="btn-cancel-no" class="btn small" type="button">Không</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="d-verify" class="card" hidden>
+      <h2>Mã nhận hàng</h2>
+      <p class="muted" id="d-verify-hint">Ở trạm giao, đưa mã này trước camera robot (bấm nút 4 trên robot nếu robot yêu cầu). Không quét được thì đọc PIN cho robot.</p>
+      <div class="qr" id="d-qr" role="img" aria-label="Mã QR nhận hàng"></div>
+      <p class="pin">PIN <b id="d-pin"></b></p>
+    </section>
+
+    <section class="card">
+      <h2>Robot ở đâu</h2>
+      <div class="map-wrap"><canvas id="d-map" aria-label="Bản đồ: vị trí robot và hai trạm"></canvas></div>
+      <p id="d-map-msg" class="muted small"></p>
+    </section>
+
+    <section class="card">
+      <h2>Diễn biến</h2>
+      <ol id="d-events" class="events"></ol>
+    </section>
+  </main>
+
+  <!-- Vận hành -->
+  <main id="page-van-hanh" class="page" hidden>
+    <section class="card">
+      <div class="head-row">
+        <h2>Robot</h2>
+      </div>
+      <ul id="op-robots" class="list plain"></ul>
+    </section>
+    <section class="card flush">
+      <div class="head-row pad">
+        <h2>Chờ duyệt</h2>
+        <label class="switch"><input type="checkbox" id="op-auto"> Tự duyệt đơn mới</label>
+      </div>
+      <ul id="op-pending" class="list"></ul>
+      <p id="op-pending-empty" class="empty">Không có đơn chờ duyệt.</p>
+    </section>
+    <section class="card flush">
+      <h2 class="pad">Mọi đơn gần đây</h2>
+      <ul id="op-orders" class="list"></ul>
+    </section>
+  </main>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="config.js"></script>
+<script src="vendor/supabase-js-2.120.1.js"></script>
+<script src="vendor/qrcode-generator-1.4.4.js"></script>
+<script src="db.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
