@@ -47,7 +47,7 @@ Cầu nối nằm trong `mission_manager/mission_manager/cloud.py` (bật bằng
    - Build command: `echo "{\"v\": \"$CF_PAGES_COMMIT_SHA\"}" > cloud/web/version.json`
      (để web đang mở biết có bản mới và hiện nút **Tải lại**)
    - Build output directory: `cloud/web`
-4. **Save and Deploy** → link dạng `https://<tên>.pages.dev`. Mỗi lần push lên `main` web tự
+4. Environment variables: `SKIP_DEPENDENCY_INSTALL` = `1` (không thì Cloudflare tự cài `requirements.txt` của robot, biên dịch numpy rất lâu). **Save and Deploy** → link dạng `https://<tên>.pages.dev`. Mỗi lần push lên `main` web tự
    cập nhật sau khoảng 1 phút.
 5. Quay lại Supabase → **Authentication → URL Configuration**: Site URL = link đó; Redirect
    URLs thêm `https://<tên>.pages.dev/**` (cho thư đặt lại mật khẩu, xác nhận email).
