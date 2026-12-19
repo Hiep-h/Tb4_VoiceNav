@@ -218,19 +218,26 @@ def test_anon_sees_nothing(db, people):
 
 
 def test_robot_upserts_like_postgrest(db, people):
-    """The bridge uses POST ... Prefer: resolution=merge-duplicates (INSERT ON CONFLICT)."""
+    """The bridge uses POST ... Prefer: resolution=merge-duplicates (INSERT ON CONFLICT).
+
+    PostgREST puts EVERY sent column in DO UPDATE SET, the conflict key too (found on the
+    real project 19/12: 403 'GRANT UPDATE ON stations'), so the SQL here does the same.
+    """
     r1 = people['r1']
     assert _run(db, """insert into stations(id, ten, x, y, yaw, robot_id, an) values
         ('A', 'Phòng lab mới', 0.5, 0, 0, 'r1', false), ('D', 'Kho', 2, 2, 0, 'r1', false)
-        on conflict (id) do update set ten = excluded.ten, x = excluded.x, y = excluded.y,
+        on conflict (id) do update set id = excluded.id, robot_id = excluded.robot_id,
+        ten = excluded.ten, x = excluded.x, y = excluded.y,
         yaw = excluded.yaw, an = excluded.an""", r1)[0]
     assert one(db, "select ten from stations where id = 'A'") == 'Phòng lab mới'
     assert _run(db, """insert into maps(robot_id, resolution, origin_x, origin_y, width, height,
         version, png_path) values ('r1', 0.05, -1, -2, 100, 80, 1, 'r1/map-1.png')
-        on conflict (robot_id) do update set version = excluded.version""", r1)[0]
+        on conflict (robot_id) do update set robot_id = excluded.robot_id,
+        version = excluded.version""", r1)[0]
     assert not _run(db, """insert into maps(robot_id, resolution, origin_x, origin_y, width,
         height, version, png_path) values ('r1', 0.05, 0, 0, 1, 1, 9, 'x')
-        on conflict (robot_id) do update set version = excluded.version""", people['r2'])[0]
+        on conflict (robot_id) do update set robot_id = excluded.robot_id,
+        version = excluded.version""", people['r2'])[0]
     assert _run(db, "insert into storage.objects(bucket_id, name) values ('maps', 'r1/map-1.png')",
                 r1)[0]
     assert not _run(db, "insert into storage.objects(bucket_id, name) values ('maps', 'r1/x.png')",

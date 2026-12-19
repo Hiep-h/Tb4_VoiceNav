@@ -326,10 +326,12 @@ grant insert, delete on public.robots to authenticated;
 grant update (ten, trang_thai, lenh, pin, x, y, yaw, chi_tiet, cap_nhat) on public.robots
   to authenticated;
 grant insert on public.stations, public.maps, public.order_secrets to authenticated;
-grant update (ten, x, y, yaw, an, robot_id, cap_nhat) on public.stations to authenticated;
-grant update (resolution, origin_x, origin_y, width, height, version, png_path, cap_nhat)
+-- PostgREST upsert (resolution=merge-duplicates) ghi lại MỌI cột gửi lên, kể cả cột khoá,
+-- nên cột khoá cũng phải có quyền update (RLS vẫn chặn sửa sang hàng / robot khác).
+grant update (id, ten, x, y, yaw, an, robot_id, cap_nhat) on public.stations to authenticated;
+grant update (robot_id, resolution, origin_x, origin_y, width, height, version, png_path, cap_nhat)
   on public.maps to authenticated;
-grant update (pin, qr_text) on public.order_secrets to authenticated;
+grant update (order_id, pin, qr_text) on public.order_secrets to authenticated;
 grant insert (ten_nguoi_nhan, email_nguoi_nhan, tram_lay, tram_giao, ghi_chu)
   on public.orders to authenticated;
 grant update (trang_thai, chi_tiet, ly_do, delivery_id) on public.orders to authenticated;
