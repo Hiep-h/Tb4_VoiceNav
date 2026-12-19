@@ -142,6 +142,9 @@ def generate_launch_description():
                               description='Tự mở trang web trên máy này'),
         DeclareLaunchArgument('tts', default_value='true',
                               description='Robot nói (tts_node, loa của máy chạy lệnh này)'),
+        DeclareLaunchArgument('cloud_env', default_value='',
+                              description='Web khách trên cloud: file khoá robot '
+                                          '(~/.tb4_mission/cloud.env); trống = tắt'),
         DeclareLaunchArgument('robot_audio', default_value='auto',
                               description='auto: micro + loa USB trên robot khi đã cắm '
                                           '(robot_audio trên Pi), rút ra thì dùng của laptop; '
@@ -225,6 +228,7 @@ def generate_launch_description():
             'dock_after_delivery': arg('dock_after_delivery'),
             'inspect_item': arg('inspect'),
             'robot_audio': arg('robot_audio'),
+            'cloud_env': arg('cloud_env'),
             'dock_localize': PythonExpression(["'true' if '", arg('localize_on_dock'),
                                                "'.lower() == 'true' and '", arg('sim'),
                                                "'.lower() != 'true' else 'false'"]),

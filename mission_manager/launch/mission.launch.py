@@ -74,6 +74,9 @@ def generate_launch_description():
                               description='true: ở trạm chỉ bật camera (👍 / mã QR) khi bấm nút 4'),
         DeclareLaunchArgument('complete_on_verify', default_value='false',
                               description='true: đúng mã QR / PIN ở trạm giao là xong đơn'),
+        DeclareLaunchArgument('cloud_env', default_value='',
+                              description='File khoá của robot cho web khách trên cloud '
+                                          '(vd. ~/.tb4_mission/cloud.env); trống = tắt'),
         DeclareLaunchArgument('robot_audio', default_value='',
                               description='auto | true | false: micro / loa robot hay laptop '
                                           '(trống: để nguyên như asr_node / tts_node chạy)'),
@@ -103,6 +106,7 @@ def generate_launch_description():
                                                        value_type=bool),
                  'inspect_item': ParameterValue(arg('inspect_item'), value_type=bool),
                  'robot_audio': ParameterValue(arg('robot_audio'), value_type=str),
+                 'cloud_env': ParameterValue(arg('cloud_env'), value_type=str),
                  'stop_distance_m': arg('stop_distance_m'),
                  'approach_stop_distance_m': arg('approach_stop_distance_m'),
                  'lightring': arg('lightring'),

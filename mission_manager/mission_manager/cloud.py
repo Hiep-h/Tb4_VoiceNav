@@ -1,0 +1,403 @@
+"""Cloud orders (Supabase) <-> this robot's mission_manager (docs/KE_HOACH_WEB_CLOUD.md mục 5).
+
+Customers order on the cloud web (Cloudflare Pages + Supabase). This module runs in a thread
+of mission_manager_node, logs in as the robot's own Supabase account (publishable key +
+email/password, never a service_role key) and, once a second (CloudSync.step):
+
+  * pushes the stations and the map picture (the robot is the source of truth for them);
+  * every 2 s: robots row = state, battery, pose;
+  * obeys robots.lenh (dung_khan / tiep_tuc) from the operator, then clears it;
+  * takes approved orders (rpc nhan_don_tiep) and creates them in the mission core with
+    bridge.request(CREATE_DELIVERY) - exactly like the laptop web, Nav2 is never touched here;
+  * mirrors each order's state back (only when it changed), writes the PIN / QR text once,
+    and cancels in the core what was cancelled on the cloud.
+
+No rclpy here: tested with a fake HTTP and a fake bridge (test/test_cloud.py).
+"""
+
+from __future__ import annotations
+
+import time
+
+from mission_manager import core as c
+
+STATE_MAP = {            # core state -> orders.trang_thai (mục 4.3)
+    c.PENDING: 'da_xep', c.TO_PICKUP: 'dang_toi_lay', c.WAIT_LOADING: 'cho_bo_hang',
+    c.TO_DROPOFF: 'dang_giao', c.WAIT_UNLOADING: 'cho_nhan', c.COMPLETED: 'da_giao',
+    c.CANCELLED: 'huy', c.FAILED: 'loi',
+}
+FINAL = ('da_giao', 'huy', 'loi')
+CORE_FINAL = (c.COMPLETED, c.CANCELLED, c.FAILED)
+QUEUE_MAX = 2            # cloud orders waiting at the robot at most (active + queue)
+HEARTBEAT_S = 2.0
+BACKOFF_S = (5.0, 10.0, 30.0)
+DOCK_ID = 'S'
+
+
+class CloudError(Exception):
+    pass
+
+
+def load_env(path):
+    """KEY=VALUE lines -> dict (comments and blank lines ignored)."""
+    out = {}
+    with open(path, encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith('#') and '=' in line:
+                k, v = line.split('=', 1)
+                out[k.strip()] = v.strip()
+    for k in ('SUPABASE_URL', 'SUPABASE_KEY', 'ROBOT_EMAIL', 'ROBOT_PASSWORD', 'ROBOT_ID'):
+        if not out.get(k):
+            raise CloudError(f'Thiếu {k} trong {path}')
+    if 'service_role' in out['SUPABASE_KEY'] or out['SUPABASE_KEY'].startswith('sb_secret'):
+        raise CloudError('Không dùng secret / service_role key: dùng publishable key')
+    return out
+
+
+class SupaRest:
+    """Supabase REST (PostgREST + Auth + Storage) as one account; `http` is requests."""
+
+    def __init__(self, url, key, email, password, http=None, clock=time.time):
+        if http is None:
+            import requests as http
+        self.url, self.key = url.rstrip('/'), key
+        self.email, self.password = email, password
+        self.http, self.clock = http, clock
+        self.token = self.refresh = None
+        self.expires = 0.0
+
+    def _auth(self, body, grant):
+        try:
+            r = self.http.post(f'{self.url}/auth/v1/token?grant_type={grant}', json=body,
+                               headers={'apikey': self.key}, timeout=10)
+        except Exception as exc:  # noqa: BLE001 - any network failure
+            raise CloudError(f'mạng: {exc}') from exc
+        if r.status_code != 200:
+            self.token = None
+            raise CloudError(f'đăng nhập {r.status_code}: {r.text[:120]}')
+        j = r.json()
+        self.token, self.refresh = j['access_token'], j.get('refresh_token')
+        self.expires = self.clock() + float(j.get('expires_in', 3600))
+
+    def login(self):
+        if self.token and self.refresh and self.clock() > self.expires - 60:
+            try:
+                return self._auth({'refresh_token': self.refresh}, 'refresh_token')
+            except CloudError:
+                self.token = None
+        if not self.token:
+            self._auth({'email': self.email, 'password': self.password}, 'password')
+
+    def _headers(self, extra=None):
+        self.login()
+        h = {'apikey': self.key, 'Authorization': f'Bearer {self.token}',
+             'Content-Type': 'application/json'}
+        h.update(extra or {})
+        return h
+
+    def _call(self, method, path, **kw):
+        try:
+            r = getattr(self.http, method)(f'{self.url}{path}', timeout=10, **kw)
+        except Exception as exc:  # noqa: BLE001
+            raise CloudError(f'mạng: {exc}') from exc
+        if r.status_code == 401:
+            self.token = None
+        if r.status_code >= 400:
+            raise CloudError(f'{method.upper()} {path.split("?")[0]} {r.status_code}: '
+                             f'{r.text[:160]}')
+        return r.json() if r.content else None
+
+    def get(self, table, query=''):
+        return self._call('get', f'/rest/v1/{table}?{query}', headers=self._headers())
+
+    def patch(self, table, query, data):
+        return self._call('patch', f'/rest/v1/{table}?{query}', json=data,
+                          headers=self._headers({'Prefer': 'return=minimal'}))
+
+    def upsert(self, table, rows, on_conflict):
+        return self._call('post', f'/rest/v1/{table}?on_conflict={on_conflict}', json=rows,
+                          headers=self._headers(
+                              {'Prefer': 'resolution=merge-duplicates,return=minimal'}))
+
+    def rpc(self, name, args):
+        return self._call('post', f'/rest/v1/rpc/{name}', json=args, headers=self._headers())
+
+    def upload(self, bucket, path, data, content_type='image/png'):
+        h = self._headers({'Content-Type': content_type, 'x-upsert': 'true'})
+        return self._call('post', f'/storage/v1/object/{bucket}/{path}', data=data, headers=h)
+
+
+def cloud_state(order):
+    """Core order (status dict) -> (trang_thai or None = keep, chi_tiet)."""
+    state = order['state']
+    if state in (c.PAUSED, c.BLOCKED):
+        base = STATE_MAP.get(order.get('resume_state'))
+        detail = 'Đang bị chặn đường, chờ người tránh' if state == c.BLOCKED else \
+            'Tạm dừng' + (f": {order['last_event']}" if order.get('last_event') else '')
+        return base, detail[:120]
+    detail = None
+    if state == c.WAIT_LOADING and order.get('inspect_required') and not order.get('inspected'):
+        detail = 'Chờ kiểm tra hàng (nút 3)'
+    elif state == c.WAIT_UNLOADING and order.get('verify_required') and not order.get('verified'):
+        detail = 'Chờ quét mã QR hoặc nhập PIN'
+    return STATE_MAP.get(state), detail
+
+
+def robot_state(snap):
+    if snap.get('estop'):
+        return 'dung_khan'
+    if snap.get('active'):
+        return 'dang_chay'
+    if (snap.get('power') or {}).get('charging'):
+        return 'sac_pin'
+    return 'roi'
+
+
+class CloudSync:
+    """All the syncing, one step() a second; `bridge` is mission_manager's Bridge (or a fake)."""
+
+    def __init__(self, supa, bridge, robot_id, clock=time.monotonic, log=print):
+        self.supa, self.bridge, self.robot_id = supa, bridge, robot_id
+        self.clock, self.log = clock, log
+        self.online = False
+        self.error = None
+        self.last_ok = None
+        self._retry_at = 0.0
+        self._fails = 0
+        self._stations_key = None
+        self._map_version = None
+        self._beat_at = -1e9
+        self._sent = {}          # cloud order id -> (trang_thai, chi_tiet, ly_do) last written
+        self._pins = set()       # cloud order ids whose PIN is written
+        self._recovered = False
+        self.actor_op = c.Actor('web cloud (vận hành)', c.OPERATOR, 'CLOUD')
+
+    # ----- status for the laptop web -----
+
+    def status(self):
+        return {'on': True, 'online': self.online, 'error': self.error,
+                'robot_id': self.robot_id,
+                'last_ok_s': None if self.last_ok is None else
+                round(self.clock() - self.last_ok, 1)}
+
+    # ----- one step -----
+
+    def step(self):
+        now = self.clock()
+        if now < self._retry_at:
+            return False
+        try:
+            self.supa.login()
+            snap = self.bridge.snapshot()
+            self._push_stations(snap)
+            self._push_map(snap)
+            if now - self._beat_at >= HEARTBEAT_S:
+                self._heartbeat(snap)
+                self._beat_at = now
+            self._command(snap)
+            mine = self._my_orders()
+            if not self._recovered:
+                self._recover(mine)
+                self._recovered = True
+            self._push_states(mine)
+            self._cancel_from_cloud(mine)
+            self._take_new(self.bridge.snapshot())
+        except CloudError as exc:
+            self._fails += 1
+            self._retry_at = now + BACKOFF_S[min(self._fails, len(BACKOFF_S)) - 1]
+            if self.online or self.error is None:
+                self.log(f'Cloud: mất kết nối ({exc})')
+            self.online, self.error = False, str(exc)[:200]
+            return False
+        if not self.online:
+            self.log('Cloud: đã kết nối')
+        self.online, self.error, self._fails = True, None, 0
+        self.last_ok = now
+        return True
+
+    # ----- stations, map, heartbeat, command -----
+
+    def _push_stations(self, snap):
+        items = [s for s in (snap.get('station_info') or [])
+                 if s.get('pose') and s.get('id') != DOCK_ID]
+        key = tuple((s['id'], s.get('name'), s['pose'].get('x'), s['pose'].get('y'),
+                     s['pose'].get('yaw')) for s in items)
+        if key == self._stations_key:
+            return
+        rows = [{'id': s['id'], 'ten': str(s.get('name') or f"Trạm {s['id']}")[:60],
+                 'x': float(s['pose']['x']), 'y': float(s['pose']['y']),
+                 'yaw': float(s['pose'].get('yaw') or 0.0), 'robot_id': self.robot_id,
+                 'an': False} for s in items]
+        known = self.supa.get('stations', f'robot_id=eq.{self.robot_id}&select=id,an') or []
+        ids = {r['id'] for r in rows}
+        gone = [k['id'] for k in known if k['id'] not in ids and not k.get('an')]
+        if rows:
+            self.supa.upsert('stations', rows, 'id')
+        if gone:
+            self.supa.patch('stations', f"id=in.({','.join(gone)})", {'an': True})
+        self._stations_key = key
+
+    def _push_map(self, snap):
+        meta = snap.get('map')
+        if not meta or meta.get('version') == self._map_version:
+            return
+        png = self.bridge.map_png()
+        if not png:
+            return
+        path = f"{self.robot_id}/map-{meta['version']}.png"
+        self.supa.upload('maps', path, png)
+        self.supa.upsert('maps', [{
+            'robot_id': self.robot_id, 'resolution': meta['resolution'],
+            'origin_x': meta['origin_x'], 'origin_y': meta['origin_y'],
+            'width': meta['width'], 'height': meta['height'],
+            'version': meta['version'], 'png_path': path}], 'robot_id')
+        self._map_version = meta.get('version')
+
+    def _heartbeat(self, snap):
+        pose = snap.get('robot') or {}
+        power = snap.get('power') or {}
+        active = snap.get('active')
+        detail = None
+        if active:
+            detail = f"{active.get('source_station')} → {active.get('destination_station')}: " \
+                     f"{active.get('state_text') or active.get('state')}"
+        data = {'trang_thai': robot_state(snap), 'pin': power.get('percent'),
+                'x': pose.get('x'), 'y': pose.get('y'), 'yaw': pose.get('yaw'),
+                'chi_tiet': detail[:120] if detail else None}
+        if data['pin'] is not None:
+            data['pin'] = int(max(0, min(100, round(data['pin']))))
+        self.supa.patch('robots', f'id=eq.{self.robot_id}', data)
+
+    def _command(self, snap):
+        rows = self.supa.get('robots', f'id=eq.{self.robot_id}&select=lenh') or []
+        cmd = rows[0].get('lenh') if rows else None
+        if not cmd:
+            return
+        if cmd == 'dung_khan' and not snap.get('estop'):
+            self.bridge.request({'intent': c.EMERGENCY_STOP}, self.actor_op)
+            self.log('Cloud: vận hành bấm Dừng khẩn trên web')
+        elif cmd == 'tiep_tuc' and snap.get('estop'):
+            self.bridge.request({'intent': c.RELEASE_STOP}, self.actor_op)
+            self.log('Cloud: vận hành cho chạy tiếp trên web')
+        self.supa.patch('robots', f'id=eq.{self.robot_id}', {'lenh': None})
+
+    # ----- orders -----
+
+    def _my_orders(self):
+        return self.supa.get(
+            'orders', f'robot_id=eq.{self.robot_id}&trang_thai=not.in.(da_giao,huy,loi)'
+                      '&select=id,trang_thai,chi_tiet,ly_do,delivery_id,tram_lay,tram_giao,'
+                      'ten_nguoi_gui,ten_nguoi_nhan&order=tao_luc') or []
+
+    def _core_orders(self):
+        with self.bridge.lock:
+            return {k: o.status() for k, o in self.bridge.core.orders.items()}, \
+                {k: (o.pin, o.qr_text) for k, o in self.bridge.core.orders.items()
+                 if o.verify_required}
+
+    @staticmethod
+    def customer(row):
+        """The core actor of a cloud order: the same label creates and cancels it."""
+        who = str(row.get('ten_nguoi_gui') or 'khách')[:30]
+        return c.Actor(f'web: {who}', c.OPERATOR, 'CLOUD')
+
+    def _create(self, row):
+        req = {'intent': c.CREATE_DELIVERY, 'source_station': row['tram_lay'],
+               'destination_station': row['tram_giao']}
+        if row.get('ten_nguoi_nhan'):
+            req['recipient'] = str(row['ten_nguoi_nhan'])[:40]
+        out = self.bridge.request(req, self.customer(row))
+        if out.get('decision') == c.ACCEPTED and out.get('delivery_id'):
+            self.supa.patch('orders', f"id=eq.{row['id']}", {'delivery_id': out['delivery_id']})
+            row['delivery_id'] = out['delivery_id']
+            self.log(f"Cloud: nhận đơn {row['id']} → {out['delivery_id']}")
+            return True
+        reason = str(out.get('reason') or 'Robot từ chối đơn')[:200]
+        self.supa.patch('orders', f"id=eq.{row['id']}", {'trang_thai': 'loi', 'ly_do': reason})
+        self._sent[row['id']] = ('loi', None, reason)
+        self.log(f"Cloud: robot từ chối đơn {row['id']}: {reason}")
+        return False
+
+    def _recover(self, mine):
+        """After a restart: orders taken but not created yet, or unknown to the core."""
+        core, _ = self._core_orders()
+        for row in mine:
+            if not row.get('delivery_id') and row['trang_thai'] == 'da_xep':
+                self._create(row)
+            elif row.get('delivery_id') and row['delivery_id'] not in core:
+                reason = 'Robot khởi động lại giữa đơn'
+                self.supa.patch('orders', f"id=eq.{row['id']}",
+                                {'trang_thai': 'loi', 'ly_do': reason})
+                row['trang_thai'] = 'loi'
+                self._sent[row['id']] = ('loi', None, reason)
+
+    def _push_states(self, mine):
+        core, secrets = self._core_orders()
+        for row in mine:
+            did = row.get('delivery_id')
+            if not did or did not in core or row['trang_thai'] in FINAL:
+                continue
+            o = core[did]
+            state, detail = cloud_state(o)
+            reason = None
+            if o['state'] in (c.CANCELLED, c.FAILED):
+                reason = str(o.get('last_event') or '')[:200] or None
+            state = state or row['trang_thai']
+            want = (state, detail, reason)
+            have = self._sent.get(row['id'], (row['trang_thai'], row.get('chi_tiet'),
+                                              row.get('ly_do')))
+            if want != have:
+                data = {'trang_thai': state, 'chi_tiet': detail}
+                if reason:
+                    data['ly_do'] = reason
+                if state == row['trang_thai']:
+                    data.pop('trang_thai')
+                self.supa.patch('orders', f"id=eq.{row['id']}", data)
+                self._sent[row['id']] = want
+            if did in secrets and row['id'] not in self._pins:
+                pin, qr = secrets[did]
+                self.supa.upsert('order_secrets', [{'order_id': row['id'], 'pin': pin,
+                                                    'qr_text': qr}], 'order_id')
+                self._pins.add(row['id'])
+
+    def _cancel_from_cloud(self, mine):
+        """Cloud orders of this robot cancelled on the web while the core still runs them."""
+        live = {r['id'] for r in mine}
+        known = [oid for oid in self._sent if oid not in live]
+        ids = [r for r in known if self._sent[r][0] not in FINAL]
+        if not ids:
+            return
+        rows = self.supa.get('orders', f"id=in.({','.join(str(i) for i in ids)})"
+                                       '&select=id,trang_thai,delivery_id,ten_nguoi_gui') or []
+        core, _ = self._core_orders()
+        for row in rows:
+            if row['trang_thai'] == 'huy' and row.get('delivery_id') in core \
+                    and core[row['delivery_id']]['state'] not in CORE_FINAL:
+                self.bridge.request({'intent': c.CANCEL, 'delivery_id': row['delivery_id']},
+                                    self.customer(row))
+                self.log(f"Cloud: đơn {row['id']} bị huỷ trên web")
+            self._sent[row['id']] = (row['trang_thai'], None, None)
+
+    def _take_new(self, snap):
+        if snap.get('estop'):
+            return
+        waiting = (1 if snap.get('active') else 0) + len(snap.get('queue') or [])
+        while waiting < QUEUE_MAX:
+            got = self.supa.rpc('nhan_don_tiep', {'p_robot': self.robot_id}) or []
+            if not got:
+                return
+            row = got[0]
+            self._sent[row['id']] = (row['trang_thai'], row.get('chi_tiet'), row.get('ly_do'))
+            if self._create(row):
+                waiting += 1
+
+
+def run_forever(sync, stop, period=1.0):
+    """Thread body: step() every `period` s until stop (a threading.Event) is set."""
+    while not stop.is_set():
+        try:
+            sync.step()
+        except Exception as exc:  # noqa: BLE001 - never kill the thread
+            sync.log(f'Cloud: lỗi không lường trước: {exc}')
+        stop.wait(period)

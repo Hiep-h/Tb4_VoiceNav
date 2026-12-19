@@ -110,6 +110,7 @@ class Bridge:
         # Create 3 felt it was picked up and put down: the map pose may be wrong now
         self.moved = False
         self.on_dock_localize = None  # callback(): start dock_localize (round 26)
+        self.cloud_status = None      # callback() -> dict: cloud orders (cloud.CloudSync)
         # round 26: Nav2's proxemics layer on the web map (proxemics_node)
         self._prox = None             # {'grid', 'res', 'ox', 'oy', 'v', 't', 'box', 'png'}
         self._prox_people = None      # ([{x, y, vx, vy}], time)
@@ -813,6 +814,7 @@ class Bridge:
                 order = self.core.orders.get(o['delivery_id']) if o else None
                 if order is not None and order.verify_required:
                     o['pin'] = order.pin
+            snap['cloud'] = self.cloud_status() if self.cloud_status else {'on': False}
             snap['robot_audio'] = self._audio_snapshot(now)
             snap['proxemics'] = self._proxemics_snapshot(now)
             snap['dock_localize'] = dict(self.dock_loc,

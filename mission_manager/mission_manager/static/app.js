@@ -644,6 +644,12 @@ function renderLocalize() {
   $('#wheels-banner').hidden = snap.wheels !== false;
   $('#moved-banner').hidden = !snap.moved;
   renderDockLocalize();
+  const cl = snap.cloud || {};
+  $('#cloud-chip').hidden = !cl.on;
+  if (cl.on) {
+    $('#cloud-chip').textContent = cl.online ? 'Cloud: đã kết nối' : 'Cloud: mất kết nối';
+    $('#cloud-chip').title = cl.error || `Robot ${cl.robot_id || ''} nhận đơn từ web khách`;
+  }
   const bad = snap.nav2 && snap.nav2 !== 'active';
   $('#nav2-banner').hidden = !bad;
   if (bad) {

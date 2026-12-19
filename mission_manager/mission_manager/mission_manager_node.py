@@ -170,6 +170,8 @@ class MissionManagerNode(Node):
         p('inspect_prepare_s', 2.0)           # round 26: button 3, then 2 s, then pictures
         # round 25B: microphone / speaker on the robot or the laptop ('' = leave as launched)
         p('robot_audio', '')
+        # cloud orders (docs/KE_HOACH_WEB_CLOUD.md): '' = off, else the robot's env file
+        p('cloud_env', '')
         p('max_queue', 10)
         p('loading_timeout_s', 300.0)
         p('unloading_timeout_s', 300.0)
@@ -358,6 +360,8 @@ class MissionManagerNode(Node):
             self.get_logger().warn('Không có tf2_ros: web không hiện vị trí robot')
 
         self._setup_localize(get('map_frame'))
+        self._cloud_stop = threading.Event()
+        self._setup_cloud(str(get('cloud_env') or '').strip())
         # round 26: dock_localize again from the web, and by itself when a lifted robot is
         # put back on the dock (only where dock_localize is used: demo localize_on_dock)
         self._dock_proc = None
@@ -476,6 +480,27 @@ class MissionManagerNode(Node):
         self.bridge.on_localize = self._localize_switch
         self.create_timer(0.25, self._localize_tick)
 
+    def _setup_cloud(self, path):
+        """Cloud orders: a thread running cloud.CloudSync.step() every second."""
+        if not path or path.lower() in ('none', 'false'):
+            return
+        from mission_manager import cloud
+        try:
+            env = cloud.load_env(os.path.expanduser(path))
+        except (OSError, cloud.CloudError) as exc:
+            msg = f'không đọc được {path}: {exc}'
+            self.get_logger().error(f'Cloud: {msg}')
+            self.bridge.cloud_status = lambda: {'on': True, 'online': False, 'error': msg[:200]}
+            return
+        supa = cloud.SupaRest(env['SUPABASE_URL'], env['SUPABASE_KEY'], env['ROBOT_EMAIL'],
+                              env['ROBOT_PASSWORD'])
+        sync = cloud.CloudSync(supa, self.bridge, env['ROBOT_ID'],
+                               log=self.get_logger().info)
+        self.bridge.cloud_status = sync.status
+        threading.Thread(target=cloud.run_forever, args=(sync, self._cloud_stop),
+                         daemon=True, name='cloud').start()
+        self.get_logger().info(f"Cloud: robot {env['ROBOT_ID']} → {env['SUPABASE_URL']}")
+
     def _start_dock_localize(self):
         """ros2 run robot_bringup dock_localize (same node as at start-up), in a thread."""
         import subprocess
@@ -536,6 +561,7 @@ class MissionManagerNode(Node):
     def stop_localize_for_exit(self):
         """Shutting down while turning: cancel /spin and give the cancel time to reach
         Nav2, or an external Nav2 keeps turning the robot."""
+        self._cloud_stop.set()
         proc = self._dock_proc                  # R26.2: no dock_localize left running
         if proc is not None and proc.poll() is None:
             try:
