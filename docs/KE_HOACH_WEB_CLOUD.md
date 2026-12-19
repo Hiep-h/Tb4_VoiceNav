@@ -364,9 +364,9 @@ Chạy: `python3 cloud/tools/fake_robot.py --env ~/.tb4_mission/cloud.env`.
 
 ## 6. Web khách: `cloud/web/`
 
-HTML + CSS + JS thuần (giống web học), **mobile-first**, không build. Nạp từ CDN được phép:
-`https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2` và một thư viện vẽ QR (ví dụ
-`qrcode-generator` trên jsdelivr). Tái dùng màu, cỡ chữ, các bước 4 chấm của trang `/m` hiện có
+HTML + CSS + JS thuần (giống web học), **mobile-first**, không build. supabase-js (2.120.1) và
+`qrcode-generator` (1.4.4) **chép vào `cloud/web/vendor/`** (đã làm ở vòng 28: không phụ thuộc
+CDN, bản cố định). Tái dùng màu, cỡ chữ, các bước 4 chấm của trang `/m` hiện có
 (`mission_manager/static/m.css`, `m.js`).
 
 ### 6.1. File
@@ -457,7 +457,8 @@ key (không đưa secret key):
    SQL Editor chạy `seed.sql` (sửa email của mình). Storage → tạo bucket `maps` (private).
    Project Settings → API Keys: chép **Project URL** và **publishable key**.
 2. **Cloudflare Pages**: Workers & Pages → Create → Pages → Connect to Git → chỉ chọn repo
-   `Tb4_VoiceNav` → Framework: None, Build command: trống, Build output directory:
+   `Tb4_VoiceNav` → Framework: None, Build command:
+   `echo "{\"v\": \"$CF_PAGES_COMMIT_SHA\"}" > cloud/web/version.json`, Build output directory:
    `cloud/web` → Save and Deploy. Chép link `*.pages.dev`, quay lại Supabase → Authentication
    → URL Configuration: Site URL = link đó, Redirect URLs thêm `link/**`.
 3. **Laptop robot**: tạo `~/.tb4_mission/cloud.env` theo `cloud/robot.env.example`,

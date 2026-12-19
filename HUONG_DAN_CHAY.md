@@ -1015,3 +1015,37 @@ chữ cái ("trạm B") hay bị nghe thành "trạm bờ". File mẫu `destinat
 trạm bốn" và "khu A … khu D". Mạng yếu hoặc Google nghe sai nhiều: chạy Whisper trên laptop
 `backend:=whisper` (lần đầu tải model vài phút).
 
+---
+
+## 19. Web giao hàng cho khách trên cloud (vòng 28)
+
+Khách mở link `https://<tên>.pages.dev` trên điện thoại (không cần cùng wifi với robot), gửi
+hàng, theo dõi robot, lấy mã QR + PIN. Dựng lần đầu (Supabase, Cloudflare): `cloud/README.md`.
+
+**Mỗi buổi chạy robot với web cloud:**
+
+```bash
+ros2 launch mission_manager demo.launch.py map:=... stations_file:=$DEST \
+  cloud_env:=$HOME/.tb4_mission/cloud.env
+```
+
+- Web laptop hiện chip **Cloud: đã kết nối**. Trạm và bản đồ của robot tự lên web khách.
+- Đơn khách gửi: tab **Vận hành** trên web khách (tài khoản vận hành) → **Duyệt**, hoặc bật
+  **Tự duyệt đơn mới**. Robot nhận tối đa 2 đơn một lúc (1 đang chạy + 1 chờ).
+- Ở trạm: làm như mọi đơn (nút 3 / 4, 👍, giọng nói). Người nhận mở đơn trên điện thoại, đưa
+  mã QR trước camera robot hoặc đọc PIN.
+- **Dừng khẩn** trên web khách chỉ là phụ (trễ 1–3 s); nút dừng thật là nút trên robot.
+
+**Chưa có robot:** `python3 cloud/tools/fake_robot.py --env ~/.tb4_mission/cloud.env` (robot
+giả chạy giữa 3 trạm A, B, C, thêm `--verify` để thử QR / PIN).
+
+**Lỗi hay gặp:**
+
+| Hiện tượng | Nguyên nhân / cách xử lý |
+|---|---|
+| Chip "Cloud: mất kết nối" | Laptop mất mạng, sai mật khẩu robot trong `cloud.env`, hoặc project Supabase bị tạm dừng (gói miễn phí dừng sau 7 ngày không dùng: mở dashboard) |
+| Web khách: "Robot ngoại tuyến" | mission_manager không chạy với `cloud_env`, hoặc mất mạng quá 15 s |
+| Web khách: "Robot chưa gửi danh sách trạm" | Robot chưa kết nối cloud lần nào |
+| Đơn báo "Robot khởi động lại giữa đơn" | mission_manager tắt khi đơn đang chạy; gửi lại đơn |
+| Đơn "Không giao được" ngay | Robot từ chối (trạm lạ, đang dừng khẩn…); lý do hiện trong đơn |
+

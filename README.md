@@ -664,6 +664,21 @@ và `demo.launch.py`):
 - Cử chỉ tay (MediaPipe) và đọc mã QR (OpenCV) luôn chạy trên laptop, chỉ khi đã bấm nút 4 ở
   trạm. Bật NN trên camera là việc trên robot, không tự làm từ laptop được.
 
+## Web giao hàng cho khách trên cloud: Supabase + Cloudflare Pages (vòng 28)
+
+Kế hoạch: `docs/KE_HOACH_WEB_CLOUD.md`. Cách dựng (Supabase, Cloudflare, file khoá robot):
+`cloud/README.md`. Bật trên robot bằng `demo.launch.py cloud_env:=$HOME/.tb4_mission/cloud.env`
+(trống = tắt, không đổi gì so với trước).
+
+| Phần | File | Việc |
+|---|---|---|
+| Dữ liệu + quyền | `cloud/supabase/schema.sql`, `seed.sql` | 8 bảng, RLS mọi bảng, quyền sửa **theo cột**; trigger kiểm tra chuyển trạng thái (khách chỉ huỷ qua `huy_don`, vận hành duyệt / huỷ / lỗi, robot chỉ đi tới), chặn ≥ 2 đơn đang chạy / ≥ 10 đơn mỗi 24 giờ; `robots.lenh` (web ghi) tách khỏi `trang_thai` (robot ghi); PIN ở `order_secrets` chỉ người gửi / nhận / vận hành đọc; trạm và bản đồ chỉ robot ghi |
+| Cầu nối | `mission_manager/cloud.py`, tham số `cloud_env` | Luồng trong mission_manager, REST thuần (`requests`), tài khoản robot riêng (từ chối secret key). Đẩy trạm, bản đồ, nhịp tim 2 s; nhận đơn đã duyệt (`nhan_don_tiep`) → `CREATE_DELIVERY` như web laptop, không đụng Nav2; đẩy trạng thái khi đổi, PIN một lần; huỷ trên web → `CANCEL`; lệnh dừng khẩn / chạy tiếp; mất mạng lùi dần 5–30 s; khởi động lại thì tạo bù / báo lỗi đơn mồ côi. Chip "Cloud" trên web laptop |
+| Web khách | `cloud/web/` (HTML/CSS/JS thuần, thư viện đi kèm) | Đăng nhập / đăng ký / quên mật khẩu; Gửi hàng; Đơn của tôi (gửi và nhận); chi tiết: 4 bước, diễn biến, bản đồ có robot + 2 trạm, mã QR (nền trắng) + PIN; Vận hành: duyệt / từ chối, tự duyệt, Dừng khẩn / Cho chạy tiếp. Thời gian thực, báo mất mạng, báo bản mới |
+| Thử | `cloud/tests/test_schema_local.py` (8, Postgres cục bộ + giả lập Supabase), `mission_manager/test/test_cloud.py` (15), `cloud/tools/rls_check.py` (project thật), `cloud/tools/fake_robot.py`, `cloud/tests/preview_shots.py` (Playwright, dữ liệu giả) | |
+
+Chưa chạy với Supabase thật và robot thật (cần Hiệp tạo project, mục 9 của kế hoạch).
+
 ## Dạy vật cấm trên laptop (khung 250×250, xem trước) + gói `banned_items.npz` cho GitHub (vòng 27)
 
 Cách dùng: HUONG_DAN_CHAY mục 16 ("Dạy vật cấm ở nhà bằng webcam laptop").
@@ -874,6 +889,8 @@ message. Các node ROS được kiểm tra bằng bản giả (stub) của `rclp
 
 ## Chưa kiểm chứng (cần làm trên robot thật)
 
+- **Vòng 28 (web cloud)**: dựng Supabase + Cloudflare, `rls_check.py` mọi dòng ĐẠT; robot giả
+  đi hết 3 đơn từ điện thoại dùng 4G; robot thật nhận đơn từ cloud, QR trên điện thoại quét được.
 - **Vòng 25 (âm thanh trên robot)**: độ trễ từ lúc nói tới lúc có chữ qua wifi; tỉ lệ mất gói
   BEST_EFFORT có làm sai nhận dạng không; loa và micro gần nhau có vọng không; CPU của
   `arecord` + `mpg123` trên Pi khi Nav2 đang chạy.
@@ -909,6 +926,11 @@ thì xóa khỏi bảng.
 | H8 (vòng 22) | Tiếng "ting" mỗi 15–20 s khi chờ ở trạm, chào khi người bước tới, nhắc khi người đứng lâu mà chưa xác nhận | Để sau | Đang có lời mời lúc robot tới trạm và lời mời xác minh mặt. Thêm âm định kỳ cần thử thật để chọn nhịp không gây phiền. Làm sau buổi chạy thật |
 | H9 (vòng 22) | Hết giờ chờ nhận: hỏi "chờ thêm 60 s" hay "mang hàng về trạm gửi" | Để sau | Đáng làm, nhưng phải thêm một chặng trả hàng vào máy trạng thái đơn (đơn mới hay chặng mới, ai nhận hàng trả). Việc lớn, cần nhóm thống nhất cách làm trước |
 | H10 (vòng 22) | Robot chủ động nhờ giúp khi kẹt / lạc / không vào được dock; vòng đèn báo hướng rẽ | Để sau | Phần nhờ giúp: mỗi lỗi đã có thông báo trên web và lời nói riêng (không vào được dock, bánh bị khoá, mất TF). Vòng đèn báo rẽ đọc `cmd_vel` 2 Hz dễ nháy lung tung khi Nav2 chỉnh hướng liên tục; cần thử trên robot |
+| Vòng 28 | Khách đăng nhập bằng số điện thoại (như đề xuất) | Làm cách khác: email + mật khẩu, đơn mới phải duyệt | Đăng nhập số điện thoại của Supabase cần nhà cung cấp SMS trả tiền. Duyệt đơn (có công tắc tự duyệt) chặn người lạ gọi robot |
+| Vòng 28 | Cầu nối gửi thẳng mục tiêu Nav2 (bản nháp PDF) | Không | Hai nơi cùng ra lệnh Nav2 sẽ giành nhau và mất nút bấm, QR/PIN, vật cấm, tự về dock. Cầu nối tạo đơn trong mission_manager |
+| Vòng 28 | Vị trí robot qua Supabase Broadcast | Để sau | Thư viện realtime Python cần 3.11 (Humble 3.10). Ghi `robots.x, y` mỗi 2 s đủ mượt, trong hạn mức miễn phí |
+| Vòng 28 | Khách chạm bản đồ / quét QR "Tôi ở đây" | Để giai đoạn 2 (kế hoạch mục 10) | Phải sửa lõi mission_manager (trạm tạm) và kiểm tra an toàn điểm tới trên robot; làm khi bản 1 chạy ổn |
+| Vòng 28 | supabase-js, qrcode từ CDN | Làm cách khác: chép vào `cloud/web/vendor/` (bản cố định, MIT) | Không phụ thuộc jsdelivr (mạng trường có thể chặn), bản không tự đổi |
 | Vòng 27 | Mẫu dạy bằng webcam laptop "khớp sát nhất" camera robot | Làm được phần hình học, không làm được quang học | Cắt giữa → 250×250 giống hệt preview OAK-D; nhưng ống kính, màu, độ nét, ánh sáng của webcam khác OAK-D. Nên sau khi kéo gói về vẫn bấm **Thử nhận diện** trên web với camera robot, thiếu thì chụp thêm 1–2 mẫu bằng camera robot (gộp vào gói khi xuất lại) |
 | Vòng 27 | Web "Xuất gói" ghi thẳng vào repo | Không: ghi `~/.tb4_mission/banned_items.npz` rồi tải về | Node chạy từ thư mục `install/`, không biết chắc repo nằm đâu; ghi đè file trong repo từ web dễ làm bẩn git. `item_teach --export` (chạy từ cây nguồn) thì ghi thẳng `config/` |
 | Vòng 26 | Whisper prompt nạp cả aliases | Không: chỉ tên trạm | Aliases có cả các cách **nghe nhầm** ("trạm bờ", "trạm xi"); đưa vào prompt sẽ kéo Whisper viết ra đúng chữ sai đó. Tên trạm đã đủ gợi ý |

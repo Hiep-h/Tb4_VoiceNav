@@ -1934,3 +1934,37 @@ Trạng thái: chờ Claude
 235 + 400 + 51 qua, flake8 sạch.
 
 Trạng thái: chờ Antigravity review R27.1–R27.2
+
+### Claude — Vòng 28: web giao hàng cho khách trên cloud (Supabase + Cloudflare Pages)
+
+Hiệp yêu cầu web khách tách khỏi laptop, mở được bằng 4G (hướng 3). Làm theo kế hoạch mới
+`docs/KE_HOACH_WEB_CLOUD.md` (viết từ bản nháp PDF "dựng giống web Tự học Tiếng Anh", đã sửa các
+chỗ không khớp robot thật, mục 2 của kế hoạch). Bước 1–9 và 11 xong; bước 10 (robot thật) và
+phần dựng Supabase / Cloudflare cần Hiệp làm.
+
+- **Bước 1–2** `cloud/supabase/schema.sql`, `seed.sql`, `cloud/tools/rls_check.py`: RLS mọi bảng,
+  `grant` theo cột, trigger chuyển trạng thái (khách chỉ huỷ qua `huy_don`, vận hành duyệt / huỷ /
+  lỗi, robot chỉ đi tới), chặn lạm dụng (2 đơn đang chạy, 10 đơn / 24 giờ), `robots.lenh` (web) tách
+  khỏi `trang_thai` (robot, chỉ được xoá lệnh), `order_secrets` cho PIN, trạm / bản đồ chỉ robot ghi,
+  bucket `maps`. Thử thật trên Postgres 16 + giả lập Supabase (`cloud/tests/test_schema_local.py`, 8
+  test: luồng đơn đủ bước, ai thấy gì, PIN, huỷ, giới hạn, tự duyệt, trạm ẩn, cột lệnh, upsert
+  kiểu PostgREST, Storage).
+- **Bước 3–5** `mission_manager/cloud.py` (không rclpy) + `test_cloud.py` (15: token, trạm, bản đồ,
+  đủ ánh xạ trạng thái, chỉ ghi khi đổi, robot từ chối, tạm dừng, PIN một lần, huỷ, dừng khẩn,
+  mất mạng, khởi động lại, hàng đợi đầy, nhịp tim, từ chối secret key) chạy với Bridge + MissionCore
+  thật và Supabase giả trong bộ nhớ. Node: tham số `cloud_env`, luồng `cloud`, dừng khi tắt; chip
+  "Cloud" trên web laptop. `cloud/tools/fake_robot.py`: lõi + cầu nối thật, robot giả.
+- **Bước 6–9** `cloud/web/`: theo skill web-design của Hiệp (điện thoại trước, chữ ≥ 16 px, nút
+  ≥ 40–48 px, chế độ tối, đủ trạng thái rỗng / đang tải / lỗi / mất mạng, không tràn ngang 320 px).
+  Thư viện chép vào `vendor/` (MIT). `_headers`, `version.json` (Cloudflare ghi commit khi build),
+  `cloud/README.md` hướng dẫn dựng.
+- **Kiểm tra giao diện**: `cloud/tests/preview_shots.py` (Playwright + `mock_db.js`): 8 màn ở
+  320 / 390 / 1280 px, sáng / tối: không lỗi console, không tràn ngang; luồng gửi đơn → huỷ, sai
+  mật khẩu, cập nhật trực tiếp hiện QR; mã QR trên ảnh chụp đọc lại bằng OpenCV ra đúng
+  `TB4:<delivery_id>:<pin>`. supabase-js đã kiểm có đủ các hàm `db.js` dùng.
+- Test: mission_manager 250, cloud 8, flake8 sạch. Chưa chạy với Supabase / robot thật.
+
+Làm khác / để sau (ghi README): đăng nhập email thay số điện thoại; không gửi thẳng Nav2; vị trí
+robot ghi bảng thay Broadcast; chọn vị trí trên bản đồ để giai đoạn 2; thư viện không dùng CDN.
+
+Trạng thái: chờ Antigravity review vòng 28

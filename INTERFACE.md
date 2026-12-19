@@ -161,6 +161,16 @@ trong `/delivery/status`).
   `source`: `pack` | `local` | `pack+local`.
 - Web: `POST /api/banned/export`, `GET /api/banned/pack.npz` (quản trị).
 
+## Vòng 28: web khách trên cloud (Supabase)
+
+Bảng, trạng thái đơn và quyền: `docs/KE_HOACH_WEB_CLOUD.md` mục 4 và `cloud/supabase/schema.sql`.
+Ánh xạ trạng thái (`mission_manager/cloud.py STATE_MAP`): `PENDING → da_xep`, `TO_PICKUP →
+dang_toi_lay`, `WAIT_LOADING → cho_bo_hang`, `TO_DROPOFF → dang_giao`, `WAIT_UNLOADING → cho_nhan`,
+`COMPLETED → da_giao`, `CANCELLED → huy`, `FAILED → loi`; `PAUSED` / `BLOCKED` giữ trạng thái
+trước, ghi `chi_tiet`. Đơn cloud vào mission_manager bằng `CREATE_DELIVERY` với actor
+`web: <tên người gửi>` (vai trò operator, kênh `CLOUD`). Tham số node `cloud_env` (đường dẫn file
+khoá robot, trống = tắt); `/api/state` thêm `cloud {on, online, error, robot_id, last_ok_s}`.
+
 ## `/asr_status` và `/asr_listen` (giao diện `voice_gui`)
 
 `/asr_status` (`std_msgs/String`, JSON), ví dụ:
