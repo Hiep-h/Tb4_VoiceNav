@@ -128,6 +128,11 @@ $('#auth-form').addEventListener('submit', async ev => {
   });
 });
 
+$('#btn-google').addEventListener('click', async () => {
+  const msg = $('#auth-msg');
+  msg.textContent = '';
+  try { await db.signInGoogle(); } catch (e) { msg.textContent = e.message; }
+});
 $('#btn-forgot').addEventListener('click', async () => {
   const email = $('#auth-email').value.trim();
   const msg = $('#auth-msg');

@@ -55,6 +55,19 @@ Cầu nối nằm trong `mission_manager/mission_manager/cloud.py` (bật bằng
 Dự phòng khi Cloudflare có sự cố: GitHub Pages (Settings → Pages) phát thư mục `cloud/web`
 qua một workflow chép thư mục, hoặc chạy tạm trên laptop `python3 -m http.server -d cloud/web`.
 
+### 2b. Đăng nhập bằng Google (sau khi có link `.pages.dev`)
+
+1. https://console.cloud.google.com → tạo project → **APIs & Services → OAuth consent screen**:
+   External, tên app "Robot giao hàng", email hỗ trợ; Publish app (để ai cũng đăng nhập được).
+2. **Credentials → Create credentials → OAuth client ID** → Web application.
+   Authorized redirect URI: `https://<project>.supabase.co/auth/v1/callback` (Supabase hiện sẵn
+   ở Authentication → Sign In / Providers → Google).
+3. Supabase → Authentication → Providers → **Google**: bật, dán Client ID và Client secret
+   (tự dán, không gửi vào chat) → Save.
+4. Authentication → URL Configuration: Site URL = link `.pages.dev`, thêm nó vào Redirect URLs.
+5. Tài khoản vận hành: đăng nhập web bằng Google một lần, rồi chạy phần `van_hanh` trong
+   `seed.sql` (tài khoản phải có trước thì mới gán quyền được).
+
 ### 3. Robot (hoặc robot giả)
 
 ```bash

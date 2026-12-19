@@ -25,7 +25,9 @@ create or replace function public.tao_profile() returns trigger
   language plpgsql security definer set search_path = public as $$
 begin
   insert into public.profiles(id, ten)
-  values (new.id, left(coalesce(new.raw_user_meta_data ->> 'ten', split_part(new.email, '@', 1)), 40))
+  values (new.id, left(coalesce(nullif(new.raw_user_meta_data ->> 'ten', ''),
+    nullif(new.raw_user_meta_data ->> 'full_name', ''),       -- Google
+    nullif(new.raw_user_meta_data ->> 'name', ''), split_part(new.email, '@', 1)), 40))
   on conflict (id) do nothing;
   return new;
 end $$;

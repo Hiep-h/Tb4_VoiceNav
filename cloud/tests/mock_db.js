@@ -55,6 +55,7 @@
   window.TB4_DB = {
     async session() { return wait(session); },
     onAuth(cb) { this._auth = cb; },
+    async signInGoogle() { throw new Error('Google chưa bật trong bản thử'); },
     async signIn(email, pw) {
       if (pw !== 'matkhau1') throw new Error('Sai email hoặc mật khẩu');
       session = { user: ME }; setTimeout(() => this._auth && this._auth(session)); return wait({ session });

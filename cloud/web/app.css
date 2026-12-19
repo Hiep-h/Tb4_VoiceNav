@@ -67,6 +67,9 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); outline: 
 .btn.danger { color: var(--red); border-color: var(--red); background: transparent; }
 .btn.small { min-height: 40px; padding: 0 12px; font-size: 15px; width: auto; }
 .btn.small.primary { width: auto; }
+.btn.google { width: 100%; background: var(--card, #fff); font-weight: 600; }
+.or-sep { display: flex; align-items: center; gap: 10px; margin: 16px 0; color: var(--muted); font-size: 14px; }
+.or-sep::before, .or-sep::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .btn.ghost { border-color: transparent; }
 .link { background: none; border: 0; color: var(--blue); font: inherit; cursor: pointer;
   padding: 8px 4px; min-height: 40px; }

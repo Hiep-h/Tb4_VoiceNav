@@ -12,7 +12,7 @@ insert into public.robots (id, ten, tai_khoan)
 
 -- Người vận hành (duyệt đơn, dừng khẩn trên web)
 update public.profiles set vai_tro = 'van_hanh'
-  where id = (select id from auth.users where email = 'email-cua-ban@gmail.com');
+  where id = (select id from auth.users where email = 'hiepga05102005@gmail.com');
 
 -- Kiểm tra: phải ra 1 robot có tai_khoan, và ít nhất 1 van_hanh
 select id, ten, tai_khoan is not null as co_tai_khoan from public.robots;

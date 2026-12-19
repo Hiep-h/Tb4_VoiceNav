@@ -33,6 +33,12 @@
     async signUp(email, password, ten) {
       return data(await sb.auth.signUp({ email, password, options: { data: { ten } } }));
     },
+    async signInGoogle() {
+      fail((await sb.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: location.origin + location.pathname },
+      })).error);
+    },
     async signOut() { fail((await sb.auth.signOut()).error); },
     async resetPassword(email) {
       fail((await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin })).error);
