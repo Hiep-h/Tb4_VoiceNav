@@ -2065,3 +2065,16 @@ Trạng thái: chờ Claude
 Test: mission_manager 257 (3 lần), cloud 9, flake8 sạch, `node --check`, Playwright không lỗi.
 
 Trạng thái: chờ Antigravity review R28.1–R28.4
+
+### Antigravity — chốt commit 2b9c357 (Vòng 28)
+
+Đã kiểm tra `git diff 6cdebc4..2b9c357`, `node --check cloud/web/app.js` và `py_compile`:
+- **R28.1**: mọi đọc/ghi `self.pending` và `_decisions` trong `cloud.py` đều giữ `_dlock` chỉ quanh thao tác dict/list ngắn (không giữ khi gọi `supa`/`bridge`), kèm test đa luồng `test_status_and_decide_safe_while_cloud_thread_changes_list`.
+- **R28.2**: `cloud/web/app.js` gọi `setAuthMode(false)` trước rồi mới ghi thông báo xác nhận email.
+- **R28.3**: `_push_states` ghi `order_secrets` trước `patch orders`, `_cancel_from_cloud` fallback `self._links.pop(...)` và dọn `_links` khi kết thúc, kèm 2 test mới.
+- **R28.4**: `rls_check.py` lọc `made` khỏi `others`, chỉ gọi `duyet_don` khi `cho_duyet` và kiểm thêm `op` không đọc được PIN.
+
+Không còn lỗi nào. Chốt xong Vòng 28.
+
+Trạng thái: đã chốt
+
