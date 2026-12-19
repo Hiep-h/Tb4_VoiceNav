@@ -675,6 +675,7 @@ và `demo.launch.py`):
 
 ## Web giao hàng cho khách trên cloud: Supabase + Cloudflare Pages (vòng 28)
 
+**Đang chạy: https://robot-giao-hang.pages.dev** (Supabase Singapore, Cloudflare Pages, đăng nhập Google).
 Kế hoạch: `docs/KE_HOACH_WEB_CLOUD.md`. Cách dựng (Supabase, Cloudflare, file khoá robot):
 `cloud/README.md`. Bật trên robot bằng `demo.launch.py cloud_env:=$HOME/.tb4_mission/cloud.env`
 (trống = tắt, không đổi gì so với trước).
@@ -682,11 +683,25 @@ Kế hoạch: `docs/KE_HOACH_WEB_CLOUD.md`. Cách dựng (Supabase, Cloudflare, 
 | Phần | File | Việc |
 |---|---|---|
 | Dữ liệu + quyền | `cloud/supabase/schema.sql`, `seed.sql` | 8 bảng, RLS mọi bảng, quyền sửa **theo cột**; trigger kiểm tra chuyển trạng thái (khách chỉ huỷ qua `huy_don`, vận hành duyệt / huỷ / lỗi, robot chỉ đi tới), chặn ≥ 2 đơn đang chạy / ≥ 10 đơn mỗi 24 giờ; `robots.lenh` (web ghi) tách khỏi `trang_thai` (robot ghi); PIN ở `order_secrets` chỉ người gửi đọc (tự chuyển cho người nhận; người nhận thấy dòng "hỏi người gửi"), robot không đọc to PIN đơn cloud; trạm và bản đồ chỉ robot ghi |
-| Cầu nối | `mission_manager/cloud.py`, tham số `cloud_env` | Luồng trong mission_manager, REST thuần (`requests`), tài khoản robot riêng (từ chối secret key). Đẩy trạm, bản đồ, nhịp tim 2 s; nhận đơn đã duyệt (`nhan_don_tiep`) → `CREATE_DELIVERY` như web laptop, không đụng Nav2; đẩy trạng thái khi đổi, PIN một lần; huỷ trên web → `CANCEL`; lệnh dừng khẩn / chạy tiếp; mất mạng lùi dần 5–30 s; khởi động lại thì tạo bù / báo lỗi đơn mồ côi. Chip "Cloud" trên web laptop |
+| Cầu nối | `mission_manager/cloud.py`, tham số `cloud_env` | Luồng trong mission_manager, REST thuần (`requests`), tài khoản robot riêng (từ chối secret key). Đẩy trạm, bản đồ, nhịp tim 2 s; nhận đơn mới (`nhan_don_tiep`) vào danh sách **chờ nhân viên duyệt trên web laptop** (`CloudSync.decide`, `POST /api/cloud/{id}/approve\|reject`), duyệt xong mới `CREATE_DELIVERY` như web laptop, không đụng Nav2; từ chối → `huy` + lý do; đẩy trạng thái khi đổi, PIN một lần; huỷ trên web → `CANCEL`; lệnh dừng khẩn / chạy tiếp; mất mạng lùi dần 5–30 s; khởi động lại thì đơn chưa duyệt quay lại danh sách, đơn mồ côi báo lỗi; ghi cloud lỗi thì làm lại, không tạo đơn hai lần. Chip "Cloud" trên web laptop |
 | Web khách | `cloud/web/` (HTML/CSS/JS thuần, thư viện đi kèm) | Đăng nhập / đăng ký / quên mật khẩu; Gửi hàng; Đơn của tôi (gửi và nhận); chi tiết: 4 bước, diễn biến, bản đồ có robot + 2 trạm, mã QR (nền trắng) + PIN; **không có trang vận hành**: đơn về web laptop (mission) để nhân viên duyệt (thẻ "Đơn từ web khách chờ duyệt"). Thời gian thực, báo mất mạng, báo bản mới |
-| Thử | `cloud/tests/test_schema_local.py` (8, Postgres cục bộ + giả lập Supabase), `mission_manager/test/test_cloud.py` (15), `cloud/tools/rls_check.py` (project thật), `cloud/tools/fake_robot.py`, `cloud/tests/preview_shots.py` (Playwright, dữ liệu giả) | |
+| Thử | `cloud/tests/test_schema_local.py` (8, Postgres cục bộ + giả lập Supabase, câu upsert giống PostgREST), `cloud/tests/test_fake_robot.py` (1), `mission_manager/test/test_cloud.py` (18), `test_web.py` (endpoint duyệt), `cloud/tools/rls_check.py` (project thật), `cloud/tools/fake_robot.py` (mở web laptop thật ở `localhost:8080` để duyệt, `--tu-duyet`), `cloud/tests/preview_shots.py` (Playwright, dữ liệu giả) | |
 
-Chưa chạy với Supabase thật và robot thật (cần Hiệp tạo project, mục 9 của kế hoạch).
+**Đã làm ngày 19/12 (chờ Antigravity review, chi tiết trong `docs/REVIEW_LOG.md` vòng 28):**
+
+| # | Việc | Commit |
+|---|---|---|
+| 1 | Dựng thật: Supabase (schema + seed), Cloudflare Pages (`SKIP_DEPENDENCY_INSTALL=1`), Google OAuth (project `robot-giao`, đã xuất bản, trang `rieng-tu.html`), nút "Đăng nhập bằng Google", tên lấy từ Google | 3b2291e, 7fcfe9c, 5da6122 |
+| 2 | Sửa quyền upsert: PostgREST ghi cả cột khoá → cấp `update` cột khoá `stations` / `maps` / `order_secrets` | ad76631 |
+| 3 | Robot giả báo nhận mục tiêu như Navigation Client (lõi huỷ sau 5 s) | a5e51a1 |
+| 4 | Mã đơn trùng sau khởi động lại robot giả → session theo giờ; cầu nối ghi lại `delivery_id` nếu lần đầu lỗi | aa8650a |
+| 5 | Đơn cloud: robot không đọc to PIN; chỉ **người gửi** thấy QR / PIN (người nhận thấy "Hỏi <người gửi>") | 3a26536, a881554 |
+| 6 | Link web + mã QR ở đầu README | 0791333 |
+| 7 | Redesign web khách (skill studio:redesign): màu cam tín hiệu, tuyến đường kiểu tuyến xe, tab gạch chân, thanh trên gọn trên điện thoại; kiểm 320–1920 px, sáng / tối, tương phản đo ≥ 5:1 | 487245b |
+| 8 | Web khách **không có trang vận hành**; đơn chờ nhân viên duyệt trên web laptop (thẻ "Đơn từ web khách chờ duyệt") | 9f3f1a9 |
+
+Đã thử với robot giả trên laptop Hiệp + điện thoại: đơn đi đủ 4 bước tới "Đã giao xong" (trước bước 8).
+Chưa làm: `rls_check.py` trên project thật; robot thật với `cloud_env`; thử lại luồng duyệt mới trên laptop.
 
 ## Dạy vật cấm trên laptop (khung 250×250, xem trước) + gói `banned_items.npz` cho GitHub (vòng 27)
 
@@ -939,6 +954,7 @@ thì xóa khỏi bảng.
 | Vòng 28 | Cầu nối gửi thẳng mục tiêu Nav2 (bản nháp PDF) | Không | Hai nơi cùng ra lệnh Nav2 sẽ giành nhau và mất nút bấm, QR/PIN, vật cấm, tự về dock. Cầu nối tạo đơn trong mission_manager |
 | Vòng 28 | Vị trí robot qua Supabase Broadcast | Để sau | Thư viện realtime Python cần 3.11 (Humble 3.10). Ghi `robots.x, y` mỗi 2 s đủ mượt, trong hạn mức miễn phí |
 | Vòng 28 | Khách chạm bản đồ / quét QR "Tôi ở đây" | Để giai đoạn 2 (kế hoạch mục 10); Hiệp chọn tạm bỏ qua (19/12) | Phải sửa lõi mission_manager (trạm tạm) và kiểm tra an toàn điểm tới trên robot; làm khi bản 1 chạy ổn |
+| Vòng 28 | Màn Vận hành trên web khách (kế hoạch bước 8: duyệt, tự duyệt, dừng khẩn) | Bỏ (Hiệp 19/12) | Web cloud chỉ cho khách; chỉ mission nối với robot nên duyệt và dừng khẩn làm trên web laptop / nút robot. Bảng `settings`, cột `robots.lenh` còn trong schema nhưng không dùng |
 | Vòng 28 | supabase-js, qrcode từ CDN | Làm cách khác: chép vào `cloud/web/vendor/` (bản cố định, MIT) | Không phụ thuộc jsdelivr (mạng trường có thể chặn), bản không tự đổi |
 | Vòng 27 | Mẫu dạy bằng webcam laptop "khớp sát nhất" camera robot | Làm được phần hình học, không làm được quang học | Cắt giữa → 250×250 giống hệt preview OAK-D; nhưng ống kính, màu, độ nét, ánh sáng của webcam khác OAK-D. Nên sau khi kéo gói về vẫn bấm **Thử nhận diện** trên web với camera robot, thiếu thì chụp thêm 1–2 mẫu bằng camera robot (gộp vào gói khi xuất lại) |
 | Vòng 27 | Web "Xuất gói" ghi thẳng vào repo | Không: ghi `~/.tb4_mission/banned_items.npz` rồi tải về | Node chạy từ thư mục `install/`, không biết chắc repo nằm đâu; ghi đè file trong repo từ web dễ làm bẩn git. `item_teach --export` (chạy từ cây nguồn) thì ghi thẳng `config/` |
