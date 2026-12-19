@@ -45,7 +45,8 @@ async def main():
     shots = [
         ('auth', '?as=none', {}), ('gui', '?as=khach#gui', {}), ('don', '?as=khach#don', {}),
         ('chitiet', '?as=khach#don/12', {}), ('chitiet_dark', '?as=khach#don/12', {'dark': True}),
-        ('op', '?as=op#van-hanh', {}), ('op_desktop', '?as=op#van-hanh', {'vw': 1280, 'vh': 900}),
+        ('don_desktop', '?as=khach#don', {'vw': 1280, 'vh': 900}),
+        ('cho_duyet', '?as=khach#don/13', {}),
         ('narrow', '?as=khach#gui', {'vw': 320}),
     ]
     problems = []

@@ -7,6 +7,12 @@ nháp không khớp với robot thật của dự án (xem mục 2).
 
 Ngày: 19/12/2026 · Người yêu cầu: Hiệp · Repo: `Hiep-h/Tb4_VoiceNav`
 
+> **Đổi sau khi dựng (Hiệp, 19/12):** web cloud **chỉ dành cho khách**, bỏ màn Vận hành (bước 8).
+> Đơn đi thẳng về mission_manager (`tu_duyet = true`), **nhân viên duyệt / từ chối trên web
+> laptop** (`CloudSync.decide`, `POST /api/cloud/{id}/approve|reject`), vì chỉ mission nối với
+> robot. Bản đồ trên web khách vẫn do mission đẩy lên (mục 5). Các chỗ "vận hành trên web"
+> bên dưới là thiết kế cũ.
+
 ---
 
 ## 0. Đọc trước khi làm (quy ước bắt buộc)

@@ -209,6 +209,23 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
         overrides = {k: data.get(k) for k in ('source_station', 'destination_station')}
         return bridge.decide_voice(voice_id, decision == 'approve', actor, overrides)
 
+    @app.post('/api/cloud/{order_id}/{decision}')
+    async def cloud_decision(order_id: int, decision: str, request: Request,
+                             actor: Actor = Depends(operator)):
+        """A cloud (web khách) order waiting for approval: approve / reject (+ reason)."""
+        if decision not in ('approve', 'reject'):
+            raise HTTPException(404, 'approve hoặc reject')
+        decide = getattr(bridge, 'cloud_decide', None)
+        if decide is None:
+            return {'ok': False, 'reason': 'Chưa bật nhận đơn cloud (cloud_env)'}
+        data = await body(request)
+        out = decide(order_id, decision == 'approve', actor, str(data.get('reason') or ''))
+        if out.get('ok') and hasattr(bridge, 'store'):
+            bridge.store.audit(actor, {'intent': f'CLOUD #{order_id} ' +
+                                       ('(duyệt)' if decision == 'approve' else '(từ chối)')},
+                               {'decision': 'ACCEPTED', 'reason': out['reason']})
+        return out
+
     @app.post('/api/order/{delivery_id}/verify')
     async def verify_pin(delivery_id: str, request: Request, actor: Actor = Depends(current)):
         """The recipient types the order's 4-digit PIN (when the QR cannot be read)."""

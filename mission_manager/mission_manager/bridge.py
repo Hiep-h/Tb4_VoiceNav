@@ -111,6 +111,7 @@ class Bridge:
         self.moved = False
         self.on_dock_localize = None  # callback(): start dock_localize (round 26)
         self.cloud_status = None      # callback() -> dict: cloud orders (cloud.CloudSync)
+        self.cloud_decide = None      # callback(order_id, approve, actor, reason) -> dict
         # round 26: Nav2's proxemics layer on the web map (proxemics_node)
         self._prox = None             # {'grid', 'res', 'ox', 'oy', 'v', 't', 'box', 'png'}
         self._prox_people = None      # ([{x, y, vx, vy}], time)

@@ -497,6 +497,7 @@ class MissionManagerNode(Node):
         sync = cloud.CloudSync(supa, self.bridge, env['ROBOT_ID'],
                                log=self.get_logger().info)
         self.bridge.cloud_status = sync.status
+        self.bridge.cloud_decide = sync.decide
         threading.Thread(target=cloud.run_forever, args=(sync, self._cloud_stop),
                          daemon=True, name='cloud').start()
         self.get_logger().info(f"Cloud: robot {env['ROBOT_ID']} → {env['SUPABASE_URL']}")

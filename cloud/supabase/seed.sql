@@ -10,11 +10,15 @@ insert into public.robots (id, ten, tai_khoan)
   values ('r1', 'Robot 1', (select id from auth.users where email = 'robot1@nhom.local'))
   on conflict (id) do update set tai_khoan = excluded.tai_khoan;
 
--- Người vận hành (duyệt đơn, dừng khẩn trên web)
+-- Đơn mới đi thẳng về hệ thống điều phối robot; NHÂN VIÊN DUYỆT TRÊN WEB LAPTOP (mission_manager),
+-- web khách không có trang vận hành (Hiệp 19/12)
+update public.settings set tu_duyet = true where id = 1;
+
+-- (Không bắt buộc) tài khoản quản trị trên cloud: xem mọi đơn bằng SQL / dashboard
 update public.profiles set vai_tro = 'van_hanh'
   where id = (select id from auth.users where email = 'hiepga05102005@gmail.com');
 
--- Kiểm tra: phải ra 1 robot có tai_khoan, và ít nhất 1 van_hanh
+-- Kiểm tra: phải ra 1 robot có tai_khoan
 select id, ten, tai_khoan is not null as co_tai_khoan from public.robots;
 select vai_tro, count(*) from public.profiles group by vai_tro;
 

@@ -7,8 +7,10 @@ email/password, never a service_role key) and, once a second (CloudSync.step):
   * pushes the stations and the map picture (the robot is the source of truth for them);
   * every 2 s: robots row = state, battery, pose;
   * obeys robots.lenh (dung_khan / tiep_tuc) from the operator, then clears it;
-  * takes approved orders (rpc nhan_don_tiep) and creates them in the mission core with
-    bridge.request(CREATE_DELIVERY) - exactly like the laptop web, Nav2 is never touched here;
+  * takes new orders (rpc nhan_don_tiep) into a list that a staff member approves or rejects
+    on the LAPTOP web (the cloud web is for customers only, Hiệp 19/12); an approved order is
+    created in the mission core with bridge.request(CREATE_DELIVERY) - exactly like the laptop
+    web, Nav2 is never touched here;
   * mirrors each order's state back (only when it changed), writes the PIN / QR text once,
     and cancels in the core what was cancelled on the cloud.
 
@@ -17,6 +19,7 @@ No rclpy here: tested with a fake HTTP and a fake bridge (test/test_cloud.py).
 
 from __future__ import annotations
 
+import threading
 import time
 
 from mission_manager import core as c
@@ -28,7 +31,9 @@ STATE_MAP = {            # core state -> orders.trang_thai (mục 4.3)
 }
 FINAL = ('da_giao', 'huy', 'loi')
 CORE_FINAL = (c.COMPLETED, c.CANCELLED, c.FAILED)
-QUEUE_MAX = 2            # cloud orders waiting at the robot at most (active + queue)
+PENDING_MAX = 10         # cloud orders waiting for approval on the laptop web at most
+WAIT_TEXT = 'Chờ nhân viên duyệt'
+STAFF = (c.ADMIN, c.OPERATOR, c.SYSTEM)
 HEARTBEAT_S = 2.0
 BACKOFF_S = (5.0, 10.0, 30.0)
 DOCK_ID = 'S'
@@ -172,15 +177,42 @@ class CloudSync:
         self._pins = set()       # cloud order ids whose PIN is written
         self._recovered = False
         self._links = {}         # cloud order id -> delivery_id the core runs, not yet written
+        self.pending = {}        # cloud order id -> row, waiting for approval on the laptop web
+        self._decisions = []     # (cloud id, approve, reason, approver label) from the web thread
+        self._dlock = threading.Lock()
         self.actor_op = c.Actor('web cloud (vận hành)', c.OPERATOR, 'CLOUD')
 
     # ----- status for the laptop web -----
 
     def status(self):
+        with self._dlock:
+            decided = {d[0] for d in self._decisions}
+        keys = ('id', 'tram_lay', 'tram_giao', 'ten_nguoi_gui', 'ten_nguoi_nhan', 'ghi_chu',
+                'tao_luc')
+        pending = [{k: row.get(k) for k in keys}
+                   for oid, row in self.pending.items() if oid not in decided]
         return {'on': True, 'online': self.online, 'error': self.error,
-                'robot_id': self.robot_id,
+                'robot_id': self.robot_id, 'pending': pending,
                 'last_ok_s': None if self.last_ok is None else
                 round(self.clock() - self.last_ok, 1)}
+
+    def decide(self, order_id, approve, actor, reason=''):
+        """Laptop web (any thread): approve / reject a cloud order; done at the next step()."""
+        if actor.role not in STAFF:
+            return {'ok': False, 'reason': 'Chỉ nhân viên hoặc quản trị được duyệt đơn'}
+        try:
+            oid = int(order_id)
+        except (TypeError, ValueError):
+            return {'ok': False, 'reason': 'Mã đơn không hợp lệ'}
+        if oid not in self.pending:
+            return {'ok': False, 'reason': f'Đơn web #{oid} không còn chờ duyệt'}
+        with self._dlock:
+            if any(d[0] == oid for d in self._decisions):
+                return {'ok': False, 'reason': f'Đơn web #{oid} đang được xử lý'}
+            self._decisions.append((oid, bool(approve), str(reason or '').strip()[:150],
+                                    actor.label))
+        return {'ok': True, 'reason': ('Đã duyệt' if approve else 'Đã từ chối') +
+                f' đơn web #{oid}'}
 
     # ----- one step -----
 
@@ -202,9 +234,11 @@ class CloudSync:
             if not self._recovered:
                 self._recover(mine)
                 self._recovered = True
+            self._sync_pending(mine)
+            self._apply_decisions()
             self._push_states(mine)
             self._cancel_from_cloud(mine)
-            self._take_new(self.bridge.snapshot())
+            self._take_new()
         except CloudError as exc:
             self._fails += 1
             self._retry_at = now + BACKOFF_S[min(self._fails, len(BACKOFF_S)) - 1]
@@ -290,7 +324,7 @@ class CloudSync:
         return self.supa.get(
             'orders', f'robot_id=eq.{self.robot_id}&trang_thai=not.in.(da_giao,huy,loi)'
                       '&select=id,trang_thai,chi_tiet,ly_do,delivery_id,tram_lay,tram_giao,'
-                      'ten_nguoi_gui,ten_nguoi_nhan&order=tao_luc') or []
+                      'ten_nguoi_gui,ten_nguoi_nhan,ghi_chu,tao_luc&order=tao_luc') or []
 
     def _core_orders(self):
         with self.bridge.lock:
@@ -334,17 +368,62 @@ class CloudSync:
             del self._links[row['id']]
 
     def _recover(self, mine):
-        """After a restart: orders taken but not created yet, or unknown to the core."""
+        """After a restart: orders the core no longer knows fail (taken but not approved
+        yet ones go back to the approval list in _sync_pending)."""
         core, _ = self._core_orders()
         for row in mine:
-            if not row.get('delivery_id') and row['trang_thai'] == 'da_xep':
-                self._create(row)
-            elif row.get('delivery_id') and row['delivery_id'] not in core:
+            if row.get('delivery_id') and row['delivery_id'] not in core:
                 reason = 'Robot khởi động lại giữa đơn'
                 self.supa.patch('orders', f"id=eq.{row['id']}",
                                 {'trang_thai': 'loi', 'ly_do': reason})
                 row['trang_thai'] = 'loi'
                 self._sent[row['id']] = ('loi', None, reason)
+
+    def _sync_pending(self, mine, prune=True):
+        """Taken orders without a core delivery = waiting for approval on the laptop web."""
+        live = {r['id']: r for r in mine}
+        for oid in [o for o in self.pending if prune and o not in live]:   # cancelled on cloud
+            del self.pending[oid]
+            self.log(f'Cloud: đơn web #{oid} không còn chờ duyệt (khách huỷ?)')
+        for row in mine:
+            if row.get('delivery_id') or row['id'] in self._links or row['trang_thai'] != 'da_xep':
+                continue
+            if row['id'] not in self.pending:
+                self.pending[row['id']] = row
+                self.log(f"Cloud: đơn web #{row['id']} {row['tram_lay']} → {row['tram_giao']} "
+                         'chờ duyệt trên web laptop')
+            if row.get('chi_tiet') != WAIT_TEXT:
+                self.supa.patch('orders', f"id=eq.{row['id']}", {'chi_tiet': WAIT_TEXT})
+                row['chi_tiet'] = WAIT_TEXT
+                self._sent[row['id']] = ('da_xep', WAIT_TEXT, row.get('ly_do'))
+
+    def _apply_decisions(self):
+        with self._dlock:
+            todo, self._decisions = self._decisions, []
+        for i, (oid, approve, reason, who) in enumerate(todo):
+            row = self.pending.get(oid)
+            if row is None:
+                continue
+            try:
+                if approve:
+                    self.log(f'Cloud: {who} duyệt đơn web #{oid}')
+                    self._create(row)
+                else:
+                    why = f'Nhân viên không duyệt{": " + reason if reason else ""}'[:200]
+                    self.supa.patch('orders', f'id=eq.{oid}', {'trang_thai': 'huy', 'ly_do': why,
+                                                               'chi_tiet': None})
+                    self._sent[oid] = ('huy', None, why)
+                    self.log(f'Cloud: {who} từ chối đơn web #{oid}')
+            except CloudError:
+                # not written: retry next step. An approved order the core already runs is
+                # done (only its link write failed, _links retries that): never create twice
+                done = approve and oid in self._links
+                if done:
+                    self.pending.pop(oid, None)
+                with self._dlock:
+                    self._decisions[:0] = todo[i + 1:] if done else todo[i:]
+                raise
+            self.pending.pop(oid, None)
 
     def _push_states(self, mine):
         core, secrets = self._core_orders()
@@ -393,18 +472,15 @@ class CloudSync:
                 self.log(f"Cloud: đơn {row['id']} bị huỷ trên web")
             self._sent[row['id']] = (row['trang_thai'], None, None)
 
-    def _take_new(self, snap):
-        if snap.get('estop'):
-            return
-        waiting = (1 if snap.get('active') else 0) + len(snap.get('queue') or [])
-        while waiting < QUEUE_MAX:
+    def _take_new(self):
+        """New cloud orders join the approval list (the core is not touched until approved)."""
+        while len(self.pending) < PENDING_MAX:
             got = self.supa.rpc('nhan_don_tiep', {'p_robot': self.robot_id}) or []
             if not got:
                 return
             row = got[0]
             self._sent[row['id']] = (row['trang_thai'], row.get('chi_tiet'), row.get('ly_do'))
-            if self._create(row):
-                waiting += 1
+            self._sync_pending([row], prune=False)
 
 
 def run_forever(sync, stop, period=1.0):

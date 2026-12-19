@@ -2003,3 +2003,24 @@ Trạng thái: chờ Antigravity review vòng 28
   Test schema: người nhận và vận hành đọc 0 dòng.
 
 Trạng thái: chờ Antigravity review vòng 28
+
+### Claude — Vòng 28 (bổ sung 4): web khách chỉ cho khách, nhân viên duyệt trên web laptop
+
+Hiệp chốt: web cloud là web người dùng, không có trang vận hành; đơn gửi về hệ thống mission,
+admin trên đó duyệt rồi robot mới đi (chỉ mission nối với robot).
+
+- `cloud.py`: đơn mới (`nhan_don_tiep`) vào danh sách **chờ duyệt** (tối đa 10), lõi chưa biết
+  gì; `chi_tiet = "Chờ nhân viên duyệt"`. `CloudSync.decide(id, approve, actor, reason)` (chỉ
+  admin / operator, gọi từ luồng web, xử lý ở `step()` sau): duyệt → `CREATE_DELIVERY` như cũ;
+  từ chối → `huy` + lý do. Khách huỷ khi đang chờ → bỏ khỏi danh sách. Ghi cloud lỗi → giữ quyết
+  định làm lại, không tạo đơn hai lần. Khởi động lại: đơn đã nhận chưa duyệt quay lại danh sách.
+- Web laptop: thẻ "Đơn từ web khách chờ duyệt" (lý do + Duyệt / Từ chối), `POST
+  /api/cloud/{id}/approve|reject`, ghi audit.
+- Web khách: bỏ tab Vận hành; `da_xep` chưa có `delivery_id` = "Đã gửi, chờ nhân viên duyệt"
+  (bước 1 chưa sáng), có rồi = "Chờ robot". Nhãn trạm trên bản đồ không tràn mép phải.
+- `fake_robot.py` mở web laptop thật ở `http://localhost:8080` (không cần đăng nhập) để duyệt;
+  `--tu-duyet` để tự duyệt. `seed.sql` đặt `tu_duyet = true`.
+- Test: `test_cloud.py` 18 (thêm danh sách chờ / từ chối / khách huỷ / giới hạn / ghi lỗi),
+  `test_web.py` +1 endpoint; mission_manager 254, cloud 9, Playwright không lỗi.
+
+Trạng thái: chờ Antigravity review vòng 28

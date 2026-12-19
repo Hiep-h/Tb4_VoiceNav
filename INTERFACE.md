@@ -169,7 +169,11 @@ dang_toi_lay`, `WAIT_LOADING → cho_bo_hang`, `TO_DROPOFF → dang_giao`, `WAIT
 `COMPLETED → da_giao`, `CANCELLED → huy`, `FAILED → loi`; `PAUSED` / `BLOCKED` giữ trạng thái
 trước, ghi `chi_tiet`. Đơn cloud vào mission_manager bằng `CREATE_DELIVERY` với actor
 `web: <tên người gửi>` (vai trò operator, kênh `CLOUD`). Tham số node `cloud_env` (đường dẫn file
-khoá robot, trống = tắt); `/api/state` thêm `cloud {on, online, error, robot_id, last_ok_s}`.
+khoá robot, trống = tắt); `/api/state` thêm `cloud {on, online, error, robot_id, last_ok_s, pending: [{id, tram_lay,
+tram_giao, ten_nguoi_gui, ten_nguoi_nhan, ghi_chu, tao_luc}]}`. Đơn cloud **chờ nhân viên duyệt
+trên web laptop**: `POST /api/cloud/{id}/approve` hoặc `/reject` (body `{reason}`, vai trò
+admin / operator, ghi audit); duyệt mới tạo `CREATE_DELIVERY`, từ chối → đơn cloud `huy` +
+`ly_do = "Nhân viên không duyệt: …"`.
 
 ## `/asr_status` và `/asr_listen` (giao diện `voice_gui`)
 

@@ -772,3 +772,23 @@ def test_robot_audio_status_switch_and_test_speaker(setup):
     assert said == ['Loa trên robot đã sẵn sàng.']
     xem = client(app, 'xem')
     assert xem.post('/api/audio/use', json={'use': 'robot'}, headers=H).status_code == 403
+
+
+def test_cloud_order_decision_endpoint(setup):
+    """Cloud (web khách) orders are approved on the laptop web: staff only."""
+    app, bridge, store, _ = setup
+    calls = []
+
+    def decide(oid, approve, actor, reason):
+        calls.append((oid, approve, actor.user, reason))
+        return {'ok': True, 'reason': f'Đã {"duyệt" if approve else "từ chối"} đơn web #{oid}'}
+
+    off = client(app, 'an').post('/api/cloud/3/approve', json={}, headers=H).json()
+    assert not off['ok'] and 'cloud_env' in off['reason']
+    bridge.cloud_decide = decide
+    assert client(app, 'xem').post('/api/cloud/3/approve', json={}, headers=H).status_code == 403
+    an = client(app, 'an')
+    assert an.post('/api/cloud/3/xoa', json={}, headers=H).status_code == 404
+    assert an.post('/api/cloud/3/reject', json={'reason': 'Hết giờ'}, headers=H).json()['ok']
+    assert calls == [(3, False, 'an', 'Hết giờ')]
+    assert any('CLOUD #3' in (a.get('intent') or '') for a in store.audit_log())

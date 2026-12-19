@@ -141,6 +141,17 @@ def make(verify=False, clock=None):
     return sync, fake, bridge, core, clock, logs
 
 
+STAFF = c.Actor('nv Hiệp', c.OPERATOR)
+
+
+def take(sync, *ids):
+    """New cloud orders wait for a staff member on the laptop web: approve, then create."""
+    sync.step()
+    for i in ids:
+        assert sync.decide(i, True, STAFF)['ok']
+    sync.step()
+
+
 def arrive(core):
     core.on_nav_status({'request_id': core.nav['request_id'], 'state': 'SUCCEEDED'})
 
@@ -186,7 +197,13 @@ def test_order_created_in_core_and_states_mirrored():
     fake.add_order(7, 'A', 'B')
     sync.step()
     o = fake.order(7)
-    assert o['robot_id'] == 'r1' and o['delivery_id'] == core.active
+    assert o['robot_id'] == 'r1' and not core.orders               # waits for approval
+    assert o['trang_thai'] == 'da_xep' and o['chi_tiet'] == cloud.WAIT_TEXT
+    assert [p['id'] for p in sync.status()['pending']] == [7]
+    assert sync.decide(7, True, STAFF)['ok']
+    assert sync.status()['pending'] == []                          # hidden at once
+    sync.step()
+    assert o['delivery_id'] == core.active
     order = core.orders[core.active]
     assert order.source == 'A' and order.destination == 'B' and order.recipient == 'Bình'
     assert order.created_by == 'web: An'
@@ -222,7 +239,7 @@ def test_failed_link_write_is_retried():
         return real(url, json=json, headers=headers, timeout=timeout)
 
     fake.patch = flaky
-    sync.step()
+    take(sync, 7)
     assert failed and core.active and fake.order(7)['delivery_id'] is None
     clock.t += 60
     sync.step()
@@ -234,7 +251,7 @@ def test_failed_link_write_is_retried():
 def test_only_writes_when_something_changed():
     sync, fake, bridge, core, clock, _ = make()
     fake.add_order(1)
-    sync.step()
+    take(sync, 1)
     sync.step()
     n = len(fake.patches('orders'))
     for _ in range(5):
@@ -245,7 +262,7 @@ def test_only_writes_when_something_changed():
 def test_rejected_order_becomes_loi_with_reason():
     sync, fake, *_ = make()
     fake.add_order(3, 'A', 'Z')                          # station the robot does not know
-    sync.step()
+    take(sync, 3)
     o = fake.order(3)
     assert o['trang_thai'] == 'loi' and o['ly_do']
 
@@ -253,7 +270,7 @@ def test_rejected_order_becomes_loi_with_reason():
 def test_paused_and_blocked_keep_state_change_detail():
     sync, fake, bridge, core, clock, _ = make()
     fake.add_order(4)
-    sync.step()
+    take(sync, 4)
     sync.step()
     core.handle({'intent': 'PAUSE'}, c.Actor('an', c.OPERATOR))
     sync.step()
@@ -267,7 +284,7 @@ def test_paused_and_blocked_keep_state_change_detail():
 def test_cloud_order_pin_not_said_aloud():
     sync, fake, bridge, core, clock, logs = make(verify=True)
     fake.add_order(9, 'A', 'B')
-    sync.step()
+    take(sync, 9)
     order = core.orders[core.active]
     assert order.pin and all('Mã nhận hàng' not in t for _, t in core.spoken)
     assert all(order.pin not in t.replace(' ', '') for _, t in core.spoken)
@@ -276,7 +293,7 @@ def test_cloud_order_pin_not_said_aloud():
 def test_pin_written_once():
     sync, fake, bridge, core, clock, _ = make(verify=True)
     fake.add_order(5)
-    sync.step()
+    take(sync, 5)
     sync.step()
     sec = fake.tables['order_secrets']
     order = core.orders[core.active]
@@ -288,7 +305,7 @@ def test_pin_written_once():
 def test_cancel_on_cloud_cancels_in_core():
     sync, fake, bridge, core, clock, logs = make()
     fake.add_order(6)
-    sync.step()
+    take(sync, 6)
     did = fake.order(6)['delivery_id']
     fake.order(6)['trang_thai'] = 'huy'                  # customer cancelled (huy_don)
     sync.step()
@@ -312,7 +329,7 @@ def test_emergency_stop_command_then_cleared():
 def test_offline_does_not_crash_and_catches_up():
     sync, fake, bridge, core, clock, logs = make()
     fake.add_order(8)
-    sync.step()
+    take(sync, 8)
     sync.step()
     fake.down = True
     arrive(core)                                          # the robot keeps working offline
@@ -330,22 +347,48 @@ def test_offline_does_not_crash_and_catches_up():
 
 def test_restart_recovery():
     sync, fake, bridge, core, clock, _ = make()
-    fake.add_order(9, robot_id='r1')                     # taken, never created (crash)
+    fake.add_order(9, robot_id='r1')                     # taken, not approved yet (crash)
     fake.add_order(10, 'B', 'C', state='dang_giao', robot_id='r1', delivery_id='order-old-1')
     sync.step()
-    assert fake.order(9)['delivery_id'] in core.orders
+    assert [p['id'] for p in sync.status()['pending']] == [9] and not core.orders
     o10 = fake.order(10)
     assert o10['trang_thai'] == 'loi' and 'khởi động lại' in o10['ly_do']
 
 
-def test_queue_full_takes_no_more():
-    sync, fake, bridge, core, clock, _ = make()
-    for i in range(1, 5):
+def test_approval_list_reject_cancel_and_limit():
+    sync, fake, bridge, core, clock, logs = make()
+    for i in range(1, cloud.PENDING_MAX + 3):
         fake.add_order(i, 'A', 'B')
     sync.step()
-    assert len(core.queue) + (1 if core.active else 0) == 2
-    assert sum('nhan_don_tiep' in u for m, u, j in fake.calls) == 2
-    assert fake.order(3)['robot_id'] is None
+    assert len(sync.status()['pending']) == cloud.PENDING_MAX and not core.orders
+    assert fake.order(cloud.PENDING_MAX + 1)['robot_id'] is None          # not taken yet
+    # only staff decide; a customer / viewer cannot
+    assert not sync.decide(1, True, c.Actor('khách', c.VIEWER))['ok']
+    assert not sync.decide(999, True, STAFF)['ok']
+    assert sync.decide(1, False, STAFF, 'Hết giờ làm')['ok']
+    assert not sync.decide(1, True, STAFF)['ok']                        # already decided
+    sync.step()
+    o1 = fake.order(1)
+    assert o1['trang_thai'] == 'huy' and o1['ly_do'] == 'Nhân viên không duyệt: Hết giờ làm'
+    assert not core.orders
+    fake.order(2)['trang_thai'] = 'huy'                  # the customer cancelled while waiting
+    sync.step()
+    ids = [p['id'] for p in sync.status()['pending']]
+    assert 1 not in ids and 2 not in ids and len(ids) == cloud.PENDING_MAX  # refilled
+    assert any('không còn chờ duyệt' in m for m in logs)
+
+
+def test_decision_kept_when_cloud_write_fails():
+    sync, fake, bridge, core, clock, logs = make()
+    fake.add_order(4)
+    sync.step()
+    sync.decide(4, False, STAFF)
+    fake.down = True
+    assert sync.step() is False
+    fake.down = False
+    clock.t += 6
+    sync.step()
+    assert fake.order(4)['trang_thai'] == 'huy'
 
 
 def test_heartbeat_reports_robot():

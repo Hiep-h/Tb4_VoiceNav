@@ -103,7 +103,7 @@ python3 -m pytest -q mission_manager/test/test_cloud.py
 
 Xem giao diện với dữ liệu giả: mở `web/index.html` qua một server tĩnh và chèn
 `tests/mock_db.js` trước `db.js` (cách làm trong phần kiểm thử của REVIEW_LOG vòng 28):
-`?as=none` (chưa đăng nhập), `?as=khach`, `?as=op` (vận hành), thêm `&live=1` để robot chạy.
+`?as=none` (chưa đăng nhập), `?as=khach`, thêm `&live=1` để robot chạy.
 
 ## Lưu ý vận hành
 
@@ -111,4 +111,7 @@ Xem giao diện với dữ liệu giả: mở `web/index.html` qua một server 
   buổi demo.
 - Nút **Dừng khẩn** trên web chỉ là phụ (trễ 1–3 s). Nút dừng thật là nút trên robot.
 - Lỡ đẩy mật khẩu robot lên GitHub: đổi mật khẩu ngay trong Supabase (xoá commit không đủ).
-- Đơn mới cần duyệt; bật **Tự duyệt đơn mới** ở tab Vận hành khi demo đông người.
+- Web khách chỉ cho khách. Đơn mới đi thẳng về mission_manager (`settings.tu_duyet = true`,
+  `seed.sql`) và **nhân viên duyệt trên web laptop** (thẻ "Đơn từ web khách chờ duyệt"); từ
+  chối thì khách thấy "Nhân viên không duyệt: <lý do>". Mission phải chạy với `cloud_env` thì
+  đơn mới tới được (trước đó đơn hiện "Đang chuyển đơn tới hệ thống điều phối robot").

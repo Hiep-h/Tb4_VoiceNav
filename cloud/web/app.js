@@ -39,7 +39,7 @@ async function busy(btn, fn) {
 /* ---------- chữ hiện cho người dùng ---------- */
 
 const STATE = {
-  cho_duyet: 'Chờ duyệt', da_xep: 'Chờ robot', dang_toi_lay: 'Robot đang tới lấy',
+  cho_duyet: 'Chờ duyệt', da_xep: 'Chờ duyệt', dang_toi_lay: 'Robot đang tới lấy',
   cho_bo_hang: 'Chờ bỏ hàng', dang_giao: 'Đang giao', cho_nhan: 'Chờ nhận hàng',
   da_giao: 'Đã giao', huy: 'Đã huỷ', loi: 'Không giao được',
 };
@@ -48,13 +48,21 @@ const STEP = { cho_duyet: 0, da_xep: 0, dang_toi_lay: 0, cho_bo_hang: 1, dang_gi
 const FINAL = ['da_giao', 'huy', 'loi'];
 const CANCELLABLE = ['cho_duyet', 'da_xep', 'dang_toi_lay'];
 
+// da_xep = taken by the robot's mission system; approved once it has a delivery_id
+const stateText = o => (o.trang_thai === 'da_xep' && o.delivery_id ? 'Chờ robot'
+  : STATE[o.trang_thai] || o.trang_thai);
+
 const stationName = id => (S.stations.find(s => s.id === id) || {}).ten || `Trạm ${id}`;
 
 function explain(o) {
   const src = stationName(o.tram_lay), dst = stationName(o.tram_giao);
   switch (o.trang_thai) {
-    case 'cho_duyet': return ['Đơn đang chờ duyệt', 'Người vận hành sẽ duyệt đơn trong ít phút.'];
-    case 'da_xep': return ['Đã duyệt, chờ robot', 'Robot sẽ tới khi xong việc đang làm.'];
+    case 'cho_duyet': return ['Đã gửi, chờ nhân viên duyệt', 'Nhân viên trên hệ thống điều phối robot sẽ duyệt đơn.'];
+    case 'da_xep': return o.delivery_id
+      ? ['Đã duyệt, chờ robot', 'Robot sẽ tới khi xong việc đang làm.']
+      : ['Đã gửi, chờ nhân viên duyệt', o.robot_id
+        ? 'Đơn đã tới hệ thống điều phối robot. Nhân viên duyệt xong thì robot đi lấy hàng.'
+        : 'Đang chuyển đơn tới hệ thống điều phối robot (cần hệ thống đang chạy).'];
     case 'dang_toi_lay': return [`Robot đang tới ${src}`, 'Chuẩn bị hàng ở trạm lấy.'];
     case 'cho_bo_hang': return [`Robot đã tới ${src}`,
       o.chi_tiet || 'Bỏ hàng lên khay rồi bấm nút xác nhận trên robot.'];
@@ -201,7 +209,7 @@ $('#order-form').addEventListener('submit', async ev => {
       const o = await db.createOrder(row);
       upsertOrder(o);
       $('#order-form').reset();
-      toast(o.trang_thai === 'cho_duyet' ? 'Đã gửi đơn, chờ duyệt' : 'Đã gửi đơn', 'ok');
+      toast('Đã gửi đơn, chờ nhân viên duyệt', 'ok');
       location.hash = `#don/${o.id}`;
     } catch (e) { msg.textContent = e.message; }
   });
@@ -225,7 +233,7 @@ function orderItem(o, { href = `#don/${o.id}`, extra = null } = {}) {
       el('span', { class: 'main' },
         routeEl(o),
         el('span', { class: 'meta' }, `${role} · cho ${o.ten_nguoi_nhan} · ${when(o.tao_luc)}`)),
-      el('span', { class: `state s-${o.trang_thai}` }, STATE[o.trang_thai] || o.trang_thai)),
+      el('span', { class: `state s-${o.trang_thai}` }, stateText(o))),
     extra);
 }
 
@@ -266,7 +274,8 @@ function renderDetail() {
   const step = STEP[o.trang_thai];
   [...$('#d-steps').children].forEach((li, i) => {
     li.className = o.trang_thai === 'da_giao' || (step != null && i < step) ? 'done'
-      : step === i && !FINAL.includes(o.trang_thai) && o.trang_thai !== 'cho_duyet' ? 'now' : '';
+      : step === i && !FINAL.includes(o.trang_thai) && o.trang_thai !== 'cho_duyet' &&
+        !(o.trang_thai === 'da_xep' && !o.delivery_id) ? 'now' : '';   // not approved yet
   });
   $('#d-steps').classList.toggle('stopped', ['huy', 'loi'].includes(o.trang_thai));
   const [main, sub] = explain(o);
@@ -371,9 +380,10 @@ function drawMap(o) {
       const label = s.id === o.tram_lay ? `Lấy: ${s.id}` : `Giao: ${s.id}`;
       const tw = ctx.measureText(label).width;
       ctx.fillStyle = dark ? 'rgba(15,19,24,.88)' : 'rgba(255,255,255,.92)';
-      ctx.fillRect(x + 9, y - 9, tw + 8, 18);
+      const lx = x + 9 + tw + 8 > w ? x - 9 - tw - 8 : x + 9;     // keep the label on the map
+      ctx.fillRect(lx, y - 9, tw + 8, 18);
       ctx.fillStyle = dark ? '#e9edf2' : '#121821';
-      ctx.fillText(label, x + 13, y + 5);
+      ctx.fillText(label, lx + 4, y + 5);
     }
   }
   const { r } = robotInfo();
@@ -387,74 +397,6 @@ function drawMap(o) {
   const info = robotInfo();
   msg.textContent = info.r ? `${info.text}. Cập nhật ${when(info.r.cap_nhat)}.` : info.text;
 }
-
-/* ---------- vận hành ---------- */
-
-function renderOp() {
-  const isOp = S.me?.vai_tro === 'van_hanh';
-  $('#tab-op').hidden = !isOp;
-  if (!isOp) return;
-  $('#op-auto').checked = !!S.settings?.tu_duyet;
-  $('#op-robots').replaceChildren(...S.robots.map(r => {
-    const age = (Date.now() - Date.parse(r.cap_nhat)) / 1000;
-    const off = r.trang_thai === 'offline' || age > OFFLINE_S;
-    const stopped = r.trang_thai === 'dung_khan';
-    const pending = r.lenh ? ` · đang gửi lệnh ${r.lenh === 'dung_khan' ? 'dừng' : 'chạy tiếp'}…` : '';
-    return el('li', { class: 'robot' },
-      el('div', {},
-        el('b', {}, r.ten), ' ',
-        el('span', { class: `pill ${off ? 'off' : stopped ? 'bad' : 'ok'}` },
-          off ? 'Ngoại tuyến' : ({ roi: 'Sẵn sàng', dang_chay: 'Đang chạy', sac_pin: 'Đang sạc',
-            loi: 'Lỗi', dung_khan: 'Dừng khẩn' }[r.trang_thai] || r.trang_thai)),
-        el('div', { class: 'meta' }, `${r.pin != null ? `Pin ${r.pin}% · ` : ''}${r.chi_tiet || 'Không có đơn'}`
-          + ` · ${when(r.cap_nhat)}${pending}`)),
-      stopped
-        ? el('button', { class: 'btn small', type: 'button', onclick: e => command(e, r.id, 'tiep_tuc') },
-          'Cho chạy tiếp')
-        : el('button', { class: 'btn small danger', type: 'button', onclick: e => command(e, r.id, 'dung_khan') },
-          'Dừng khẩn'));
-  }));
-  const pend = S.orders.filter(o => o.trang_thai === 'cho_duyet');
-  $('#op-pending').replaceChildren(...pend.map(o => orderItem(o, { extra: approveBox(o) })));
-  $('#op-pending-empty').hidden = pend.length > 0;
-  $('#badge-pending').hidden = !pend.length;
-  $('#badge-pending').textContent = pend.length;
-  $('#op-orders').replaceChildren(...S.orders.slice(0, 40).map(o => orderItem(o)));
-}
-
-function approveBox(o) {
-  const reason = el('input', { maxlength: 200, placeholder: 'Lý do từ chối (không bắt buộc)',
-    'aria-label': 'Lý do từ chối' });
-  const act = yes => async e => {
-    await busy(e.currentTarget, async () => {
-      try { await db.approve(o.id, yes, reason.value.trim()); toast(yes ? 'Đã duyệt' : 'Đã từ chối', 'ok'); refresh(); }
-      catch (err) { toast(err.message, 'err'); }
-    });
-  };
-  return el('div', { class: 'approve' },
-    el('button', { class: 'btn small primary', type: 'button', onclick: act(true) }, 'Duyệt'),
-    reason,
-    el('button', { class: 'btn small', type: 'button', onclick: act(false) }, 'Từ chối'));
-}
-
-async function command(ev, id, lenh) {
-  await busy(ev.currentTarget, async () => {
-    try {
-      await db.robotCommand(id, lenh);
-      toast(lenh === 'dung_khan' ? 'Đã gửi lệnh dừng khẩn' : 'Đã gửi lệnh chạy tiếp', 'ok');
-      const r = S.robots.find(x => x.id === id); if (r) r.lenh = lenh;
-      renderOp();
-    } catch (e) { toast(e.message, 'err'); }
-  });
-}
-
-$('#op-auto').addEventListener('change', async ev => {
-  try {
-    await db.setAutoApprove(ev.target.checked);
-    S.settings = { tu_duyet: ev.target.checked };
-    toast(ev.target.checked ? 'Đơn mới vào thẳng hàng đợi robot' : 'Đơn mới cần duyệt', 'ok');
-  } catch (e) { ev.target.checked = !ev.target.checked; toast(e.message, 'err'); }
-});
 
 /* ---------- dữ liệu và thời gian thực ---------- */
 
@@ -487,7 +429,7 @@ function live() {
     } else if (table === 'robots' && row?.id) {
       const i = S.robots.findIndex(x => x.id === row.id);
       if (i >= 0) S.robots[i] = row; else S.robots.push(row);
-      renderTop(); if (S.detail) drawMap(S.orders.find(x => x.id === S.detail) || {}); renderOp();
+      renderTop(); if (S.detail) drawMap(S.orders.find(x => x.id === S.detail) || {});
     } else if (table === 'order_events' && row?.order_id === S.detail) {
       if (!S.events.some(e => e.id === row.id)) S.events.push(row);
       renderDetail();
@@ -516,8 +458,8 @@ function renderTop() {
 function route() {
   const [page, arg] = (location.hash.slice(1) || 'gui').split('/');
   const detail = page === 'don' && arg;
-  const name = detail ? 'chi-tiet' : (['gui', 'don', 'van-hanh'].includes(page) ? page : 'gui');
-  for (const p of ['gui', 'don', 'chi-tiet', 'van-hanh']) $(`#page-${p}`).hidden = p !== name;
+  const name = detail ? 'chi-tiet' : (['gui', 'don'].includes(page) ? page : 'gui');
+  for (const p of ['gui', 'don', 'chi-tiet']) $(`#page-${p}`).hidden = p !== name;
   document.querySelectorAll('.tabs a').forEach(a =>
     a.setAttribute('aria-current', a.dataset.tab === (detail ? 'don' : name) ? 'page' : 'false'));
   if (detail) openDetail(Number(arg));
@@ -528,7 +470,7 @@ window.addEventListener('hashchange', () => { $('#account-menu').hidden = true; 
 
 function render() {
   if (!S.user) return;
-  renderTop(); renderMine(); renderOp();
+  renderTop(); renderMine();
   if (S.detail) renderDetail();
 }
 
@@ -545,7 +487,7 @@ async function enter(session) {
 }
 
 // robot "ngoại tuyến" tự hiện khi im lâu, không cần sự kiện
-setInterval(() => { if (S.user) { renderTop(); if (S.me?.vai_tro === 'van_hanh') renderOp(); } }, 5000);
+setInterval(() => { if (S.user) renderTop(); }, 5000);
 
 // bản web mới (Cloudflare Pages ghi version.json khi build)
 let version = null;

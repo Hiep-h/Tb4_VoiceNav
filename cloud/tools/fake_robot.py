@@ -22,6 +22,7 @@ import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, '..', '..')
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'mission_manager'))
 
 from mission_manager import cloud  # noqa: E402
@@ -111,12 +112,34 @@ class PretendRobot:
             self.arrived_at = None
 
 
+STAFF = c.Actor('nhân viên giả', c.OPERATOR)
+
+
+def start_web(bridge, port):
+    """The real laptop web (no login, demo mode) to approve cloud orders like on the robot."""
+    try:
+        import uvicorn
+        from mission_manager.web import create_app
+    except ImportError as exc:
+        print(f'Không mở được web laptop ({exc}); dùng --tu-duyet')
+        return
+    static = os.path.join(ROOT, 'mission_manager', 'mission_manager', 'static')
+    app = create_app(bridge, bridge.store, static, require_login=False)
+    server = uvicorn.Server(uvicorn.Config(app, host='127.0.0.1', port=port, log_level='warning'))
+    threading.Thread(target=server.run, daemon=True).start()
+    print(f'Web laptop (duyệt đơn khách): http://localhost:{port}')
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Robot giả cho web khách trên cloud')
     ap.add_argument('--env', required=True, help='file khoá robot (cloud/robot.env.example)')
     ap.add_argument('--speed', type=float, default=0.5, help='m/s (robot thật 0.15)')
     ap.add_argument('--wait', type=float, default=6.0, help='giây đứng ở mỗi trạm')
     ap.add_argument('--verify', action='store_true', help='đơn cần QR / PIN người nhận')
+    ap.add_argument('--web', type=int, default=8080,
+                    help='cổng web laptop (duyệt đơn khách ở http://localhost:CỔNG), 0 = không mở')
+    ap.add_argument('--tu-duyet', action='store_true',
+                    help='robot giả tự duyệt đơn khách (không cần web laptop)')
     args = ap.parse_args(argv)
     env = cloud.load_env(os.path.expanduser(args.env))
     # session = start time (core default): delivery ids never repeat across runs; a fixed
@@ -133,12 +156,18 @@ def main(argv=None):
     supa = cloud.SupaRest(env['SUPABASE_URL'], env['SUPABASE_KEY'], env['ROBOT_EMAIL'],
                           env['ROBOT_PASSWORD'])
     sync = cloud.CloudSync(supa, bridge, env['ROBOT_ID'], log=print)
+    bridge.cloud_status, bridge.cloud_decide = sync.status, sync.decide
+    if args.web:
+        start_web(bridge, args.web)
     stop = threading.Event()
     threading.Thread(target=cloud.run_forever, args=(sync, stop), daemon=True).start()
     print(f"Robot giả {env['ROBOT_ID']} đang chạy (Ctrl+C để dừng). Trạm: A, B, C.")
     try:
         while True:
             robot.step(0.2)
+            if args.tu_duyet:
+                for o in sync.status()['pending']:
+                    sync.decide(o['id'], True, STAFF)
             time.sleep(0.2)
     except KeyboardInterrupt:
         stop.set()

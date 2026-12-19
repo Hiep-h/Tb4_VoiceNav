@@ -380,6 +380,7 @@ function render() {
   renderActive();
   renderCreate();
   renderVoice();
+  renderCloudOrders();
   renderQueue();
   renderEvents();
   renderCamera();
@@ -581,6 +582,42 @@ function buildVoiceList(items) {
     }
     return li;
   }));
+}
+
+// cloud orders (web khách) wait here for a staff decision; the cloud web has no staff page
+function renderCloudOrders() {
+  const items = snap.cloud?.pending || [];
+  $('#card-cloud').hidden = !items.length;
+  $('#cloud-count').textContent = items.length || '';
+  const key = items.map(o => o.id).join() + (isOperator() ? 'op' : '');
+  if (keys.cloud === key) return;            // rebuild only on change (keeps a typed reason)
+  keys.cloud = key;
+  $('#cloud-list').replaceChildren(...items.map(o => {
+    const name = id => stationList().find(s => s.id === id)?.name || `Trạm ${id}`;
+    const li = el('li', {},
+      el('div', { class: 'grow' },
+        el('div', { class: 'title' }, `${name(o.tram_lay)} → ${name(o.tram_giao)}`),
+        el('div', { class: 'muted small' },
+          `#${o.id} · ${o.ten_nguoi_gui || 'khách'} gửi cho ${o.ten_nguoi_nhan || '—'}` +
+          (o.tao_luc ? ` · ${new Date(o.tao_luc).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}` : '')),
+        o.ghi_chu ? el('div', { class: 'small' }, `Ghi chú: ${o.ghi_chu}`) : null));
+    if (isOperator()) {
+      const reason = el('input', { maxlength: 150, placeholder: 'Lý do nếu từ chối', 'aria-label': 'Lý do từ chối' });
+      li.append(el('div', { class: 'cloud-actions' }, reason,
+        el('button', { class: 'btn primary small', onclick: () => decideCloud(o.id, 'approve', '') }, 'Duyệt'),
+        el('button', { class: 'btn small', onclick: () => decideCloud(o.id, 'reject', reason.value) }, 'Từ chối')));
+    }
+    return li;
+  }));
+}
+
+async function decideCloud(id, decision, reason) {
+  try {
+    const r = await api('POST', `/api/cloud/${id}/${decision}`, { reason });
+    toast(r.reason, r.ok ? 'ok' : 'warn');
+    keys.cloud = null;
+    poll();
+  } catch (e) { toast(e.message, 'err'); }
 }
 
 async function decideVoice(id, decision, overrides) {

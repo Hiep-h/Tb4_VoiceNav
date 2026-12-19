@@ -80,7 +80,6 @@
   <nav class="tabs" aria-label="Mục">
     <a href="#gui" data-tab="gui">Gửi hàng</a>
     <a href="#don" data-tab="don">Đơn của tôi <span id="badge-active" class="count" hidden></span></a>
-    <a href="#van-hanh" data-tab="van-hanh" id="tab-op" hidden>Vận hành <span id="badge-pending" class="count" hidden></span></a>
   </nav>
 
   <!-- Gửi hàng -->
@@ -111,7 +110,7 @@
       </form>
       <p id="no-stations" class="empty" hidden>Robot chưa gửi danh sách trạm. Thử lại sau khi robot bật.</p>
     </section>
-    <p class="hint">Robot chở đồ nhẹ trên khay. Không gửi dao, kéo, chai lọ, bật lửa, pin. Đơn mới có thể cần người vận hành duyệt.</p>
+    <p class="hint">Robot chở đồ nhẹ trên khay. Không gửi dao, kéo, chai lọ, bật lửa, pin. Đơn gửi về hệ thống điều phối robot, nhân viên duyệt xong thì robot đi lấy hàng.</p>
   </main>
 
   <!-- Đơn của tôi -->
@@ -169,28 +168,6 @@
     <section class="card">
       <h2>Diễn biến</h2>
       <ol id="d-events" class="events"></ol>
-    </section>
-  </main>
-
-  <!-- Vận hành -->
-  <main id="page-van-hanh" class="page" hidden>
-    <section class="card">
-      <div class="head-row">
-        <h2>Robot</h2>
-      </div>
-      <ul id="op-robots" class="list plain"></ul>
-    </section>
-    <section class="card flush">
-      <div class="head-row pad">
-        <h2>Chờ duyệt</h2>
-        <label class="switch"><input type="checkbox" id="op-auto"> Tự duyệt đơn mới</label>
-      </div>
-      <ul id="op-pending" class="list"></ul>
-      <p id="op-pending-empty" class="empty">Không có đơn chờ duyệt.</p>
-    </section>
-    <section class="card flush">
-      <h2 class="pad">Mọi đơn gần đây</h2>
-      <ul id="op-orders" class="list"></ul>
     </section>
   </main>
 </div>

@@ -1030,11 +1030,13 @@ ros2 launch mission_manager demo.launch.py map:=... stations_file:=$DEST \
 ```
 
 - Web laptop hiện chip **Cloud: đã kết nối**. Trạm và bản đồ của robot tự lên web khách.
-- Đơn khách gửi: tab **Vận hành** trên web khách (tài khoản vận hành) → **Duyệt**, hoặc bật
-  **Tự duyệt đơn mới**. Robot nhận tối đa 2 đơn một lúc (1 đang chạy + 1 chờ).
+- Đơn khách gửi hiện trên **web laptop** (mission), thẻ **Đơn từ web khách chờ duyệt**: nhân
+  viên bấm **Duyệt** (đơn vào hàng đợi robot) hoặc **Từ chối** kèm lý do (khách thấy lý do).
+  Web khách không có trang vận hành. Thử không có robot: `fake_robot.py` mở web laptop ở
+  http://localhost:8080 để duyệt (hoặc thêm `--tu-duyet`).
 - Ở trạm: làm như mọi đơn (nút 3 / 4, 👍, giọng nói). Người nhận mở đơn trên điện thoại, đưa
   mã QR trước camera robot hoặc đọc PIN.
-- **Dừng khẩn** trên web khách chỉ là phụ (trễ 1–3 s); nút dừng thật là nút trên robot.
+- Dừng khẩn: nút trên robot hoặc web laptop (web khách không có).
 
 **Chưa có robot:** `python3 cloud/tools/fake_robot.py --env ~/.tb4_mission/cloud.env` (robot
 giả chạy giữa 3 trạm A, B, C, thêm `--verify` để thử QR / PIN).

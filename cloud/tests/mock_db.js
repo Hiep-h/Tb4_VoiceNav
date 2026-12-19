@@ -22,7 +22,7 @@
       trang_thai: 'dang_giao', chi_tiet: null, ly_do: null, robot_id: 'r1', tao_luc: iso(6 * 60e3) },
     { id: 13, nguoi_gui: 'u-binh', ten_nguoi_gui: 'Trần Bình', ten_nguoi_nhan: 'Nguyễn An',
       nguoi_nhan: 'u-an', tram_lay: 'C', tram_giao: 'A', ghi_chu: null,
-      trang_thai: 'cho_duyet', chi_tiet: null, ly_do: null, robot_id: null, tao_luc: iso(60e3) },
+      trang_thai: 'da_xep', chi_tiet: 'Chờ nhân viên duyệt', ly_do: null, robot_id: 'r1', tao_luc: iso(60e3) },
     { id: 9, nguoi_gui: 'u-an', ten_nguoi_gui: 'Nguyễn An', ten_nguoi_nhan: 'chị Hoa (văn phòng khoa)',
       nguoi_nhan: null, tram_lay: 'B', tram_giao: 'C', ghi_chu: null,
       trang_thai: 'da_giao', chi_tiet: null, ly_do: null, robot_id: 'r1', tao_luc: iso(26 * 3600e3) },
@@ -36,7 +36,7 @@
       ['cho_bo_hang', 2.5 * 60e3, 'Chờ kiểm tra hàng (nút 3)'], ['dang_giao', 60e3]],
   };
   const secrets = { 12: { pin: '4829', qr_text: 'TB4:order-a1b2-012:4829' } };
-  let settings = { tu_duyet: false };
+  let settings = { tu_duyet: true };
   let nextId = 20, listener = null;
   const wait = (v, ms = 120) => new Promise(r => setTimeout(() => r(v), ms));
   const clone = v => JSON.parse(JSON.stringify(v));
