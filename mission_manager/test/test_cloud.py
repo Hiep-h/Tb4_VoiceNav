@@ -409,3 +409,66 @@ def test_env_file_refuses_secret_key(tmp_path):
     p.write_text('SUPABASE_URL=https://x.supabase.co\nSUPABASE_KEY=sb_publishable_abc\n'
                  'ROBOT_EMAIL=a\nROBOT_PASSWORD=b\nROBOT_ID=r1\n')
     assert cloud.load_env(str(p))['ROBOT_ID'] == 'r1'
+
+
+def test_status_and_decide_safe_while_cloud_thread_changes_list():
+    """R28.1: the web thread reads pending while the cloud thread adds / removes orders."""
+    import threading
+    sync, fake, bridge, core, clock, logs = make()
+    errors, stop = [], threading.Event()
+
+    def web():
+        while not stop.is_set():
+            try:
+                for o in sync.status()['pending']:
+                    sync.decide(o['id'], False, STAFF)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+
+    t = threading.Thread(target=web)
+    t.start()
+    try:
+        for i in range(1, 300):
+            fake.add_order(i, 'A', 'B')
+            sync.step()
+            if i % 3 == 0:
+                fake.order(i)['trang_thai'] = 'huy'
+    finally:
+        stop.set()
+        t.join()
+    assert not errors
+
+
+def test_pin_written_before_the_state_change():
+    """R28.3: the web reloads the PIN on the orders event, so order_secrets comes first."""
+    sync, fake, bridge, core, clock, _ = make(verify=True)
+    fake.add_order(5)
+    take(sync, 5)
+    sync.step()
+    calls = [u for m, u, j in fake.calls if m in ('POST', 'PATCH')]
+    sec = next(i for i, u in enumerate(calls) if 'order_secrets' in u)
+    first_state = next(i for i, (m, u, j) in enumerate(
+        (x for x in fake.calls if x[0] in ('POST', 'PATCH')))
+        if 'orders?id=eq.5' in u and j and 'trang_thai' in j)
+    assert sec < first_state
+
+
+def test_cancel_while_link_unwritten_cancels_core():
+    """R28.3: link write failed, the customer cancels before the retry: core cancels too."""
+    sync, fake, bridge, core, clock, logs = make()
+    fake.add_order(7, 'A', 'B')
+    real = fake.patch
+
+    def no_link(url, json=None, headers=None, timeout=None):
+        if json and 'delivery_id' in json:
+            return Resp(409, {'message': 'mạng lỗi'})
+        return real(url, json=json, headers=headers, timeout=timeout)
+
+    fake.patch = no_link
+    take(sync, 7)
+    did = core.active
+    assert did and fake.order(7)['delivery_id'] is None
+    fake.order(7)['trang_thai'] = 'huy'
+    clock.t += 60
+    sync.step()
+    assert core.orders[did].state == c.CANCELLED and 7 not in sync._links

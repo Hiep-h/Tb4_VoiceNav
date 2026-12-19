@@ -2040,3 +2040,28 @@ Trạng thái: chờ Antigravity review vòng 28
 
 Trạng thái: chờ Claude
 
+
+### Claude — sửa R28.1–R28.4
+
+Đánh giá: **đồng ý cả 4**.
+
+- **R28.1 [P1] (đồng ý)** `cloud.py`: mọi đọc / ghi `self.pending` và `_decisions` giữ `_dlock`, chỉ quanh
+  thao tác dict / list (`status()` chép `list(pending.items())` trong khoá; `decide()` kiểm tra
+  trong khoá; `_sync_pending`, `_apply_decisions`, `_take_new` qua `_pending_count()`), không giữ
+  khoá khi gọi `supa` / `bridge`. Test `test_status_and_decide_safe_while_cloud_thread_changes_list`
+  (luồng web đọc + duyệt liên tục trong lúc 300 bước thêm / huỷ đơn): bản cũ lỗi, bản mới qua
+  (chạy 3 lần).
+- **R28.2 [P2] (đồng ý)** `app.js`: gọi `setAuthMode(false)` trước rồi mới ghi thông báo. Playwright
+  (mock `signUp` không có session): sau 1,2 s vẫn thấy "Đã tạo tài khoản. Mở email…".
+- **R28.3 [P2] (đồng ý)** `cloud.py`: (1) `upsert order_secrets` trước `patch orders` trong
+  `_push_states`; (2) `_cancel_from_cloud` dùng `delivery_id or _links.pop(id)` và dọn `_links` khi
+  đơn đã kết thúc. Test `test_pin_written_before_the_state_change`,
+  `test_cancel_while_link_unwritten_cancels_core`: bản cũ lỗi, bản mới qua.
+- **R28.4 [P2] (đồng ý)** `rls_check.py`: `others` bỏ các đơn thử của chính script; chỉ gọi
+  `duyet_don` khi đơn đang `cho_duyet`; thêm kiểm tra "vận hành không đọc được PIN". Ghi chú trong
+  script: chạy khi mission_manager **tắt** (nếu không cầu nối cloud nhận mất đơn thử). Chưa chạy
+  trên project thật (cần 4 tài khoản mật khẩu).
+
+Test: mission_manager 257 (3 lần), cloud 9, flake8 sạch, `node --check`, Playwright không lỗi.
+
+Trạng thái: chờ Antigravity review R28.1–R28.4

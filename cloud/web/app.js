@@ -125,9 +125,9 @@ $('#auth-form').addEventListener('submit', async ev => {
         if (!name) { msg.textContent = 'Nhập tên hiển thị'; return; }
         const out = await db.signUp(email, pass, name);
         if (!out.session) {
+          setAuthMode(false);            // first: it clears the message (R28.2)
           msg.className = 'form-msg ok';
           msg.textContent = 'Đã tạo tài khoản. Mở email để xác nhận rồi đăng nhập.';
-          setTimeout(() => setAuthMode(false), 50);
         }
       } else {
         await db.signIn(email, pass);

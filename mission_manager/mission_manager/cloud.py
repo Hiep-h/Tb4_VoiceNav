@@ -177,6 +177,9 @@ class CloudSync:
         self._pins = set()       # cloud order ids whose PIN is written
         self._recovered = False
         self._links = {}         # cloud order id -> delivery_id the core runs, not yet written
+        # pending and _decisions are shared with the web thread (status / decide): every read
+        # and write holds _dlock, only around the dict / list itself, never around supa / bridge
+        # calls (Bridge.snapshot holds bridge.lock and calls status()) (R28.1)
         self.pending = {}        # cloud order id -> row, waiting for approval on the laptop web
         self._decisions = []     # (cloud id, approve, reason, approver label) from the web thread
         self._dlock = threading.Lock()
@@ -187,10 +190,11 @@ class CloudSync:
     def status(self):
         with self._dlock:
             decided = {d[0] for d in self._decisions}
+            rows = list(self.pending.items())
         keys = ('id', 'tram_lay', 'tram_giao', 'ten_nguoi_gui', 'ten_nguoi_nhan', 'ghi_chu',
                 'tao_luc')
         pending = [{k: row.get(k) for k in keys}
-                   for oid, row in self.pending.items() if oid not in decided]
+                   for oid, row in rows if oid not in decided]
         return {'on': True, 'online': self.online, 'error': self.error,
                 'robot_id': self.robot_id, 'pending': pending,
                 'last_ok_s': None if self.last_ok is None else
@@ -204,9 +208,9 @@ class CloudSync:
             oid = int(order_id)
         except (TypeError, ValueError):
             return {'ok': False, 'reason': 'Mã đơn không hợp lệ'}
-        if oid not in self.pending:
-            return {'ok': False, 'reason': f'Đơn web #{oid} không còn chờ duyệt'}
         with self._dlock:
+            if oid not in self.pending:
+                return {'ok': False, 'reason': f'Đơn web #{oid} không còn chờ duyệt'}
             if any(d[0] == oid for d in self._decisions):
                 return {'ok': False, 'reason': f'Đơn web #{oid} đang được xử lý'}
             self._decisions.append((oid, bool(approve), str(reason or '').strip()[:150],
@@ -382,14 +386,20 @@ class CloudSync:
     def _sync_pending(self, mine, prune=True):
         """Taken orders without a core delivery = waiting for approval on the laptop web."""
         live = {r['id']: r for r in mine}
-        for oid in [o for o in self.pending if prune and o not in live]:   # cancelled on cloud
-            del self.pending[oid]
+        with self._dlock:
+            gone = [o for o in self.pending if prune and o not in live]   # cancelled on cloud
+            for oid in gone:
+                del self.pending[oid]
+        for oid in gone:
             self.log(f'Cloud: đơn web #{oid} không còn chờ duyệt (khách huỷ?)')
         for row in mine:
             if row.get('delivery_id') or row['id'] in self._links or row['trang_thai'] != 'da_xep':
                 continue
-            if row['id'] not in self.pending:
-                self.pending[row['id']] = row
+            with self._dlock:
+                new = row['id'] not in self.pending
+                if new:
+                    self.pending[row['id']] = row
+            if new:
                 self.log(f"Cloud: đơn web #{row['id']} {row['tram_lay']} → {row['tram_giao']} "
                          'chờ duyệt trên web laptop')
             if row.get('chi_tiet') != WAIT_TEXT:
@@ -397,11 +407,16 @@ class CloudSync:
                 row['chi_tiet'] = WAIT_TEXT
                 self._sent[row['id']] = ('da_xep', WAIT_TEXT, row.get('ly_do'))
 
+    def _pending_count(self):
+        with self._dlock:
+            return len(self.pending)
+
     def _apply_decisions(self):
         with self._dlock:
             todo, self._decisions = self._decisions, []
         for i, (oid, approve, reason, who) in enumerate(todo):
-            row = self.pending.get(oid)
+            with self._dlock:
+                row = self.pending.get(oid)
             if row is None:
                 continue
             try:
@@ -418,12 +433,13 @@ class CloudSync:
                 # not written: retry next step. An approved order the core already runs is
                 # done (only its link write failed, _links retries that): never create twice
                 done = approve and oid in self._links
-                if done:
-                    self.pending.pop(oid, None)
                 with self._dlock:
+                    if done:
+                        self.pending.pop(oid, None)
                     self._decisions[:0] = todo[i + 1:] if done else todo[i:]
                 raise
-            self.pending.pop(oid, None)
+            with self._dlock:
+                self.pending.pop(oid, None)
 
     def _push_states(self, mine):
         core, secrets = self._core_orders()
@@ -432,6 +448,13 @@ class CloudSync:
             if not did or did not in core or row['trang_thai'] in FINAL:
                 continue
             o = core[did]
+            # PIN first: the web reloads it on the orders change event, so it must exist by
+            # then (else the sender sees the code only at the next state change) (R28.3)
+            if did in secrets and row['id'] not in self._pins:
+                pin, qr = secrets[did]
+                self.supa.upsert('order_secrets', [{'order_id': row['id'], 'pin': pin,
+                                                    'qr_text': qr}], 'order_id')
+                self._pins.add(row['id'])
             state, detail = cloud_state(o)
             reason = None
             if o['state'] in (c.CANCELLED, c.FAILED):
@@ -448,11 +471,6 @@ class CloudSync:
                     data.pop('trang_thai')
                 self.supa.patch('orders', f"id=eq.{row['id']}", data)
                 self._sent[row['id']] = want
-            if did in secrets and row['id'] not in self._pins:
-                pin, qr = secrets[did]
-                self.supa.upsert('order_secrets', [{'order_id': row['id'], 'pin': pin,
-                                                    'qr_text': qr}], 'order_id')
-                self._pins.add(row['id'])
 
     def _cancel_from_cloud(self, mine):
         """Cloud orders of this robot cancelled on the web while the core still runs them."""
@@ -465,16 +483,21 @@ class CloudSync:
                                        '&select=id,trang_thai,delivery_id,ten_nguoi_gui') or []
         core, _ = self._core_orders()
         for row in rows:
-            if row['trang_thai'] == 'huy' and row.get('delivery_id') in core \
-                    and core[row['delivery_id']]['state'] not in CORE_FINAL:
-                self.bridge.request({'intent': c.CANCEL, 'delivery_id': row['delivery_id']},
+            # the link may be unwritten yet (write failed, then the customer cancelled): the
+            # core still runs it under the id kept in _links (R28.3)
+            did = row.get('delivery_id') or self._links.pop(row['id'], None)
+            if row['trang_thai'] in FINAL:
+                self._links.pop(row['id'], None)
+            if row['trang_thai'] == 'huy' and did in core \
+                    and core[did]['state'] not in CORE_FINAL:
+                self.bridge.request({'intent': c.CANCEL, 'delivery_id': did},
                                     self.customer(row))
                 self.log(f"Cloud: đơn {row['id']} bị huỷ trên web")
             self._sent[row['id']] = (row['trang_thai'], None, None)
 
     def _take_new(self):
         """New cloud orders join the approval list (the core is not touched until approved)."""
-        while len(self.pending) < PENDING_MAX:
+        while self._pending_count() < PENDING_MAX:
             got = self.supa.rpc('nhan_don_tiep', {'p_robot': self.robot_id}) or []
             if not got:
                 return

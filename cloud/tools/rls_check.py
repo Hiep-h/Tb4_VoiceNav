@@ -137,10 +137,16 @@ def main(argv=None):
             'orders', {'ten_nguoi_nhan': 'x', 'tram_lay': 'TEST_A', 'tram_giao': 'TEST_B'})))
         check('robot không tự đặt lệnh', denied(robot.patch(
             'robots', f'id=eq.{rid}', {'lenh': 'tiep_tuc'})))
-        others = op.get('orders', 'trang_thai=eq.da_xep&robot_id=is.null&select=id')[1] or []
+        # tu_duyet = true (seed.sql): the test orders are da_xep already; only orders made by
+        # someone else block the robot part (R28.4). Run this with mission_manager OFF, or its
+        # cloud bridge takes the test orders first.
+        waiting = op.get('orders', 'trang_thai=eq.da_xep&robot_id=is.null&select=id')[1] or []
+        others = [o for o in waiting if o['id'] not in made]
         if oid and not others:
-            check('vận hành duyệt được', op.rpc('duyet_don', {'p_id': oid,
-                                                              'p_dong_y': True})[0] < 300)
+            st = (op.get('orders', f'id=eq.{oid}&select=trang_thai')[1] or [{}])[0]
+            if st.get('trang_thai') == 'cho_duyet':
+                check('vận hành duyệt được', op.rpc('duyet_don', {'p_id': oid,
+                                                                  'p_dong_y': True})[0] < 300)
             code, got = robot.rpc('nhan_don_tiep', {'p_robot': rid})
             check('robot nhận đúng đơn đã duyệt', code < 300 and got and got[0]['id'] == oid)
             check('robot ghi được PIN', robot.post('order_secrets', {
@@ -150,6 +156,8 @@ def main(argv=None):
                   == '1234')
             check('B không đọc được PIN đơn của A',
                   b.get('order_secrets', f'order_id=eq.{oid}')[1] == [])
+            check('vận hành không đọc được PIN (chỉ người gửi)',
+                  op.get('order_secrets', f'order_id=eq.{oid}')[1] == [])
             check('robot không đi lùi trạng thái', robot.patch(
                 'orders', f'id=eq.{oid}', {'trang_thai': 'dang_giao'})[0] < 300 and denied(
                 robot.patch('orders', f'id=eq.{oid}', {'trang_thai': 'cho_bo_hang'})))
