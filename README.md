@@ -699,6 +699,7 @@ Kế hoạch: `docs/KE_HOACH_WEB_CLOUD.md`. Cách dựng (Supabase, Cloudflare, 
 | 6 | Link web + mã QR ở đầu README | 0791333 |
 | 7 | Redesign web khách (skill studio:redesign): màu cam tín hiệu, tuyến đường kiểu tuyến xe, tab gạch chân, thanh trên gọn trên điện thoại; kiểm 320–1920 px, sáng / tối, tương phản đo ≥ 5:1 | 487245b |
 | 8 | Web khách **không có trang vận hành**; đơn chờ nhân viên duyệt trên web laptop (thẻ "Đơn từ web khách chờ duyệt") | 9f3f1a9 |
+| 9 | Sửa review Antigravity R28.1–R28.4: khoá danh sách chờ duyệt giữa luồng web và luồng cloud (P1, hết lỗi 500); thông báo "mở email để xác nhận" không bị xoá; ghi PIN trước khi đổi trạng thái đơn; khách huỷ khi mã đơn chưa ghi lên cloud thì robot vẫn huỷ; `rls_check.py` chạy đúng khi tự duyệt (chạy khi mission tắt) | e5ef84c |
 
 Đã thử với robot giả trên laptop Hiệp + điện thoại: đơn đi đủ 4 bước tới "Đã giao xong" (trước bước 8).
 Chưa làm: `rls_check.py` trên project thật; robot thật với `cloud_env`; thử lại luồng duyệt mới trên laptop.
