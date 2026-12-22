@@ -207,10 +207,18 @@
           <span><i class="dot robot"></i>Robot</span><span><i class="dot station"></i>Trạm</span>
           <span><i class="dot target"></i>Đích hiện tại</span><span><i class="dot person"></i>Người</span>
           <span><i class="dot laser"></i>Tia laser</span>
-          <label id="prox-toggle" class="prox-toggle" hidden
+          <label id="plan-toggle" class="layer-toggle" hidden title="Đường Nav2 đang cho robot đi theo">
+            <input type="checkbox" id="chk-plan" checked> Đường đi <i class="plan-line" aria-hidden="true"></i>
+          </label>
+          <label id="costmap-toggle" class="layer-toggle" hidden
+                 title="Costmap toàn cục của Nav2: tường, vật lidar thấy và khoảng cách an toàn quanh chúng">
+            <input type="checkbox" id="chk-costmap" checked> Costmap
+            <i class="cost-ramp costmap" aria-hidden="true"></i><span class="small">xa → sát vật</span>
+          </label>
+          <label id="prox-toggle" class="layer-toggle" hidden
                  title="Lớp proxemics của Nav2: robot đi vòng tránh vùng này quanh người">
             <input type="checkbox" id="chk-prox" checked> Vùng tránh người
-            <i class="prox-ramp" aria-hidden="true"></i><span class="small">thấp → cao</span>
+            <i class="cost-ramp" aria-hidden="true"></i><span class="small">thấp → cao</span>
           </label>
           <span id="match-chip" class="chip" hidden></span>
         </div>

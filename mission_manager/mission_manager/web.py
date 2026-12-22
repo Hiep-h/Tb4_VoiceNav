@@ -381,6 +381,14 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
             raise HTTPException(404, 'Chưa có vùng tránh người')
         return Response(png, media_type='image/png', headers={'Cache-Control': 'no-store'})
 
+    @app.get('/api/costmap.png')
+    def costmap_png(actor: Actor = Depends(current)):
+        """Nav2's global costmap: walls, boxes the laser sees, and the margin around them."""
+        png = bridge.costmap_png()
+        if png is None:
+            raise HTTPException(404, 'Chưa có costmap')
+        return Response(png, media_type='image/png', headers={'Cache-Control': 'no-store'})
+
     @app.get('/api/camera.jpg')
     def camera(actor: Actor = Depends(current)):
         jpg = bridge.camera_jpeg()

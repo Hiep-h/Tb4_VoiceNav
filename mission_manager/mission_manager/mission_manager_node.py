@@ -25,7 +25,7 @@ import time
 import numpy as np
 import rclpy
 import yaml
-from nav_msgs.msg import OccupancyGrid
+from nav_msgs.msg import OccupancyGrid, Path
 from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
@@ -323,19 +323,15 @@ class MissionManagerNode(Node):
         map_qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                              reliability=ReliabilityPolicy.RELIABLE)
         self.create_subscription(OccupancyGrid, R(get('map_topic')), self._on_map, map_qos)
-        # round 26: Nav2's proxemics layer and the people it is drawn around, on the web map
+        # round 26: Nav2's proxemics layer and the people it is drawn around, on the web map;
+        # then its global costmap and the path it follows
+        self._on_grid(R('/proxemics_grid'), map_qos,
+                      self.bridge.set_proxemics_grid, self.bridge.patch_proxemics)
+        self._on_grid(R('/global_costmap/costmap'), map_qos,
+                      self.bridge.set_costmap, self.bridge.patch_costmap)
         self.create_subscription(
-            OccupancyGrid, R('/proxemics_grid'),
-            lambda m: self.bridge.set_proxemics_grid(
-                m.data, m.info.width, m.info.height, m.info.resolution,
-                m.info.origin.position.x, m.info.origin.position.y), map_qos)
-        try:
-            from map_msgs.msg import OccupancyGridUpdate
-            self.create_subscription(
-                OccupancyGridUpdate, R('/proxemics_grid_updates'),
-                lambda m: self.bridge.patch_proxemics(m.x, m.y, m.width, m.height, m.data), 10)
-        except ImportError:                 # no map_msgs: the full grid every 2 s still works
-            pass
+            Path, R('/plan'), lambda m: self.bridge.set_plan(
+                [(p.pose.position.x, p.pose.position.y) for p in m.poses]), 1)
         self.create_subscription(String, R('/proxemics/people'),
                                  self._json(self.bridge.proxemics_people), 10)
         self.create_subscription(String, '/asr_status', self._json(self.bridge.feed_asr_status),
@@ -453,6 +449,20 @@ class MissionManagerNode(Node):
                 return
             handler(payload)
         return callback
+
+    def _on_grid(self, topic, qos, set_grid, patch):
+        """A cost grid and, where map_msgs is installed, its `_updates` topic."""
+        self.create_subscription(
+            OccupancyGrid, topic,
+            lambda m: set_grid(m.data, m.info.width, m.info.height, m.info.resolution,
+                               m.info.origin.position.x, m.info.origin.position.y), qos)
+        try:
+            from map_msgs.msg import OccupancyGridUpdate
+        except ImportError:                 # the full grids still work
+            return
+        self.create_subscription(
+            OccupancyGridUpdate, topic + '_updates',
+            lambda m: patch(m.x, m.y, m.width, m.height, m.data), 10)
 
     def _on_map(self, msg):
         info = msg.info

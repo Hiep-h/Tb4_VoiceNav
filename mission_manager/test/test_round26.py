@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from mission_manager import qrcode_svg
-from mission_manager.bridge import Bridge
+from mission_manager.bridge import COSTMAP_COLORS, PLAN_POINTS, Bridge
 from mission_manager.core import MissionCore
 from mission_manager.auth import Store
 from mission_manager.web import create_app, mobile_url
@@ -166,3 +166,30 @@ def test_pending_relocalize_is_dropped_when_taken_off_the_dock(setup):
     bridge.feed_dock_status(False)           # changed their mind: off the dock again
     bridge.set_kidnap(False)
     assert run.calls == 0
+
+
+def test_costmap_and_plan_on_the_web_map(setup):
+    app, bridge, _ = setup
+    an = client(app, 'an')
+    state = an.get('/api/state').json()
+    assert not state['costmap']['on'] and state['plan'] is None
+    assert an.get('/api/costmap.png').status_code == 404
+    grid = np.full((40, 60), -1, np.int8)                        # unknown: not drawn
+    grid[20:24, 10:16] = 100
+    bridge.set_costmap(grid.ravel().tolist(), 60, 40, 0.05, -1.0, -2.0)
+    snap = an.get('/api/state').json()['costmap']
+    assert snap['on'] and snap['box'] == pytest.approx([-0.5, -1.0, -0.2, -0.8])
+    img = Image.open(io.BytesIO(an.get('/api/costmap.png').content))
+    assert img.size == (6, 4) and img.getpixel((0, 0))[:3] == COSTMAP_COLORS[1]
+    bridge.set_costmap(grid.ravel().tolist(), 60, 40, 0.05, -1.0, -2.0)
+    assert an.get('/api/state').json()['costmap']['v'] == snap['v']      # same: no reload
+    bridge.patch_costmap(30, 20, 1, 1, [50])                     # the laser saw a box
+    assert an.get('/api/state').json()['costmap']['v'] != snap['v']
+
+    bridge.set_plan([(i * 0.05, 1.0) for i in range(1000)])
+    plan = an.get('/api/state').json()['plan']
+    assert len(plan) == PLAN_POINTS and plan[0] == [0.0, 1.0] and plan[-1] == [49.95, 1.0]
+    now = bridge.clock()
+    bridge.clock = lambda: now + 30                              # Nav2 stopped sending
+    state = an.get('/api/state').json()
+    assert not state['costmap']['on'] and state['plan'] is None

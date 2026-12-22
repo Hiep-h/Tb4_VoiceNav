@@ -35,19 +35,96 @@ def occupancy_png(data, width, height):
 
 
 PROX_STALE_S = 5.0           # proxemics_node sends the full grid every 2 s, updates at 4 Hz
+COSTMAP_STALE_S = 10.0       # Nav2 sends its global costmap about once a second
+PLAN_STALE_S = 4.0           # Nav2 plans again about once a second while it drives
+PLAN_POINTS = 150            # enough for a smooth line on the web map
+
+PROX_COLORS = ((245, 179, 1), (217, 45, 32))         # yellow (low) to red (high)
+COSTMAP_COLORS = ((56, 189, 248), (67, 56, 202))     # light blue (low) to indigo (wall)
 
 
-def cost_png(grid):
-    """Proxemics costs (int8, 0..100, row 0 = bottom of the map) -> RGBA PNG bytes:
-    transparent where 0, yellow (low) to red (high), more opaque with the cost."""
+def cost_png(grid, colors=PROX_COLORS):
+    """Costs (int8, 0..100, unknown -1, row 0 = bottom of the map) -> RGBA PNG bytes:
+    transparent where 0 or unknown, from the first to the second colour and more opaque
+    with the cost."""
     cost = np.clip(np.asarray(grid, dtype=np.int16), 0, 100).astype(np.float32) / 100.0
     rgba = np.zeros(cost.shape + (4,), dtype=np.uint8)
-    lo, hi = np.array([245, 179, 1], np.float32), np.array([217, 45, 32], np.float32)
+    lo, hi = np.array(colors[0], np.float32), np.array(colors[1], np.float32)
     rgba[..., :3] = (lo + (hi - lo) * cost[..., None]).astype(np.uint8)
     rgba[..., 3] = (cost * 190).astype(np.uint8)          # fades out at the edge
     buf = io.BytesIO()
     Image.fromarray(np.flipud(rgba), mode='RGBA').save(buf, format='PNG')
     return buf.getvalue()
+
+
+class CostGrid:
+    """One Nav2 cost layer kept for the web map: its non-zero part as an image.
+
+    `v` changes only when the costs do, so the browser does not load the same image again.
+    The caller holds the bridge lock."""
+
+    def __init__(self, stale_s, colors):
+        self.stale_s, self.colors = stale_s, colors
+        self.grid = None
+        self.frame = None             # (resolution, origin x, origin y)
+        self.v = 0
+        self.t = -1e9
+        self._cut = (None, None, None)     # (v, box in map metres, costs in the box)
+        self._png = (None, None)           # (v, bytes)
+
+    def set(self, data, width, height, resolution, origin_x, origin_y, now):
+        grid = np.asarray(data, dtype=np.int8).reshape(height, width)
+        frame = (resolution, origin_x, origin_y)
+        self.t = now
+        if frame != self.frame or not np.array_equal(grid, self.grid):
+            self.grid, self.frame = grid.copy(), frame
+            self.v += 1
+
+    def patch(self, x, y, width, height, data, now):
+        """map_msgs/OccupancyGridUpdate: a window of the grid changed."""
+        g = self.grid
+        if g is None or width <= 0 or height <= 0:
+            return
+        if x < 0 or y < 0 or y + height > g.shape[0] or x + width > g.shape[1]:
+            return
+        new = np.asarray(data, dtype=np.int8).reshape(height, width)
+        self.t = now
+        if not np.array_equal(g[y:y + height, x:x + width], new):
+            g[y:y + height, x:x + width] = new
+            self.v += 1
+
+    def _crop(self):
+        if self._cut[0] != self.v:
+            box = crop = None
+            rows, cols = np.nonzero(self.grid > 0)
+            if len(rows):
+                r0, r1, c0, c1 = rows.min(), rows.max() + 1, cols.min(), cols.max() + 1
+                res, ox, oy = self.frame
+                box = [round(ox + c0 * res, 3), round(oy + r0 * res, 3),
+                       round(ox + c1 * res, 3), round(oy + r1 * res, 3)]
+                crop = self.grid[r0:r1, c0:c1].copy()
+            self._cut = (self.v, box, crop)
+        return self._cut[1:]
+
+    def png(self):
+        if self.grid is None or self._crop()[0] is None:
+            return None
+        if self._png[0] != self.v:
+            self._png = (self.v, cost_png(self._crop()[1], self.colors))
+        return self._png[1]
+
+    def snapshot(self, now):
+        """{'on', 'box': [x0, y0, x1, y1] in map metres, 'v'} for the web."""
+        if self.grid is None or now - self.t > self.stale_s:
+            return {'on': False, 'box': None, 'v': None}
+        return {'on': True, 'box': self._crop()[0], 'v': self.v}
+
+
+def thin_path(points, most=PLAN_POINTS):
+    """At most `most` of the points, evenly spaced, the first and the last always kept."""
+    if len(points) <= most:
+        return points
+    return [points[i] for i in np.linspace(0, len(points) - 1, most).round().astype(int)]
 
 
 def person_world(robot, person):
@@ -113,8 +190,10 @@ class Bridge:
         self.cloud_status = None      # callback() -> dict: cloud orders (cloud.CloudSync)
         self.cloud_decide = None      # callback(order_id, approve, actor, reason) -> dict
         # round 26: Nav2's proxemics layer on the web map (proxemics_node)
-        self._prox = None             # {'grid', 'res', 'ox', 'oy', 'v', 't', 'box', 'png'}
+        self._prox = CostGrid(PROX_STALE_S, PROX_COLORS)
         self._prox_people = None      # ([{x, y, vx, vy}], time)
+        self._costmap = CostGrid(COSTMAP_STALE_S, COSTMAP_COLORS)   # Nav2's global costmap
+        self._plan = ([], -1e9)       # ([[x, y], ...], time): Nav2's path
         self.dock_relocalize = False  # run it by itself when a lifted robot is set on the dock
         self.dock_loc = {'running': False, 'last': None}
         self._was_docked = None
@@ -599,67 +678,53 @@ class Bridge:
                 'speaker_on_robot': use == 'robot' or (use == 'auto' and bool(speaker)),
                 'available': self.on_audio_use is not None}
 
-    def set_proxemics_grid(self, data, width, height, resolution, origin_x, origin_y):
-        grid = np.asarray(data, dtype=np.int8).reshape(height, width)
+    def set_proxemics_grid(self, *grid):
+        """data, width, height, resolution, origin x, origin y."""
         with self.lock:
-            v = self._prox['v'] + 1 if self._prox else 1
-            self._prox = {'grid': grid.copy(), 'res': resolution, 'ox': origin_x,
-                          'oy': origin_y, 'v': v, 't': self.clock(), 'box': None,
-                          'png': None, 'box_v': None}
+            self._prox.set(*grid, self.clock())
 
-    def patch_proxemics(self, x, y, width, height, data):
-        """map_msgs/OccupancyGridUpdate: a window of the grid changed."""
+    def patch_proxemics(self, *window):
+        """x, y, width, height, data."""
         with self.lock:
-            p = self._prox
-            if p is None or width <= 0 or height <= 0:
-                return
-            g = p['grid']
-            if y + height > g.shape[0] or x + width > g.shape[1]:
-                return
-            g[y:y + height, x:x + width] = np.asarray(data, dtype=np.int8).reshape(
-                height, width)
-            p['v'] += 1
-            p['t'] = self.clock()
+            self._prox.patch(*window, self.clock())
+
+    def set_costmap(self, *grid):
+        """Nav2's global costmap, same arguments as set_proxemics_grid."""
+        with self.lock:
+            self._costmap.set(*grid, self.clock())
+
+    def patch_costmap(self, *window):
+        with self.lock:
+            self._costmap.patch(*window, self.clock())
+
+    def set_plan(self, points):
+        """[(x, y), ...] on the map: the path Nav2 follows now."""
+        path = [[round(x, 2), round(y, 2)] for x, y in thin_path(points)]
+        with self.lock:
+            self._plan = (path, self.clock())
 
     def proxemics_people(self, msg):
         if isinstance(msg, dict) and isinstance(msg.get('people'), list):
             with self.lock:
                 self._prox_people = (msg['people'][:20], self.clock())
 
-    def _prox_crop(self):
-        """(box in map metres [x0, y0, x1, y1], png) of the non-zero part; cached."""
-        p = self._prox
-        if p['box_v'] != p['v']:
-            rows, cols = np.nonzero(p['grid'] > 0)
-            if len(rows):
-                r0, r1, c0, c1 = rows.min(), rows.max() + 1, cols.min(), cols.max() + 1
-                p['box'] = [round(p['ox'] + c0 * p['res'], 3), round(p['oy'] + r0 * p['res'], 3),
-                            round(p['ox'] + c1 * p['res'], 3), round(p['oy'] + r1 * p['res'], 3)]
-                p['crop'] = p['grid'][r0:r1, c0:c1].copy()
-            else:
-                p['box'], p['crop'] = None, None
-            p['png'] = None
-            p['box_v'] = p['v']
-        return p['box']
-
     def proxemics_png(self):
         with self.lock:
-            if self._prox is None or self._prox_crop() is None:
-                return None
-            if self._prox['png'] is None:
-                self._prox['png'] = cost_png(self._prox['crop'])
-            return self._prox['png']
+            return self._prox.png()
+
+    def costmap_png(self):
+        with self.lock:
+            return self._costmap.png()
 
     def _proxemics_snapshot(self, now):
-        p = self._prox
-        out = {'on': bool(p) and now - p['t'] <= PROX_STALE_S, 'box': None, 'v': None,
-               'people': []}
-        if out['on']:
-            out['box'] = self._prox_crop()
-            out['v'] = p['v']
+        out = dict(self._prox.snapshot(now), people=[])
         if self._prox_people and now - self._prox_people[1] <= 2.0:
             out['people'] = self._prox_people[0]
         return out
+
+    def _plan_snapshot(self, now):
+        path, t = self._plan
+        return path if now - t <= PLAN_STALE_S and len(path) > 1 else None
 
     def banned_items(self, msg):
         with self.lock:
@@ -818,6 +883,8 @@ class Bridge:
             snap['cloud'] = self.cloud_status() if self.cloud_status else {'on': False}
             snap['robot_audio'] = self._audio_snapshot(now)
             snap['proxemics'] = self._proxemics_snapshot(now)
+            snap['costmap'] = self._costmap.snapshot(now)
+            snap['plan'] = self._plan_snapshot(now)
             snap['dock_localize'] = dict(self.dock_loc,
                                          available=self.on_dock_localize is not None)
             snap['item_teach'] = self.item_teach

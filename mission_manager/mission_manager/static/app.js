@@ -61,10 +61,17 @@ let pollTimer = null;
 let camTimer = null;
 const keys = {};          // last rendered key per list, to keep user edits in selects
 const mapImg = { version: null, img: null };
-// round 26: Nav2's proxemics layer over the map (proxemics_node), on / off per browser
-const proxImg = { version: null, img: null, box: null };
-let proxOn = true;
-try { proxOn = localStorage.getItem('tb4-prox') !== 'off'; } catch (e) { /* private mode */ }
+// Nav2's layers over the map, each on / off per browser: the global costmap, the proxemics
+// costs around people (round 26) and the path Nav2 follows
+const layers = {
+  costmap: { url: '/api/costmap.png', chk: '#chk-costmap', box: '#costmap-toggle' },
+  prox: { url: '/api/proxemics.png', chk: '#chk-prox', box: '#prox-toggle' },
+  plan: { chk: '#chk-plan', box: '#plan-toggle' },
+};
+for (const [name, l] of Object.entries(layers)) {
+  l.on = true;
+  try { l.on = localStorage.getItem(`tb4-${name}`) !== 'off'; } catch (e) { /* private mode */ }
+}
 
 /* ---------- helpers ---------- */
 
@@ -995,22 +1002,36 @@ function drawArrow(ctx, x0, y0, x1, y1, color) {
   ctx.closePath(); ctx.fill(); ctx.lineCap = 'butt';
 }
 
-// the proxemics costs as an image placed on its map box (only the part with people)
-function drawProxemics(ctx, P, scale) {
-  const px = snap.proxemics || {};
-  $('#prox-toggle').hidden = !px.on;
-  if (!px.on || !proxOn || !px.box) return;
-  if (proxImg.version !== px.v) {
-    proxImg.version = px.v;
-    const img = new Image(); const box = px.box;
-    img.onload = () => { proxImg.img = img; proxImg.box = box; drawMap(); };
-    img.src = `/api/proxemics.png?v=${px.v}`;
+// a cost layer as an image placed on its map box (only the part with costs)
+function drawCosts(ctx, P, scale, l, st) {
+  $(l.box).hidden = !(st && st.on);
+  if (!st || !st.on || !l.on || !st.box) return;
+  if (l.version !== st.v) {
+    l.version = st.v;
+    const img = new Image(); const box = st.box;
+    img.onload = () => { l.img = img; l.at = box; drawMap(); };
+    img.src = `${l.url}?v=${st.v}`;
   }
-  if (!proxImg.img || !proxImg.box) return;
-  const [x0, y0, x1, y1] = proxImg.box;
+  if (!l.img) return;
+  const [x0, y0, x1, y1] = l.at;
   const [sx, sy] = P(x0, y1);
   ctx.imageSmoothingEnabled = true;
-  ctx.drawImage(proxImg.img, sx, sy, (x1 - x0) * scale, (y1 - y0) * scale);
+  ctx.drawImage(l.img, sx, sy, (x1 - x0) * scale, (y1 - y0) * scale);
+}
+
+// the path Nav2 follows now; answers false when there is none to draw
+function drawPlan(ctx, P, theme) {
+  const path = snap.plan;
+  if (path) $('#plan-toggle').hidden = false;       // stays once seen: no jumping legend
+  if (!path || !layers.plan.on) return false;
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  path.forEach(([x, y], i) => (i ? ctx.lineTo(...P(x, y)) : ctx.moveTo(...P(x, y))));
+  ctx.strokeStyle = theme.halo; ctx.lineWidth = 6; ctx.stroke();
+  ctx.strokeStyle = '#18a058'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.restore();
+  return true;
 }
 
 function drawMap() {
@@ -1057,7 +1078,8 @@ function drawMap() {
     drawGrid(ctx, P, b, 'rgba(120,130,150,.25)', false, W, H);
   }
   drawScaleBar(ctx, P, b, scale, theme);
-  drawProxemics(ctx, P, scale);
+  drawCosts(ctx, P, scale, layers.costmap, snap.costmap);
+  drawCosts(ctx, P, scale, layers.prox, snap.proxemics);
 
   const a = snap.active;
   // paused / blocked on the way to the pickup: still heading for the source station
@@ -1091,7 +1113,9 @@ function drawMap() {
     }
   }
 
-  if (snap.robot && a && ['TO_PICKUP', 'TO_DROPOFF', 'PAUSED', 'BLOCKED'].includes(a.state)) {
+  // Nav2's own path; without one, a straight dashed line to the station
+  const planned = drawPlan(ctx, P, theme);
+  if (!planned && snap.robot && a && ['TO_PICKUP', 'TO_DROPOFF', 'PAUSED', 'BLOCKED'].includes(a.state)) {
     const t = stations.find(s => s.id === target);
     if (t) {
       ctx.save();
@@ -1245,7 +1269,7 @@ function showParsed(r) {
     await send(req);
   } }, 'Gửi lệnh');
   box.replaceChildren(heard, el('strong', {}, `Hiểu là: ${what}`),
-    r.needs_confirm ? el('span', { class: 'muted small' }, '(chưa chắc, kiểm tra lại)') : null,
+    ...(r.needs_confirm ? [el('span', { class: 'muted small' }, '(chưa chắc, kiểm tra lại)')] : []),
     sendBtn, el('button', { class: 'btn ghost small', onclick: () => { box.hidden = true; } }, 'Bỏ'));
 }
 
@@ -1423,12 +1447,14 @@ $('#btn-audio-test')?.addEventListener('click', async () => {
   } catch (e) { toast(e.message, 'err'); }
 });
 
-$('#chk-prox').checked = proxOn;
-$('#chk-prox').addEventListener('change', (ev) => {
-  proxOn = ev.target.checked;
-  try { localStorage.setItem('tb4-prox', proxOn ? 'on' : 'off'); } catch (e) { /* private mode */ }
-  drawMap();
-});
+for (const [name, l] of Object.entries(layers)) {
+  $(l.chk).checked = l.on;
+  $(l.chk).addEventListener('change', (ev) => {
+    l.on = ev.target.checked;
+    try { localStorage.setItem(`tb4-${name}`, l.on ? 'on' : 'off'); } catch (e) { /* private mode */ }
+    drawMap();
+  });
+}
 
 // round 26: QR that opens the phone page /m (people scan it at the station)
 $('#btn-mobile').addEventListener('click', () => {

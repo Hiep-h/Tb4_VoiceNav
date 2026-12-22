@@ -144,9 +144,11 @@ Web: `POST /api/audio/use {"use"}`, `POST /api/audio/test` (nhân viên trở l�
 | `GET /m`, `GET /api/mobile_qr.svg` | trang / ảnh | — | Trang điện thoại, mã QR mở trang đó |
 | `POST /api/request` | thêm `recipient` | web | Tên người nhận, tối đa 40 ký tự |
 | `GET /api/proxemics.png` | PNG RGBA | web | Phần lưới proxemics có người; vị trí ở `proxemics.box` trong `/api/state` |
+| `/global_costmap/costmap`, `…/costmap_updates`, `/plan` (`/<ns>/…`) | OccupancyGrid / OccupancyGridUpdate / `nav_msgs/Path` | Nav2 → mission_manager | Để web vẽ costmap và đường đi |
+| `GET /api/costmap.png` | PNG RGBA | web | Phần costmap khác 0; vị trí ở `costmap.box` trong `/api/state` |
 | `POST /api/localize/dock` | — | web (nhân viên trở lên) | Chạy `dock_localize` khi robot nằm trên dock |
 
-`/api/state` thêm `proxemics {on, box, v, people}`, `dock_localize {running, last, available}`,
+`/api/state` thêm `proxemics {on, box, v, people}`, `costmap {on, box, v}`, `plan` (`[[x, y], …]` hoặc `null`), `dock_localize {running, last, available}`,
 `inspect_prepare_left`, `mobile_url`, và `pin` của đơn đang chạy / đang chờ (chỉ web, không có
 trong `/delivery/status`).
 
