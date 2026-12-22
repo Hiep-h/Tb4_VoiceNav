@@ -329,6 +329,79 @@ def test_person_close_in_front_blocks_then_robot_continues(mm, clock):
     assert active(mm).state == c.TO_PICKUP and nav_last(mm)['station_id'] == 'A'
 
 
+def stay_blocked(mm, clock, seconds, person=(0.7, 0.0)):
+    for _ in range(int(seconds * 2)):
+        clock.t += 0.5
+        mm.on_persons(persons(person))
+        mm.tick()
+
+
+def test_person_who_stays_is_driven_round(mm, clock):
+    create(mm)
+    mm.on_persons(persons((0.7, 0.0)))
+    mm.pop_outbox()
+    stay_blocked(mm, clock, 9)
+    assert active(mm).state == c.BLOCKED and not mm.pop_outbox()
+    stay_blocked(mm, clock, 1.5)
+    assert active(mm).state == c.TO_PICKUP and nav_last(mm)['station_id'] == 'A'
+    stay_blocked(mm, clock, 3, (0.55, 30.0))      # right beside them: still driving
+    assert active(mm).state == c.TO_PICKUP
+    mm.on_persons(persons((0.45, 0.0)))           # too close: stop
+    assert active(mm).state == c.BLOCKED
+    assert mm.pop_outbox()[-1]['action'] == 'CANCEL'
+    stay_blocked(mm, clock, 20, (0.45, 0.0))      # no room to turn: only waits
+    assert active(mm).state == c.BLOCKED
+
+
+def test_detour_stops_early_for_someone_walking_at_the_robot(mm, clock):
+    create(mm)
+    mm.on_persons(persons((0.7, 0.0)))
+    stay_blocked(mm, clock, 11)
+    assert active(mm).state == c.TO_PICKUP
+    mm.on_persons({'healthy': True, 'persons': [
+        {'distance_m': 1.0, 'bearing_deg': 0.0, 'approaching': True}]})
+    assert active(mm).state == c.BLOCKED
+
+
+def test_usual_stop_distance_is_back_after_the_detour(mm, clock):
+    create(mm)
+    mm.on_persons(persons((0.7, 0.0)))
+    stay_blocked(mm, clock, 11)
+    for _ in range(12):
+        clock.t += 0.5
+        mm.on_persons(persons())
+    mm.on_persons(persons((0.7, 0.0)))
+    assert active(mm).state == c.BLOCKED
+
+
+def test_no_way_round_waits_again_and_keeps_the_order(mm, clock):
+    create(mm)
+    mm.on_persons(persons((0.7, 0.0)))
+    tries = 0
+    for _ in range(400):
+        stay_blocked(mm, clock, 0.5)
+        if active(mm).state == c.TO_PICKUP:
+            tries += 1
+            nav_done(mm, 'FAILED', 'ABORTED')
+            assert active(mm).state == c.BLOCKED
+    assert tries == c.DETOUR_TRIES
+    assert any('cần người hỗ trợ' in text for _, text in active(mm).history)
+    for _ in range(6):
+        clock.t += 0.5
+        mm.on_persons(persons())
+    assert active(mm).state == c.TO_PICKUP
+    nav_done(mm, 'FAILED', 'ABORTED')             # not a detour: fails as before
+    assert mm.active is None
+
+
+def test_detour_can_be_turned_off(clock):
+    mm = MissionCore(['A', 'B'], clock=clock, detour_after_s=0)
+    create(mm)
+    mm.on_persons(persons((0.7, 0.0)))
+    stay_blocked(mm, clock, 60)
+    assert active(mm).state == c.BLOCKED
+
+
 def test_person_far_or_to_the_side_does_not_block(mm):
     create(mm)
     mm.on_persons(persons((2.0, 0.0), (0.5, 80.0), (None, 0.0)))
@@ -1046,6 +1119,7 @@ def test_paused_on_the_way_is_not_a_confirm(mm):
 
 
 def test_blocked_asks_again_tells_staff_and_thanks(mm, clock):
+    mm.detour_after_s = 0                       # only the waiting here
     create(mm)
     mm.speech.clear()
     mm.on_persons(persons((0.6, 5.0)))

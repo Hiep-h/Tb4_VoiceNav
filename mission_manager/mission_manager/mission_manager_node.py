@@ -180,6 +180,8 @@ class MissionManagerNode(Node):
         p('stop_distance_m', 0.8)
         p('approach_stop_distance_m', 1.2)   # person walking towards the robot
         p('stop_bearing_deg', 35.0)
+        p('detour_after_s', 10.0)            # someone stays in the way: drive round (0 = wait)
+        p('detour_stop_distance_m', 0.5)     # ...and stop when closer than this meanwhile
         p('clear_after_s', 2.0)
         p('camera_topic', '/person_detections/image')
         p('camera_rate_hz', 5.0)
@@ -251,6 +253,8 @@ class MissionManagerNode(Node):
             approach_stop_distance_m=float(get('approach_stop_distance_m')),
             stop_bearing_deg=float(get('stop_bearing_deg')),
             clear_after_s=float(get('clear_after_s')),
+            detour_after_s=float(get('detour_after_s')),
+            detour_stop_distance_m=float(get('detour_stop_distance_m')),
             auto_confirm_s=float(get('auto_confirm_s')),
             dock_station=None if str(get('dock_station')).lower() in ('', 'none')
             else get('dock_station'),

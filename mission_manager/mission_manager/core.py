@@ -250,7 +250,7 @@ class MissionCore:
                  dock_when_idle_s=0.0, task_timeout_s=90.0, approach_stop_distance_m=1.2,
                  verify_recipient=False, camera_on_demand=False, complete_on_verify=False,
                  dock_after_delivery=False, dock_after_delivery_s=10.0, inspect_item=False,
-                 inspect_prepare_s=2.0):
+                 inspect_prepare_s=2.0, detour_after_s=10.0, detour_stop_distance_m=0.5):
         if voice_policy not in VOICE_POLICIES:
             raise ValueError(f'voice_policy phải là {VOICE_POLICIES}')
         self.clock = clock
@@ -266,6 +266,10 @@ class MissionCore:
         # of a walking person feels unsafe (never closer than stop_distance_m)
         self.approach_stop_distance_m = max(approach_stop_distance_m, stop_distance_m)
         self.stop_bearing_deg = stop_bearing_deg
+        # someone stands in the way this long: let Nav2 drive round them (0 = only wait),
+        # and stop again when closer than detour_stop_distance_m
+        self.detour_after_s = max(0.0, float(detour_after_s))
+        self.detour_stop_distance_m = min(float(detour_stop_distance_m), stop_distance_m)
         self.clear_after_s = clear_after_s
         self.person_stale_s = person_stale_s
         self.voice_ttl_s = voice_ttl_s
@@ -300,6 +304,10 @@ class MissionCore:
                     'distance_remaining_m': None, 'eta_s': None}
         self.person = {'blocked': False, 'clear_since': None, 'last_seen': None,
                        'nearest': None}
+        # going round someone: 'on' while it lasts, 'clear_since' = nobody close since,
+        # 'order' + 'tries' = how often in this order, 'next_at' = not before
+        self.detour = {'on': False, 'clear_since': None, 'order': None, 'tries': 0,
+                       'next_at': 0.0}
         self.speech = []             # sentences for the robot to say (node -> /tts/say)
         self.spoken = []             # (t, text) last sentences, for the web
         self.estop = False
@@ -1118,6 +1126,7 @@ class MissionCore:
                 self._touch(order)
         elif state == NAV_SUCCEEDED:
             self.nav['request_id'] = None
+            self.detour['on'] = False
             order.navigation_state = NAV_SUCCEEDED
             order.wait_since = self.clock()
             later = f' Robot sẽ đi sau {self.auto_confirm_s:.0f} giây.' \
@@ -1144,6 +1153,9 @@ class MissionCore:
                     self._say(f'Đã tới trạm {order.destination}. Mời nhận hàng.{later}')
         elif state in (NAV_FAILED, NAV_CANCELED):
             self.nav['request_id'] = None
+            if self.detour['on']:
+                self._detour_failed(order)
+                return
             order.navigation_state = state
             self._finish(order, FAILED, 'Điều hướng thất bại: ' + _nav_reason(msg.get('reason')))
 
@@ -1158,15 +1170,20 @@ class MissionCore:
             return
         self.person['last_seen'] = now
         close = None
+        anyone = False
         for p in msg.get('persons') or []:
             d = p.get('distance_m')
             if d is None or abs(p.get('bearing_deg') or 0.0) > self.stop_bearing_deg:
                 continue
             limit = (self.approach_stop_distance_m if p.get('approaching')
                      else self.stop_distance_m)
+            anyone = anyone or d < limit
+            if self.detour['on'] and not p.get('approaching'):
+                limit = self.detour_stop_distance_m       # passing them is the point
             if d < limit and (close is None or d < close['distance_m']):
                 close = p
         self.person['nearest'] = close
+        self._watch_detour(anyone, now)
         if close is not None:
             self.person['clear_since'] = None
             if not self.person['blocked']:
@@ -1197,6 +1214,46 @@ class MissionCore:
         self.person['asked'] = 1
         self._event(order, f"Có người cách {person['distance_m']:.1f} m phía trước, dừng lại")
         self._say('Xin nhường đường cho robot.')
+
+    def _watch_detour(self, anyone, now):
+        """The usual stop distance is back once nobody was close for DETOUR_CLEAR_S."""
+        if not self.detour['on'] or anyone:
+            self.detour['clear_since'] = None
+        elif self.detour['clear_since'] is None:
+            self.detour['clear_since'] = now
+        elif now - self.detour['clear_since'] >= DETOUR_CLEAR_S:
+            self.detour['on'] = False
+
+    def _try_detour(self, order, now):
+        """Someone stays in the way: drive on, Nav2 plans round them. -> started?"""
+        d, near = self.detour, self.person['nearest']
+        if self.detour_after_s <= 0 or now - self.person['blocked_at'] < self.detour_after_s:
+            return False
+        if near is None or near.get('approaching') or \
+                near['distance_m'] < self.detour_stop_distance_m:
+            return False          # leaving, coming closer, or no room left to turn
+        if d['order'] != order.delivery_id:
+            d.update(order=order.delivery_id, tries=0, next_at=0.0)
+        if d['tries'] >= DETOUR_TRIES or now < d['next_at']:
+            return False
+        d.update(on=True, clear_since=None, tries=d['tries'] + 1)
+        self.person.update(blocked=False, clear_since=None)
+        self._event(order, 'Người vẫn đứng chắn: tự tìm đường vòng')
+        self._say('Robot xin phép đi vòng qua bạn.')
+        self._go(order, order.resume_state, now)
+        return True
+
+    def _detour_failed(self, order):
+        """Nav2 found no way round: wait for the person again, the order goes on."""
+        now = self.clock()
+        self.detour.update(on=False, next_at=now + DETOUR_RETRY_S)
+        order.resume_state = order.state
+        order.state = BLOCKED
+        order.navigation_state = NAV_IDLE
+        # blocked_at stays: the staff hear about it by the whole waiting time. Nobody in
+        # view any more: _maybe_clear() sends the robot on as usual
+        self.person.update(blocked=True, clear_since=None)
+        self._event(order, 'Không có lối vòng qua người, chờ họ tránh')
 
     def _maybe_clear(self, now):
         if self.person['clear_since'] is None:
@@ -1353,6 +1410,8 @@ class MissionCore:
                 self.person['asked'] = 3
                 self._event(order, f'Bị chắn đường {waited:.0f} s: cần người hỗ trợ')
                 self._say('Robot bị chắn đường lâu. Đã báo nhân viên.')
+            else:
+                self._try_detour(order, now)
         if self.auto_confirm_s > 0 and order.state in (WAIT_LOADING, WAIT_UNLOADING) and \
                 order.wait_since is not None and self.person['blocked']:
             # someone right at the tray (hands on the goods?): the timer waits until they
@@ -1476,6 +1535,7 @@ class MissionCore:
         self.outbox.append({'request_id': rid, 'action': 'NAVIGATE_TO', 'station_id': station})
 
     def _stop_nav(self):
+        self.detour['on'] = False
         if self.nav['request_id'] is None:
             return
         self._nav_seq += 1
@@ -1665,8 +1725,11 @@ INSPECT_TIMEOUT_S = 14.0  # no answer from item_check_node (incl. inspect_prepar
 INSPECT_PREPARE_S = 2.0   # round 26: button 3 first, then 2 s to hold the goods up
 CAMERA_ON_S = 60.0     # button 4 at a station: camera on for this long
 THANK_EVERY_S = 15.0   # "Cảm ơn bạn" when people make way: at most this often
-BLOCK_ASK_AGAIN_S = 8.0     # still blocked: ask once more
+BLOCK_ASK_AGAIN_S = 5.0     # still blocked: ask once more (before detour_after_s)
 BLOCK_TELL_STAFF_S = 30.0   # still blocked: event on the web for the staff
+DETOUR_TRIES = 3            # ways round people tried per order, then it only waits
+DETOUR_RETRY_S = 20.0       # no way round: try again after this long
+DETOUR_CLEAR_S = 5.0        # nobody close this long: the detour is over
 AUTO_DOCK = 'AUTO'
 DOCK_ID = 'S'
 

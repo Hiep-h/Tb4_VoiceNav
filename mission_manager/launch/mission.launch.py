@@ -30,6 +30,9 @@ def generate_launch_description():
                               description='Dừng khi có người gần hơn (m) phía trước'),
         DeclareLaunchArgument('approach_stop_distance_m', default_value='1.2',
                               description='Người đang đi về phía robot: dừng sớm hơn (m)'),
+        DeclareLaunchArgument('detour_after_s', default_value='10.0',
+                              description='Người đứng chắn quá ngần ấy giây thì tự đi vòng; '
+                                          '0: chỉ đứng chờ'),
         DeclareLaunchArgument('lightring', default_value='true',
                               description='Vòng đèn Create 3 theo trạng thái (đỏ/vàng/xanh)'),
         DeclareLaunchArgument('ssl_certfile', default_value='none',
@@ -109,6 +112,7 @@ def generate_launch_description():
                  'cloud_env': ParameterValue(arg('cloud_env'), value_type=str),
                  'stop_distance_m': arg('stop_distance_m'),
                  'approach_stop_distance_m': arg('approach_stop_distance_m'),
+                 'detour_after_s': ParameterValue(arg('detour_after_s'), value_type=float),
                  'lightring': arg('lightring'),
                  'ssl_certfile': arg('ssl_certfile'),
                  'ssl_keyfile': arg('ssl_keyfile'),

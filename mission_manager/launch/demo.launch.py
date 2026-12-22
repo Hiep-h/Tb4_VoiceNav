@@ -170,6 +170,9 @@ def generate_launch_description():
         DeclareLaunchArgument('sim', default_value='false',
                               description='Nav2 giả trên laptop, không cần robot/map'),
         DeclareLaunchArgument('rviz', default_value='false', description='Mở RViz'),
+        DeclareLaunchArgument('detour_after_s', default_value='10.0',
+                              description='Người đứng chắn quá ngần ấy giây thì robot tự đi '
+                                          'vòng; 0: chỉ đứng chờ'),
         DeclareLaunchArgument('proxemics', default_value='false',
                               description='Robot đi vòng giữ vùng riêng quanh người (lớp '
                                           'proxemics trong costmap Nav2 + proxemics_node)'),
@@ -229,6 +232,7 @@ def generate_launch_description():
             'inspect_item': arg('inspect'),
             'robot_audio': arg('robot_audio'),
             'cloud_env': arg('cloud_env'),
+            'detour_after_s': arg('detour_after_s'),
             'dock_localize': PythonExpression(["'true' if '", arg('localize_on_dock'),
                                                "'.lower() == 'true' and '", arg('sim'),
                                                "'.lower() != 'true' else 'false'"]),
