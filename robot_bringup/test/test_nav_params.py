@@ -135,7 +135,11 @@ def test_proxemics_layer_after_map_layer_in_both_costmaps(data):
     layer = g[nav.PROXEMICS_LAYER]
     assert layer['plugin'] == 'nav2_costmap_2d::StaticLayer'
     assert layer['map_topic'] == '/robot2/proxemics_grid'
-    assert layer['trinary_costmap'] is False and layer['use_maximum'] is True
+    assert layer['trinary_costmap'] is False
+    # Humble reads use_maximum from the costmap node; in the layer's section it does nothing
+    # and the proxemics grid wipes the walls of the map
+    assert g['use_maximum'] is True and loc['use_maximum'] is True
+    assert 'use_maximum' not in layer
     assert layer['subscribe_to_updates'] is True
     nav.add_proxemics(data)                       # twice: not inserted again
     assert g['plugins'].count(nav.PROXEMICS_LAYER) == 1

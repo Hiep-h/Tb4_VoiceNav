@@ -236,7 +236,7 @@ mission_manager xử lý như nút 3/4 trên robot; nhật ký ghi kênh `GESTUR
   - do `proxemics_node` phát; cùng kích thước, độ phân giải và gốc với `/map`;
   - giá trị 0..100: 100 là thân người, 1..99 là vùng riêng (càng gần càng cao);
   - cả lưới gửi lại mỗi 2 s. Giữa hai lần đó, chỉ phần đổi được gửi trên `/proxemics_grid_updates` (`map_msgs/OccupancyGridUpdate`);
-  - Nav2 đọc qua lớp `proxemics_layer` (StaticLayer, `trinary_costmap: false`, `use_maximum: true`).
+  - Nav2 đọc qua lớp `proxemics_layer` (StaticLayer, `trinary_costmap: false`); `use_maximum: true` đặt ở cấp costmap, vì Humble không đọc nó trong mục của lớp.
 - `/sim/people` (`std_msgs/String` JSON), chỉ có khi chạy mô phỏng (`sim_people`):
   - vị trí thật của người ảo trên map: `{"stamp": t, "people": [{"id", "name", "x", "y", "vx", "vy"}]}`;
   - `sim_people` cũng phát `/person_detections` đúng định dạng ở trên, với `"source": "sim"`.
