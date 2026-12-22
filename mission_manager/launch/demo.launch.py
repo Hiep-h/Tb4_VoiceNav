@@ -173,7 +173,7 @@ def generate_launch_description():
         DeclareLaunchArgument('detour_after_s', default_value='10.0',
                               description='Người đứng chắn quá ngần ấy giây thì robot tự đi '
                                           'vòng; 0: chỉ đứng chờ'),
-        DeclareLaunchArgument('proxemics', default_value='false',
+        DeclareLaunchArgument('proxemics', default_value='true',
                               description='Robot đi vòng giữ vùng riêng quanh người (lớp '
                                           'proxemics trong costmap Nav2 + proxemics_node)'),
         DeclareLaunchArgument('use_sim_time', default_value='false',

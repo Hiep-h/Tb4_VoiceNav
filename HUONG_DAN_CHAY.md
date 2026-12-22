@@ -993,7 +993,7 @@ Không muốn dùng dịch vụ nền: bỏ `setup`, dùng `copy ubuntu@<IP>` r�
 
 Điện thoại nhớ đơn mình vừa gửi. Người nhận chưa gửi đơn nào thì thấy đơn robot đang chạy.
 
-**Vùng tránh người trên bản đồ web** (khi `proxemics:=true`): quanh mỗi người có vùng màu vàng →
+**Vùng tránh người trên bản đồ web** (bật sẵn, tắt bằng `proxemics:=false`): quanh mỗi người có vùng màu vàng →
 đỏ, đúng lớp chi phí Nav2 đang dùng (`/proxemics_grid`). Người hiện bằng biểu tượng người + khoảng
 cách; người đang đi có mũi tên hướng đi. Ô **Vùng tránh người** dưới bản đồ để bật / tắt khi chụp
 báo cáo (trình duyệt nhớ lựa chọn).
