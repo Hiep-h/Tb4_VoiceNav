@@ -175,13 +175,17 @@ def add_proxemics(data, topic='/proxemics_grid'):
             'map_topic': topic,
             'map_subscribe_transient_local': True,
             'subscribe_to_updates': True,
-            'trinary_costmap': False,     # keep 1..99 as graded costs, not free/lethal
         }
-        # Over the map: never lowers a wall. Humble's StaticLayer reads this one from the
-        # costmap node, not from the layer's section; there it is ignored and the grid
-        # replaces the map (every wall the lidar does not see right now is gone).
+        # Humble's StaticLayer reads these two from the costmap node, not from the layer's
+        # section, where they are ignored.
+        # Over the map: never lowers a wall; without it the grid replaces the map (every wall
+        # the lidar does not see right now is gone).
         cfg['use_maximum'] = True
-        changed.append(f'{costmap}.plugins += {PROXEMICS_LAYER} ({topic}), use_maximum')
+        # Keep 1..99 as graded costs; without it all of them become free and only the lethal
+        # core is left, so Nav2 passes people as if the layer were off. /map itself only has
+        # 0, 100 and unknown, so it stays as it is.
+        cfg['trinary_costmap'] = False
+        changed.append(f'{costmap}.plugins += {PROXEMICS_LAYER} ({topic}), use_maximum, graded')
     return changed
 
 

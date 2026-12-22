@@ -9,7 +9,7 @@ person, longer in front of someone who walks (where they are going), shorter beh
 A person who stands has no heading: a circle of σ_side. Inside body_radius the cell is
 lethal (100): the robot never drives through the person. The result is an
 OccupancyGrid-like array (0..100) with exactly the /map geometry, so Nav2's StaticLayer
-(trinary_costmap: false; use_maximum: true on the costmap itself) can lay it over the
+(trinary_costmap: false and use_maximum: true on the costmap itself) can lay it over the
 map: the planner goes round people with room to spare instead of driving at them and braking.
 
 References: Hall 1966 (zones); Kirby et al. 2009 (asymmetric Gaussian social cost);
