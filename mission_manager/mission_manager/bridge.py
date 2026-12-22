@@ -18,6 +18,7 @@ import numpy as np
 from PIL import Image
 
 from mission_manager import hmi
+from mission_manager.costmap_people import WALL_CELLS, PeopleCells, grown
 from mission_manager.core import SYSTEM, VOICE, Actor
 
 
@@ -41,16 +42,20 @@ PLAN_POINTS = 150            # enough for a smooth line on the web map
 
 PROX_COLORS = ((245, 179, 1), (217, 45, 32))         # yellow (low) to red (high)
 COSTMAP_COLORS = ((56, 189, 248), (67, 56, 202))     # light blue (low) to indigo (wall)
+PERSON_COLORS = ((252, 165, 165), (200, 20, 20))     # the same for people: light to deep red
 
 
-def cost_png(grid, colors=PROX_COLORS):
+def cost_png(grid, colors=PROX_COLORS, people=None):
     """Costs (int8, 0..100, unknown -1, row 0 = bottom of the map) -> RGBA PNG bytes:
     transparent where 0 or unknown, from the first to the second colour and more opaque
-    with the cost."""
+    with the cost. Cells in the mask `people` get PERSON_COLORS."""
     cost = np.clip(np.asarray(grid, dtype=np.int16), 0, 100).astype(np.float32) / 100.0
     rgba = np.zeros(cost.shape + (4,), dtype=np.uint8)
     lo, hi = np.array(colors[0], np.float32), np.array(colors[1], np.float32)
     rgba[..., :3] = (lo + (hi - lo) * cost[..., None]).astype(np.uint8)
+    if people is not None and people.any():
+        lo, hi = np.array(PERSON_COLORS, np.float32)
+        rgba[people, :3] = (lo + (hi - lo) * cost[people][:, None]).astype(np.uint8)
     rgba[..., 3] = (cost * 190).astype(np.uint8)          # fades out at the edge
     buf = io.BytesIO()
     Image.fromarray(np.flipud(rgba), mode='RGBA').save(buf, format='PNG')
@@ -69,7 +74,7 @@ class CostGrid:
         self.frame = None             # (resolution, origin x, origin y)
         self.v = 0
         self.t = -1e9
-        self._cut = (None, None, None)     # (v, box in map metres, costs in the box)
+        self._cut = (None, None, None)     # (v, box in map metres, the box as slices)
         self._png = (None, None)           # (v, bytes)
 
     def set(self, data, width, height, resolution, origin_x, origin_y, now):
@@ -95,22 +100,25 @@ class CostGrid:
 
     def _crop(self):
         if self._cut[0] != self.v:
-            box = crop = None
+            box = part = None
             rows, cols = np.nonzero(self.grid > 0)
             if len(rows):
                 r0, r1, c0, c1 = rows.min(), rows.max() + 1, cols.min(), cols.max() + 1
                 res, ox, oy = self.frame
                 box = [round(ox + c0 * res, 3), round(oy + r0 * res, 3),
                        round(ox + c1 * res, 3), round(oy + r1 * res, 3)]
-                crop = self.grid[r0:r1, c0:c1].copy()
-            self._cut = (self.v, box, crop)
+                part = (slice(r0, r1), slice(c0, c1))
+            self._cut = (self.v, box, part)
         return self._cut[1:]
 
-    def png(self):
+    def png(self, people=None):
+        """people: callback(grid) -> mask of the cells to draw as people."""
         if self.grid is None or self._crop()[0] is None:
             return None
         if self._png[0] != self.v:
-            self._png = (self.v, cost_png(self._crop()[1], self.colors))
+            part = self._crop()[1]
+            mask = people(self.grid)[part] if people else None
+            self._png = (self.v, cost_png(self.grid[part], self.colors, mask))
         return self._png[1]
 
     def snapshot(self, now):
@@ -193,6 +201,9 @@ class Bridge:
         self._prox = CostGrid(PROX_STALE_S, PROX_COLORS)
         self._prox_people = None      # ([{x, y, vx, vy}], time)
         self._costmap = CostGrid(COSTMAP_STALE_S, COSTMAP_COLORS)   # Nav2's global costmap
+        self._costmap_people = PeopleCells()
+        self._sim_people = ([], -1e9)      # ([(x, y)], time): simulation only
+        self._walls = None            # mask of the map's walls, a little grown
         self._plan = ([], -1e9)       # ([[x, y], ...], time): Nav2's path
         self.dock_relocalize = False  # run it by itself when a lifted robot is set on the dock
         self.dock_loc = {'running': False, 'last': None}
@@ -692,10 +703,34 @@ class Bridge:
         """Nav2's global costmap, same arguments as set_proxemics_grid."""
         with self.lock:
             self._costmap.set(*grid, self.clock())
+            self._mark_people()
 
     def patch_costmap(self, *window):
         with self.lock:
             self._costmap.patch(*window, self.clock())
+            self._mark_people()
+
+    def sim_people(self, msg):
+        """/sim/people, everyone's true position: only to colour the costmap on the web, so
+        a person behind the simulated robot is red too. Does not reach the robot's behaviour."""
+        if isinstance(msg, dict) and isinstance(msg.get('people'), list):
+            with self.lock:
+                self._sim_people = ([(p['x'], p['y']) for p in msg['people']], self.clock())
+
+    def _mark_people(self):
+        c, now = self._costmap, self.clock()
+        if c.grid is None:
+            return
+        people = []
+        if now - self.seen.get('person', -1e9) <= 2.0:
+            for p in (self.persons or {}).get('persons') or []:
+                at = person_world(self.robot, p)
+                if at:
+                    people.append((at['x'], at['y']))
+        if now - self._sim_people[1] <= 2.0:
+            people += self._sim_people[0]
+        if self._costmap_people.update(c.grid, c.frame, people, self._walls, now):
+            c.v += 1
 
     def set_plan(self, points):
         """[(x, y), ...] on the map: the path Nav2 follows now."""
@@ -714,7 +749,7 @@ class Bridge:
 
     def costmap_png(self):
         with self.lock:
-            return self._costmap.png()
+            return self._costmap.png(self._costmap_people.mask)
 
     def _proxemics_snapshot(self, now):
         out = dict(self._prox.snapshot(now), people=[])
@@ -808,7 +843,9 @@ class Bridge:
 
     def set_map(self, data, width, height, resolution, origin_x, origin_y):
         png = occupancy_png(data, width, height)
+        walls = grown(np.asarray(data, dtype=np.int8).reshape(height, width) >= 65, WALL_CELLS)
         with self.lock:
+            self._walls = walls
             self.seen['map'] = self.clock()
             version = (self.map_meta or {}).get('version', 0) + 1
             self.map_meta = {'width': width, 'height': height, 'resolution': resolution,

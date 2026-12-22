@@ -334,6 +334,7 @@ class MissionManagerNode(Node):
                 [(p.pose.position.x, p.pose.position.y) for p in m.poses]), 1)
         self.create_subscription(String, R('/proxemics/people'),
                                  self._json(self.bridge.proxemics_people), 10)
+        self.create_subscription(String, '/sim/people', self._json(self.bridge.sim_people), 10)
         self.create_subscription(String, '/asr_status', self._json(self.bridge.feed_asr_status),
                                  10)
         # the robot's wifi IP, as on its screen (TurtleBot 4 publishes <ns>/ip)

@@ -241,6 +241,7 @@ mission_manager xử lý như nút 3/4 trên robot; nhật ký ghi kênh `GESTUR
   - Nav2 đọc qua lớp `proxemics_layer` (StaticLayer, `trinary_costmap: false`); `use_maximum: true` đặt ở cấp costmap, vì Humble không đọc nó trong mục của lớp.
 - `/sim/people` (`std_msgs/String` JSON), chỉ có khi chạy mô phỏng (`sim_people`):
   - vị trí thật của người ảo trên map: `{"stamp": t, "people": [{"id", "name", "x", "y", "vx", "vy"}]}`;
+  - mission_manager chỉ dùng để tô đỏ người trên costmap ở web;
   - `sim_people` cũng phát `/person_detections` đúng định dạng ở trên, với `"source": "sim"`.
 
 ## `/hri/camera_mode` (thêm ở vòng 20, nội bộ của dự án)
