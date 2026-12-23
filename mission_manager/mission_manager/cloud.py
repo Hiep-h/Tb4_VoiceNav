@@ -36,6 +36,9 @@ WAIT_TEXT = 'Chờ nhân viên duyệt'
 STAFF = (c.ADMIN, c.OPERATOR, c.SYSTEM)
 HEARTBEAT_S = 2.0
 BACKOFF_S = (5.0, 10.0, 30.0)
+SETTINGS_S = 30.0        # look at settings.tu_duyet this often
+HELD_TEXT = ('Cloud đang giữ đơn mới lại (settings.tu_duyet = false), web này không thấy. '
+             'Chạy trong SQL Editor: update public.settings set tu_duyet = true where id = 1;')
 DOCK_ID = 'S'
 
 
@@ -182,6 +185,8 @@ class CloudSync:
         # calls (Bridge.snapshot holds bridge.lock and calls status()) (R28.1)
         self.pending = {}        # cloud order id -> row, waiting for approval on the laptop web
         self._decisions = []     # (cloud id, approve, reason, approver label) from the web thread
+        self.held = False        # settings.tu_duyet is off: new orders never get here
+        self._settings_at = None
         self._dlock = threading.Lock()
         self.actor_op = c.Actor('web cloud (vận hành)', c.OPERATOR, 'CLOUD')
 
@@ -196,6 +201,7 @@ class CloudSync:
         pending = [{k: row.get(k) for k in keys}
                    for oid, row in rows if oid not in decided]
         return {'on': True, 'online': self.online, 'error': self.error,
+                'warning': HELD_TEXT if self.held else None,
                 'robot_id': self.robot_id, 'pending': pending,
                 'last_ok_s': None if self.last_ok is None else
                 round(self.clock() - self.last_ok, 1)}
@@ -243,6 +249,7 @@ class CloudSync:
             self._push_states(mine)
             self._cancel_from_cloud(mine)
             self._take_new()
+            self._check_held(now)
         except CloudError as exc:
             self._fails += 1
             self._retry_at = now + BACKOFF_S[min(self._fails, len(BACKOFF_S)) - 1]
@@ -495,6 +502,17 @@ class CloudSync:
                 self.log(f"Cloud: đơn {row['id']} bị huỷ trên web")
             self._sent[row['id']] = (row['trang_thai'], None, None)
 
+    def _check_held(self, now):
+        """tu_duyet off = orders stay at cho_duyet, which nhan_don_tiep never hands out."""
+        if self._settings_at is not None and now - self._settings_at < SETTINGS_S:
+            return
+        rows = self.supa.get('settings', 'id=eq.1&select=tu_duyet') or []
+        self._settings_at = now
+        held = bool(rows) and rows[0].get('tu_duyet') is False
+        if held and not self.held:
+            self.log(f'Cloud: {HELD_TEXT}')
+        self.held = held
+
     def _take_new(self):
         """New cloud orders join the approval list (the core is not touched until approved)."""
         while self._pending_count() < PENDING_MAX:
@@ -512,5 +530,6 @@ def run_forever(sync, stop, period=1.0):
         try:
             sync.step()
         except Exception as exc:  # noqa: BLE001 - never kill the thread
+            sync.online, sync.error = False, f'Lỗi: {exc}'[:200]     # not hidden on the web
             sync.log(f'Cloud: lỗi không lường trước: {exc}')
         stop.wait(period)

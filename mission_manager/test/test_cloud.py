@@ -52,7 +52,8 @@ class FakeSupabase:
     def __init__(self):
         self.down = False
         self.tables = {'robots': [{'id': 'r1', 'lenh': None, 'trang_thai': 'offline'}],
-                       'stations': [], 'maps': [], 'orders': [], 'order_secrets': []}
+                       'stations': [], 'maps': [], 'orders': [], 'order_secrets': [],
+                       'settings': [{'id': 1, 'tu_duyet': True}]}
         self.uploads = {}
         self.calls = []
         self.logins = 0
@@ -472,3 +473,29 @@ def test_cancel_while_link_unwritten_cancels_core():
     clock.t += 60
     sync.step()
     assert core.orders[did].state == c.CANCELLED and 7 not in sync._links
+
+
+def test_says_when_the_cloud_holds_new_orders_back():
+    sync, fake = make()[:2]
+    fake.tables['settings'][0]['tu_duyet'] = False
+    fake.add_order(1, state='cho_duyet')
+    assert sync.step() and sync.status()['pending'] == []
+    assert 'tu_duyet' in sync.status()['warning'] and sync.status()['online']
+    fake.tables['settings'][0]['tu_duyet'] = True
+    sync._settings_at = None               # 30 s later
+    sync.step()
+    assert sync.status()['warning'] is None
+
+
+def test_unexpected_error_shows_on_the_web():
+    import threading
+    sync = make()[0]
+    stop = threading.Event()
+    sync.log = lambda text: stop.set()
+
+    def broken():
+        raise KeyError('x')
+    sync.step = broken
+    sync.online = True
+    cloud.run_forever(sync, stop, period=0)
+    assert not sync.status()['online'] and 'x' in sync.status()['error']

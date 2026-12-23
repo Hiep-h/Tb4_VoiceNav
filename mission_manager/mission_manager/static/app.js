@@ -693,8 +693,9 @@ function renderLocalize() {
   const cl = snap.cloud || {};
   $('#cloud-chip').hidden = !cl.on;
   if (cl.on) {
-    $('#cloud-chip').textContent = cl.online ? 'Cloud: đã kết nối' : 'Cloud: mất kết nối';
-    $('#cloud-chip').title = cl.error || `Robot ${cl.robot_id || ''} nhận đơn từ web khách`;
+    $('#cloud-chip').textContent = !cl.online ? 'Cloud: mất kết nối'
+      : cl.warning ? 'Cloud: đang giữ đơn' : 'Cloud: đã kết nối';
+    $('#cloud-chip').title = cl.error || cl.warning || `Robot ${cl.robot_id || ''} nhận đơn từ web khách`;
   }
   const bad = snap.nav2 && snap.nav2 !== 'active';
   $('#nav2-banner').hidden = !bad;
