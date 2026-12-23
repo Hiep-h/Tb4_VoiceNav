@@ -353,6 +353,22 @@ def test_person_who_stays_is_driven_round(mm, clock):
     assert active(mm).state == c.BLOCKED
 
 
+def test_order_starting_with_someone_in_front_waits_from_now(mm, clock):
+    create(mm)
+    mm.on_persons(persons((0.7, 0.0)))            # a block long ago
+    mm.handle({'intent': 'CANCEL'}, ADMIN)
+    clock.t += 771
+    mm.on_persons(persons((0.7, 0.0)))            # the staff stand at the robot
+    create(mm)
+    assert active(mm).state == c.BLOCKED
+    mm.pop_outbox()
+    stay_blocked(mm, clock, 9)
+    assert active(mm).state == c.BLOCKED and not mm.pop_outbox()
+    assert not any('Bị chắn đường' in text for _, text in mm.events)
+    stay_blocked(mm, clock, 1.5)
+    assert active(mm).state == c.TO_PICKUP        # then round them as usual
+
+
 def test_detour_stops_early_for_someone_walking_at_the_robot(mm, clock):
     create(mm)
     mm.on_persons(persons((0.7, 0.0)))

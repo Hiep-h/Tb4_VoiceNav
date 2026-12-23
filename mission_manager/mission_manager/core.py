@@ -1520,6 +1520,10 @@ class MissionCore:
             if self.person['blocked'] and self.stop_on_person:
                 order.resume_state = state
                 order.state = BLOCKED
+                # the wait starts now: the time of an earlier block made the robot say
+                # "blocked for 771 s" and drive round the person at once (23/12)
+                self.person.update(blocked_at=now, asked=1)
+                self._say('Xin nhường đường cho robot.')
                 self._touch(order)
             else:
                 self._go(order, state, now)
