@@ -1,6 +1,7 @@
 """Teach banned items on a laptop webcam, no robot, no ROS (round 27):
 
     ros2 run voice_person_perception item_teach                       # webcam 0
+    ros2 run voice_person_perception item_teach --auto "Bật lửa" "Pin"  # no keys, no mouse
     python3 -m voice_person_perception.item_teach --camera 2 --name "Bật lửa"
     ros2 run voice_person_perception item_teach --export              # only write the pack
     ros2 run voice_person_perception item_teach --remove "Bật lửa"    # drop it, write the pack
@@ -9,6 +10,9 @@ The robot checks goods on the OAK-D 250x250 preview (the centre square of its ca
 tool cuts the webcam picture the same way (centre square -> 250x250), so samples look like
 what the robot will see. The square is drawn on the webcam picture: hold the object inside
 it, 25-40 cm away.
+
+--auto: hold the object in the small box, follow the text on the screen; pictures are taken,
+measured, kept or refused by themselves (item_auto.py), then the pack is written.
 
 Keys (in the window):
     Space    take a picture -> drag the mouse around the object (only that part is kept),
@@ -30,7 +34,10 @@ voice_person_perception/config/banned_items.npz of this source tree (or --export
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import textwrap
+import time
 import unicodedata
 
 import numpy as np
@@ -50,7 +57,7 @@ def ascii_text(text):
 def repo_pack_path(start=__file__):
     """config/banned_items.npz of the source tree this file is in, else of the usual
     workspace, else ./banned_items.npz."""
-    here = os.path.dirname(os.path.dirname(os.path.abspath(start)))
+    here = os.path.dirname(os.path.dirname(os.path.realpath(start)))
     candidates = [os.path.join(here, 'config'),
                   os.path.expanduser('~/ros2_ws/src/tb4_voicenav/voice_person_perception/config')]
     for folder in candidates:
@@ -210,6 +217,74 @@ def draw(cv2, frame, square, teacher, found, coco):
     return np.vstack([canvas, bar])
 
 
+def draw_auto(cv2, square, auto):
+    """The square x2, turned like a mirror, with the box and what to do now."""
+    from voice_person_perception import item_auto as ia
+    big = 250 * SHOW
+    view = cv2.resize(square, (big, big), interpolation=cv2.INTER_CUBIC)[:, ::-1].copy()
+    x, y, w, h = (v * SHOW for v in ia.box_of())
+    colour = {'mau': (0, 200, 255), 'thu': (255, 160, 60)}.get(auto.phase, (170, 170, 170))
+    cv2.rectangle(view, (x, y), (x + w, y + h), colour, 3)
+    bar = np.full((140, big, 3), 32, np.uint8)
+    head = f'{ascii_text(auto.name)}: {auto.saved}/{auto.want + auto.extra} mau'
+    cv2.putText(bar, head, (10, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (230, 230, 230), 1)
+    lines = textwrap.wrap(ascii_text(auto.say), 42)
+    for row, line in enumerate(lines[:4]):
+        cv2.putText(bar, line, (10, 56 + 25 * row), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
+                    (0, 200, 255), 1)
+    return np.vstack([view, bar])
+
+
+def run_auto(cv2, cap, lib, names, want, export_path, report_path, show=True,
+             clock=time.monotonic):
+    """Teach `names` one after the other, export the pack. -> the report (also a file, so
+    that someone else can read how it went)."""
+    from voice_person_perception import item_auto as ia
+    report = {'items': [], 'log': [], 'exported': None}
+
+    def log(text):
+        report['log'].append(text)
+        print(text, flush=True)
+
+    def write():
+        path = os.path.expanduser(report_path)
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(report, f, ensure_ascii=False, indent=1)
+
+    stopped = False
+    for name in names:
+        log(f'== {name}')
+        auto, said, going = ia.AutoTeacher(lib, name, want, log), None, True
+        while going and not stopped:
+            ok, frame = cap.read()
+            if not ok:
+                log('Mất ảnh từ webcam')
+                stopped = True
+                break
+            square = ic.crop_robot_frame(frame)
+            going = auto.step(square, clock())
+            if auto.say != said:
+                said = auto.say
+                print(f'   >> {said}', flush=True)
+                write()
+            if show:
+                cv2.imshow(WINDOW, draw_auto(cv2, square, auto))
+                if cv2.waitKey(15) & 0xFF in (ord('q'), 27):
+                    log('Dừng theo phím Q')
+                    stopped = True
+        if auto.result:
+            report['items'].append(auto.result)
+        write()
+        if stopped:
+            break
+    if any(r['ok'] for r in report['items']):
+        info = Teacher(lib, export_path=export_path, log=log).export()
+        report['exported'] = export_path if info else None
+        write()
+    return report
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Dạy vật cấm bằng webcam laptop (khung 250x250)')
     ap.add_argument('--camera', type=int, default=0)
@@ -224,6 +299,12 @@ def main(argv=None):
                     help='không khoanh bằng chuột: tách vật bằng ảnh nền (B) / giữa ảnh')
     ap.add_argument('--remove', action='append', default=[], metavar='TÊN',
                     help='bỏ vật khỏi gói (và khỏi máy này) rồi xuất lại gói; lặp được')
+    ap.add_argument('--auto', nargs='*', default=None, metavar='TÊN',
+                    help='tự chụp, tự lọc ảnh và tự thử: chỉ cần đưa vật vào ô vuông; '
+                         'nhiều tên = dạy lần lượt')
+    ap.add_argument('--samples', type=int, default=5, help='số mẫu mỗi vật khi --auto')
+    ap.add_argument('--report', default='~/.tb4_mission/item_teach_report.json',
+                    help='--auto: ghi thông số và kết quả ra file này')
     args = ap.parse_args(argv)
 
     out = repo_pack_path()
@@ -243,6 +324,19 @@ def main(argv=None):
     cap = cv2.VideoCapture(args.camera)
     if not cap.isOpened():
         raise SystemExit(f'Không mở được camera {args.camera}')
+    if args.auto is not None:
+        names = [' '.join(n.split())[:40] for n in args.auto] or [args.name or ' '.join(
+            input('Tên vật cấm (vd. Bật lửa): ').split())[:40]]
+        bad = [n for n in names if lib._folder(n)[0] is None]
+        if bad:
+            raise SystemExit(f'Tên vật không hợp lệ: {bad}')
+        try:
+            report = run_auto(cv2, cap, lib, names, max(1, args.samples), out, args.report)
+        finally:
+            cap.release()
+            cv2.destroyAllWindows()
+        done = [r['name'] for r in report['items'] if r['ok']]
+        raise SystemExit(0 if len(done) == len(names) else 1)
     teacher = Teacher(lib, args.name, export_path=out,
                       select_box=None if args.no_box else (lambda sq: drag_box(cv2, sq)))
     if not teacher.name:
