@@ -236,6 +236,23 @@ def test_answers_and_confirming_by_voice(text, intent):
     assert say(text).intent == intent
 
 
+@pytest.mark.parametrize('text, intent', [
+    ('xác nhận đơn', 'YES'), ('xác nhận đơn hàng nhé', 'YES'), ('xac nhan don', 'YES'),
+    ('đã xác nhận', 'YES'),
+    ('đã đặt hàng', 'CONFIRM_LOADED'), ('xác nhận đã đặt hàng', 'CONFIRM_LOADED'),
+    ('da dat hang', 'CONFIRM_LOADED'), ('đã nhận đơn', 'CONFIRM_UNLOADED'),
+    ('tôi đã nhận đơn rồi', 'CONFIRM_UNLOADED'),
+    ('xác nhận nhận hàng', 'CONFIRM_UNLOADED'), ('xác nhận lấy hàng', 'CONFIRM_UNLOADED'),
+    # with a station it is still an order
+    ('tôi đã đặt hàng từ trạm A đến trạm B', 'CREATE_DELIVERY'),
+    ('xác nhận lấy hàng ở trạm A giao tới trạm B', 'CREATE_DELIVERY'),
+    # not done yet
+    ('chưa nhận đơn', 'UNKNOWN'), ('chưa đặt hàng', 'UNKNOWN'),
+])
+def test_other_ways_of_confirming(text, intent):
+    assert say(text).intent == intent
+
+
 @pytest.mark.parametrize('text', [
     'có người đứng trước robot không', 'không biết robot ở đâu', 'đúng là trời đẹp thật đấy',
     'lấy hàng ở trạm A giao tới trạm B',

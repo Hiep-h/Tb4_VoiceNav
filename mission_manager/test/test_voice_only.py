@@ -264,3 +264,19 @@ def test_wrong_pins_of_an_earlier_order_do_not_carry_over(vm, clock):
     vm.handle({'intent': 'CANCEL'}, ADMIN)
     o2 = to_dropoff(vm)
     assert vm.verify_pin(o2.delivery_id, o2.pin, AN)['decision'] == c.ACCEPTED
+
+
+@pytest.mark.parametrize('policy', [c.VOICE_CONFIRM, c.VOICE_TRUST])
+def test_refused_confirmation_is_said_out_loud(clock, policy):
+    mm = MissionCore({'A': True, 'B': True}, clock=clock, session='t', voice_policy=policy)
+    voice(mm, 'YES')
+    assert said(mm) == ''                       # nothing waits: a stray "xác nhận" is ignored
+    mm.handle({'request_id': 'o1', 'intent': 'CREATE_DELIVERY', 'source_station': 'A',
+               'destination_station': 'B'}, ADMIN)
+    nav_done(mm)
+    assert active(mm).state == c.WAIT_LOADING
+    said(mm)
+    for intent in ('YES', 'CONFIRM_LOADED'):
+        assert voice(mm, intent)['decision'] == c.REJECTED
+        assert 'bấm xác nhận trên màn hình' in said(mm)
+    assert active(mm).state == c.WAIT_LOADING

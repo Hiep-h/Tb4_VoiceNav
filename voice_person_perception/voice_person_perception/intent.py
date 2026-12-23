@@ -91,10 +91,21 @@ _UNLOADED_RE = _words('đã nhận hàng', 'nhận hàng rồi', 'nhận hàng x
                       'nhận được rồi', 'lấy xong rồi', 'lấy ra rồi', 'đã lấy ra')
 _UNLOADED_PLAIN_RE = _words('da nhan hang', 'nhan hang roi', 'nhan hang xong',
                             'da lay hang', 'lay hang roi', 'lay hang xong')
+# the same step in words that also turn up in an order ("đã đặt hàng từ A đến B"), so
+# they only count when no station is named
+_LOADED_WEAK_RE = _words('đã đặt hàng', 'đã đặt đồ', 'xác nhận đặt hàng', 'xác nhận bỏ hàng',
+                         'xác nhận để hàng')
+_LOADED_WEAK_PLAIN_RE = _words('da dat hang', 'xac nhan dat hang', 'xac nhan bo hang')
+_UNLOADED_WEAK_RE = _words('đã nhận đơn', 'nhận đơn rồi', 'đã lấy đơn', 'đã nhận đồ',
+                           'đã lấy đồ', 'xác nhận nhận', 'xác nhận lấy')
+_UNLOADED_WEAK_PLAIN_RE = _words('da nhan don', 'nhan don roi', 'da lay don',
+                                 'xac nhan nhan hang', 'xac nhan nhan don',
+                                 'xac nhan lay hang')
 # a short answer to the robot's question ("Lấy ở A giao tới C, đúng không?"): the whole
 # sentence must be one of these (a particle around it allowed), never a word inside an order
 YES_PHRASES = ('đúng', 'đúng rồi', 'đúng vậy', 'phải', 'phải rồi', 'chính xác', 'có', 'ừ',
-               'ừ đúng', 'ok', 'oke', 'okay', 'đồng ý', 'xác nhận', 'được', 'được rồi',
+               'ừ đúng', 'ok', 'oke', 'okay', 'đồng ý', 'xác nhận', 'xác nhận đơn',
+               'xác nhận đơn hàng', 'xác nhận rồi', 'đã xác nhận', 'được', 'được rồi',
                'vâng', 'vâng đúng rồi', 'chuẩn', 'chuẩn rồi', 'xong', 'xong rồi', 'rồi')
 NO_PHRASES = ('không', 'không phải', 'không đúng', 'sai', 'sai rồi', 'nhầm', 'nhầm rồi',
               'chưa', 'chưa xong', 'chưa đúng')
@@ -154,7 +165,8 @@ def normalize(text):
 
 # without accents only the phrases that cannot be anything else ("dung roi" may be
 # "dừng rồi", stopped)
-_YES_PLAIN = {'ok', 'oke', 'okay', 'dong y', 'xac nhan', 'chinh xac', 'vang', 'vang dung roi'}
+_YES_PLAIN = {'ok', 'oke', 'okay', 'dong y', 'xac nhan', 'xac nhan don', 'xac nhan don hang',
+              'chinh xac', 'vang', 'vang dung roi'}
 _NO_PLAIN = {'khong', 'khong phai', 'khong dung', 'sai roi'}
 
 
@@ -416,6 +428,10 @@ def parse_utterance(text, destinations, asr_conf=1.0, accept=0.75,
     candidates = [{'station': m.id, 'score': round(m.score, 2)}
                   for m in matches[:3] if m.score > 0]
 
+    if not found and _search(_UNLOADED_WEAK_RE, _UNLOADED_WEAK_PLAIN_RE, text):
+        return keyword(INTENT_CONFIRM_UNLOADED)
+    if not found and _search(_LOADED_WEAK_RE, _LOADED_WEAK_PLAIN_RE, text):
+        return keyword(INTENT_CONFIRM_LOADED)
     if found and _search(_CHANGE_RE, _CHANGE_PLAIN_RE, text):
         dest = _pick_destination(found, change=True)
         return replace(_station_result(INTENT_CHANGE_DESTINATION, None, dest, found, matches,

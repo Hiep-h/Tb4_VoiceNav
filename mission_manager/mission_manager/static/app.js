@@ -27,7 +27,7 @@ const INTENT_TEXT = {
   RESUME: 'Tiếp tục', CHANGE_DESTINATION: 'Đổi đích', CANCEL: 'Hủy đơn', UNKNOWN: 'Không hiểu',
   CONFIRM_LOADED: 'Xác nhận nạp hàng', CONFIRM_UNLOADED: 'Xác nhận giao hàng',
   EMERGENCY_STOP: 'Dừng khẩn', RELEASE_STOP: 'Bỏ dừng khẩn', GO_DOCK: 'Về sạc', UNDOCK: 'Rời dock',
-  GET_BATTERY: 'Hỏi pin',
+  GET_BATTERY: 'Hỏi pin', YES: 'Đồng ý', NO: 'Không',
 };
 const ASR_TEXT = {
   muted: ['Tắt micro', ''], idle: ['Chờ bấm nói', ''], calibrating: ['Đang đo tiếng ồn', 'busy'],
@@ -1251,7 +1251,17 @@ function showParsed(r) {
     box.replaceChildren(heard, el('span', {}, 'Không hiểu lệnh. Thử: “mang từ trạm A đến trạm B”.'));
     return;
   }
-  let what = INTENT_TEXT[r.intent];
+  if (r.intent === 'YES' || r.intent === 'NO') {
+    // "xác nhận" / "xong rồi" means the step the robot is waiting for at the station
+    const step = { WAIT_LOADING: 'CONFIRM_LOADED', WAIT_UNLOADING: 'CONFIRM_UNLOADED' }[snap?.active?.state];
+    if (r.intent === 'NO' || !step) {
+      box.replaceChildren(heard, el('span', {}, r.intent === 'NO' ? 'Không gửi lệnh nào.'
+        : 'Robot chưa chờ xác nhận gì ở trạm.'));
+      return;
+    }
+    r = { ...r, intent: step };
+  }
+  let what = INTENT_TEXT[r.intent] || r.intent;
   if (r.intent === 'CREATE_DELIVERY') what += ` ${r.source_station || '?'} → ${r.destination_station || '?'}`;
   if (r.intent === 'CHANGE_DESTINATION') what += ` sang ${r.destination_station || '?'}`;
   const req = { intent: r.intent, delivery_id: snap?.active?.delivery_id };

@@ -786,7 +786,12 @@ class MissionCore:
             self._remember(rid, out)
             self.responses.append(out)
             return out
-        if intent not in VOICE_INTENTS:
+        if intent in (CONFIRM_LOADED, CONFIRM_UNLOADED, YES) and self._waiting_at_station():
+            # understood, but only voice_policy 'voice' takes it: say so instead of silence
+            out = response(rid, REJECTED, 'Chế độ này không nhận xác nhận bằng giọng nói '
+                           '(voice_policy phải là voice)')
+            self._say('Tôi nghe rồi, nhưng bước này phải bấm xác nhận trên màn hình.')
+        elif intent not in VOICE_INTENTS:
             out = response(rid, INVALID, f'Không hiểu lệnh: "{msg.get("text", "")}"')
         elif self.voice_policy == VOICE_TRUST and \
                 intent not in (PAUSE, GET_STATUS, GET_BATTERY) and not msg.get('needs_confirm'):
@@ -812,6 +817,10 @@ class MissionCore:
         self._remember(rid, out)
         self.responses.append(out)
         return out
+
+    def _waiting_at_station(self):
+        order = self.orders.get(self.active) if self.active else None
+        return order is not None and order.state in (WAIT_LOADING, WAIT_UNLOADING)
 
     def _voice_only(self, rid, msg, intent, now):
         """voice_policy 'voice': everything by talking to the robot, nothing on the web."""
