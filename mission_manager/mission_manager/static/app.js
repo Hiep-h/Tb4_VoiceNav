@@ -854,6 +854,10 @@ function renderVoiceRobot() {
     const [text, cls] = ASR_TEXT[a.state] || [a.state, ''];
     pill.textContent = text;
     pill.className = `pill ${cls}`;
+    // off / waiting for the button: no level bar jumping with the noise of the room
+    const micOff = a.mic_off ?? a.state === 'muted';
+    if (a.state === 'muted' && !micOff) pill.textContent = 'Robot đang nói';
+    $('#asr-meter').hidden = ['muted', 'idle'].includes(a.state);
     const top = Math.max(a.threshold * 3, 1);
     $('#asr-level').style.width = `${Math.min(100, (a.level / top) * 100)}%`;
     $('#asr-threshold').style.left = `${Math.min(100, (a.threshold / top) * 100)}%`;
@@ -864,8 +868,8 @@ function renderVoiceRobot() {
       btn.textContent = talking ? 'Nói xong' : armed ? 'Đang nghe… (bấm để hủy)' : 'Bấm để robot nghe';
       btn.dataset.on = armed || talking ? 'false' : 'true';
     } else {
-      btn.textContent = a.state === 'muted' ? 'Bật micro robot' : 'Tắt micro robot';
-      btn.dataset.on = a.state === 'muted' ? 'true' : 'false';
+      btn.textContent = micOff ? 'Bật mic' : 'Tắt mic';
+      btn.dataset.on = micOff ? 'true' : 'false';
     }
     btn.disabled = !snap.listen_available || a.state === 'recognizing';
     // backup engine: ready / still loading (Whisper downloads ~500 MB once) / failed
@@ -873,7 +877,7 @@ function renderVoiceRobot() {
       : a.backup_failed ? ` (dự phòng ${a.fallback} lỗi)`
         : a.backup_ready === false ? ` (đang nạp ${a.fallback})` : ` (dự phòng ${a.fallback})`;
     $('#asr-info').textContent = `${a.backend}${backup}` +
-      `${a.push_to_talk ? ' · bấm-để-nói' : ' · luôn nghe'}`;
+      `${a.push_to_talk ? ' · bấm-để-nói' : micOff ? '' : ' · luôn nghe'}`;
   } else {
     pill.textContent = 'Không có micro';
     pill.className = 'pill';
@@ -1082,6 +1086,7 @@ function drawMap() {
   }
   drawScaleBar(ctx, P, b, scale, theme);
   drawCosts(ctx, P, scale, layers.costmap, snap.costmap);
+  $('#no-costmap').hidden = !!snap.costmap?.on;
   drawCosts(ctx, P, scale, layers.prox, snap.proxemics);
 
   const a = snap.active;

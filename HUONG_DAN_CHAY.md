@@ -693,7 +693,8 @@ Các tuỳ chọn khác:
 |---|---|
 | `gazebo_gui:=false` | Chạy Gazebo không có cửa sổ (máy yếu) |
 | `rviz:=true` | Mở RViz |
-| `voice:=false` | Tắt micro |
+| `voice:=false` | Không chạy phần giọng nói |
+| `mic_on:=true` | Micro nghe luôn từ đầu (mặc định tắt, bấm "Bật mic" trên web khi cần nói) |
 
 Xem lớp proxemics trong RViz: thêm Map với topic `/proxemics_grid`, hoặc xem
 `/global_costmap/costmap`.

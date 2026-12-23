@@ -32,7 +32,9 @@ class Msg:
 def node(asr, robot_mic, laptop_rate):
     n = asr.AsrNode.__new__(asr.AsrNode)
     n._audio_q = queue.Queue(maxsize=300)
-    n._muted = False
+    n._muted = n._off = n._ptt = False
+    n._armed_at = None
+    n._recognizing = False
     n._robot_mic = robot_mic
     n._capture_rate = laptop_rate
     n._dropped = False
@@ -61,3 +63,29 @@ def test_switching_drops_the_other_mics_leftovers(monkeypatch):
     for i in range(5):
         q.put((np.zeros(10, np.int16), 48000))
     assert asr.drain_queue(q) == 5 and q.empty()
+
+
+def test_mic_turned_off_stays_off_after_the_robot_speaks(monkeypatch):
+    asr = load_asr(monkeypatch)
+    n = node(asr, robot_mic=True, laptop_rate=16000)
+    pcm = np.zeros(1600, '<i2').tobytes()
+    n._on_listen(Msg(False))                    # "Tắt mic" on the web
+    for speaking in (True, False):              # tts_node around one sentence
+        n._on_mute(Msg(speaking))
+    n._on_packet(Msg(pcm))
+    assert n.state() == asr.contract.ASR_MUTED
+    assert not n._listening() and n._audio_q.empty()
+    n._on_listen(Msg(True))
+    n._on_packet(Msg(pcm))
+    assert n._listening() and n._audio_q.qsize() == 1
+    n._on_mute(Msg(True))                       # turned on: still deaf while the robot speaks
+    n._on_listen(Msg(True))
+    assert not n._listening()
+
+
+def test_push_to_talk_cancel_does_not_turn_the_mic_off(monkeypatch):
+    asr = load_asr(monkeypatch)
+    n = node(asr, robot_mic=True, laptop_rate=16000)
+    n._ptt = True
+    n._on_listen(Msg(False))
+    assert n.state() == asr.contract.ASR_IDLE

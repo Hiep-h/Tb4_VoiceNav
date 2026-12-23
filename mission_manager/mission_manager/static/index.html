@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TB4 Giao hàng</title>
-<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/app.css?v=2">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='1.5' y='9.5' width='10' height='10' rx='2' fill='white' stroke='%231f5fbf' stroke-width='3'/><rect x='20.5' y='12.5' width='10' height='10' rx='2' fill='%231f5fbf' stroke='%231f5fbf' stroke-width='3'/><path d='M12 15 L20 17' stroke='%231f5fbf' stroke-width='2.5' stroke-dasharray='2 3' stroke-linecap='round'/></svg>">
 </head>
 <body>
@@ -140,7 +140,7 @@
         <div class="card-head"><h2>Giọng nói</h2><span id="asr-state" class="pill"></span></div>
         <div id="asr-missing" class="empty small">Chưa thấy micro robot (asr_node chưa chạy).</div>
         <div id="asr-body" hidden>
-          <div class="meter" aria-hidden="true"><i id="asr-level"></i><b id="asr-threshold"></b></div>
+          <div id="asr-meter" class="meter" aria-hidden="true"><i id="asr-level"></i><b id="asr-threshold"></b></div>
           <div class="asr-row">
             <button id="btn-listen" class="btn primary operator-only" type="button"></button>
             <span id="asr-info" class="muted small"></span>
@@ -223,6 +223,7 @@
           </label>
           <span id="match-chip" class="chip" hidden></span>
         </div>
+        <p id="no-costmap" class="muted small" hidden>Chưa nhận được costmap từ Nav2, nên bản đồ không có màu quanh tường. Kiểm tra Nav2 đã chạy chưa, có cùng ROS_DOMAIN_ID và namespace với mission không.</p>
         <div id="localize-row" class="localize operator-only" hidden>
           <button id="btn-localize" class="btn small" type="button">Tự dò vị trí</button>
           <select id="sel-near" aria-label="Tự dò ở đâu: cả map hoặc quanh một trạm"
@@ -362,6 +363,6 @@
 </dialog>
 
 <div id="toasts" class="toasts" aria-live="polite"></div>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=2"></script>
 </body>
 </html>

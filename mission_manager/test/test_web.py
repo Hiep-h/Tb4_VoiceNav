@@ -41,7 +41,10 @@ def client(app, user=None, password='matkhau1'):
 def test_page_and_static_files_are_served(setup):
     c = client(setup[0])
     assert 'TB4 Giao hàng' in c.get('/').text
-    assert c.get('/static/app.js').status_code == 200
+    r = c.get('/static/app.js')
+    assert r.status_code == 200 and r.headers['cache-control'] == 'no-cache'
+    again = c.get('/static/app.js', headers={'If-None-Match': r.headers['etag']})
+    assert again.status_code == 304 and again.headers['cache-control'] == 'no-cache'
 
 
 def test_everything_needs_login(setup):

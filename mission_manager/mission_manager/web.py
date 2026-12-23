@@ -43,6 +43,16 @@ def mobile_url(bridge, request=None):
     return '/m'
 
 
+class FreshStatic(StaticFiles):
+    """The browser asks again each time (304 when unchanged): after an update the new page
+    never runs with the old app.js, which hid the costmap and path layers."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers['Cache-Control'] = 'no-cache'
+        return response
+
+
 def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_cookie=False,
                require_login=True):
     """require_login=False: no accounts, everyone on the page may do everything (team demo)."""
@@ -127,7 +137,7 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
         return Response(qrcode_svg.svg(mobile_url(bridge, request), scale=5),
                         media_type='image/svg+xml', headers={'Cache-Control': 'no-store'})
 
-    app.mount('/static', StaticFiles(directory=static_dir), name='static')
+    app.mount('/static', FreshStatic(directory=static_dir), name='static')
 
     # ----- login -----
 

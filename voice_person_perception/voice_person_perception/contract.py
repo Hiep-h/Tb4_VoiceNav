@@ -119,7 +119,7 @@ def make_person_message(stamp, persons, healthy, frame_age_s):
 
 
 def make_asr_status(stamp, state, level, threshold, backend, fallback, backup_ready,
-                    push_to_talk, backup_failed=False):
+                    push_to_talk, backup_failed=False, mic_off=False):
     return {
         'v': SCHEMA_VERSION,
         'stamp': round(stamp, 3),
@@ -132,6 +132,8 @@ def make_asr_status(stamp, state, level, threshold, backend, fallback, backup_re
         # the backup failed to load (backup_ready false for good, not "still loading")
         'backup_failed': bool(backup_failed),
         'push_to_talk': push_to_talk,
+        # muted by the operator, not only while the robot speaks
+        'mic_off': bool(mic_off),
     }
 
 

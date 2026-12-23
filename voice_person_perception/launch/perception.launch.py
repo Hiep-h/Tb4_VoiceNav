@@ -94,6 +94,9 @@ def generate_launch_description():
                               description='Chỉ số micro (sounddevice); -1 = mặc định'),
         DeclareLaunchArgument('push_to_talk', default_value='false',
                               description='Chỉ nghe sau khi bấm nút (voice_gui / /asr_listen)'),
+        DeclareLaunchArgument('mic_on', default_value='true',
+                              description='false: micro tắt lúc khởi động, bật bằng nút trên web '
+                                          '(hoặc /asr_listen true)'),
         DeclareLaunchArgument('vad', default_value='silero',
                               description='Tách câu: silero (mặc định, tự về energy nếu chưa '
                                           'cài) | webrtc | energy'),
@@ -149,6 +152,7 @@ def generate_launch_description():
                  'whisper_prompt': LaunchConfiguration('whisper_prompt'),
                  'destinations_file': LaunchConfiguration('destinations_file'),
                  'push_to_talk': LaunchConfiguration('push_to_talk'),
+                 'mic_on': LaunchConfiguration('mic_on'),
                  'save_audio_dir': LaunchConfiguration('save_audio_dir'),
                  'vad': LaunchConfiguration('vad'),
                  'denoise': LaunchConfiguration('denoise'),

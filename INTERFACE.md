@@ -184,14 +184,15 @@ admin / operator, ghi audit); duyệt mới tạo `CREATE_DELIVERY`, từ chối
 ```json
 {"v":1,"stamp":12.3,"state":"listening","level":180.5,"threshold":250.0,
  "backend":"google","fallback":"whisper","backup_ready":true,"backup_failed":false,
- "push_to_talk":true}
+ "push_to_talk":true,"mic_off":false}
 ```
 
 `backup_ready`: bộ dự phòng đã nạp xong (`null` khi không có dự phòng). `backup_failed`
 (thêm ở vòng 18): bộ dự phòng nạp lỗi, sẽ không sẵn sàng (khác với "đang nạp").
 
 `state`: `idle` (bấm-để-nói, chờ nút), `calibrating` (đo tiếng ồn), `listening` (chờ người nói),
-`speech` (đang có người nói), `recognizing` (đang nhận dạng), `muted` (bị `/asr_mute` tắt).
+`speech` (đang có người nói), `recognizing` (đang nhận dạng), `muted` (robot đang nói, `/asr_mute`,
+hoặc người vận hành tắt micro: khi đó `mic_off` là `true`, chỉ `/asr_listen` bật lại được).
 Bên thực thi có thể dùng `speech`/`recognizing` để biết người dùng đang ra lệnh.
 
 `/asr_listen`: `true` = nghe một câu rồi tự dừng (khi `asr_node` chạy `push_to_talk:=true`), tự hủy
