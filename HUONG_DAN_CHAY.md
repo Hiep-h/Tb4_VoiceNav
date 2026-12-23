@@ -838,6 +838,25 @@ xuất gói `banned_items.npz`. Cả quá trình ghi ở `~/.tb4_mission/item_te
 - Vật trơn một màu (không chữ, không hoa văn) không dạy được bằng cách này; máy sẽ báo ít điểm.
 - Dao, kéo, chai, cốc, ly thủy tinh đã có YOLO nhận, không cần dạy.
 
+**Huấn luyện mô hình riêng** (cho vật trơn, bóng, trong: bật lửa, pin; và kéo). Ở `~/ros2_ws`, đã
+source ROS, có `yoloe-11s-seg.pt` và `yolov8n.pt` trong thư mục đang đứng:
+
+```bash
+P=voice_person_perception; REC=~/.tb4_mission/item_record
+python3 -m $P.item_record "tay không" "bật lửa" "pin" "kéo"          # ~1 phút, làm theo loa
+python3 -m $P.item_train label $REC/<lượt>                           # khoanh vật, xem _train/xem.jpg
+python3 -m $P.item_train train $REC/<lượt 1> $REC/<lượt 2> --backgrounds <thư mục ảnh nền>
+python3 -m $P.item_train try $REC/<lượt khác> --model $REC/<lượt 2>/_train/banned_yolo.pt
+```
+
+- Mỗi lượt quay ở một chỗ khác, đừng để cửa sổ sau lưng. Lượt "tay không" để máy khỏi nhầm tay áo.
+- Khung xanh trong `xem.jpg` không ôm trọn vật thì bỏ ảnh đó (`--drop 2_pin/07.jpg`) hoặc vẽ tay
+  (`--polygons viền.json`). Vật được phép mà dễ nhầm (điện thoại) thì `--other "điện thoại"`.
+- Huấn luyện bằng CPU mất khoảng 25 phút. Đo bằng `try` trên một lượt **không** dùng để dạy; điểm
+  trên ảnh cùng lượt luôn đẹp hơn thực tế.
+- Dùng cho robot: chép `banned_yolo.pt` vào `voice_person_perception/config/` rồi build lại.
+  `item_check_node` tự dùng thêm mô hình này (`own_model:=''` để tắt, `own_min_score` mặc định 0.5).
+
 **Bằng phím và chuột**: cửa sổ có 2 nửa: trái là webcam với **khung vuông vàng** (đúng phần robot nhìn thấy: giữa ảnh,
 thu về 250×250 như camera OAK-D), phải là khung đó phóng to. Tên vật gõ ở terminal lúc mở
 (đổi bằng phím **R**).
