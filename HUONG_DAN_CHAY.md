@@ -3,6 +3,17 @@
 Tài liệu này dành cho người **chưa từng chạy** phần của Hiệp. Làm lần lượt từ trên xuống. Phần
 đầu chỉ làm một lần trên mỗi laptop; phần sau làm mỗi buổi chạy robot.
 
+**Chạy trên robot thật (đủ tham số, bản 23/12/2026):**
+
+```bash
+bash scripts/chay_robot.sh update   # có code mới: git pull main + build
+bash scripts/chay_robot.sh          # chạy cả hệ thống, robot đang nằm trên dock
+bash scripts/chay_robot.sh check    # terminal khác: kiểm tra costmap, mic, cloud
+```
+
+Script tự thêm `cloud_env` (web khách), `robot_audio:=robot`, `voice_policy:=voice`, `inspect:=true`. Thiếu
+tham số nào thì lỗi gì: xem [AGENTS.md](AGENTS.md) (Codex tự đọc file này).
+
 > Người phụ trách: Hiệp. Robot: TurtleBot 4 **Standard** (Create 3 + RPLIDAR + OAK-D Pro, màn hình
 > OLED + 4 nút trên thân), ROS 2
 > **Humble**, Ubuntu 22.04. Mọi lệnh chạy trên **laptop**, không cần SSH vào robot.
@@ -386,11 +397,12 @@ vị trí sai trước đó.
 ros2 run voice_person_perception camera_check
 ```
 
-**Bước 2. Chạy**, robot đang nằm trên dock:
+**Bước 2. Chạy**, robot đang nằm trên dock. Cách nên dùng: `bash scripts/chay_robot.sh` (đủ tham số). Hoặc gõ tay:
 
 ```bash
 ros2 launch mission_manager demo.launch.py map:=$HOME/maps/lab.yaml stations_file:=$DEST \
-    dock_station:=S initial_station:=S auto_confirm_s:=5 \
+    dock_station:=S initial_station:=S robot_audio:=robot inspect:=true \
+    cloud_env:=$HOME/.tb4_mission/cloud.env \
     image_topic:=<topic màu> depth_topic:=<topic depth> camera_info_topic:=<topic info>
 ```
 

@@ -1,5 +1,16 @@
 # voice_person_perception: lệnh thoại tiếng Việt và nhận diện người
 
+**Chạy trên robot thật (đủ tham số, bản 23/12/2026):**
+
+```bash
+bash scripts/chay_robot.sh update   # có code mới: git pull main + build
+bash scripts/chay_robot.sh          # chạy cả hệ thống, robot đang nằm trên dock
+bash scripts/chay_robot.sh check    # terminal khác: kiểm tra costmap, mic, cloud
+```
+
+Script tự thêm `cloud_env` (web khách), `robot_audio:=robot`, `voice_policy:=voice`, `inspect:=true`. Thiếu
+tham số nào thì lỗi gì: xem `AGENTS.md` ở thư mục gốc repo (Codex tự đọc file này).
+
 > ## 🌐 Web gửi hàng cho khách: **https://robot-giao-hang.pages.dev**
 >
 > <img src="docs/img/web_khach_qr.svg" alt="Mã QR mở web gửi hàng" width="140" align="right">
