@@ -18,8 +18,8 @@
     "score", "frames"}], "frames", "text"}
 /hri/banned_items (latched): {"taught": [{"name", "samples"}], "coco": {label: name}}
 
-Layers (item_check.py): YOLO COCO labels (banned_coco) + taught items (ORB). Nothing is
-computed between requests.
+Layers (item_check.py): YOLO COCO labels (banned_coco) + our own detector (own_model, made
+by item_train.py) + taught items (ORB). Nothing is computed between requests.
 """
 
 import json
@@ -57,6 +57,9 @@ class ItemCheckNode(Node):
         self.declare_parameter('model', 'yolov8n.pt')      # the person detector's model
         self.declare_parameter('banned_coco', json.dumps(item_check.BANNED_COCO,
                                                          ensure_ascii=False))
+        # our own detector (config/banned_yolo.pt): auto | '' (none) | a path
+        self.declare_parameter('own_model', 'auto')
+        self.declare_parameter('own_min_score', item_check.MIN_SCORE)
         self.declare_parameter('min_score', item_check.MIN_SCORE)
         self.declare_parameter('min_inliers', item_check.MIN_INLIERS)
         self.declare_parameter('frames', 5)
@@ -74,6 +77,14 @@ class ItemCheckNode(Node):
             self.get_logger().error(self.library.pack_error)
         elif self.library.pack:
             self.get_logger().info(f'Gói vật cấm: {pack} ({len(self.library.pack)} vật)')
+        own = str(get('own_model') or '')
+        own = item_check.default_pack(item_check.OWN_MODEL) if own == 'auto' else own
+        self._own_path = os.path.expanduser(own) if own else ''
+        if self._own_path and not os.path.isfile(self._own_path):
+            if get('own_model') != 'auto':
+                self.get_logger().error(f'Không có mô hình vật cấm {self._own_path}')
+            self._own_path = ''
+        self._own = None
         self._model = None
         self._frame, self._frame_at = None, 0.0
         self._background, self._background_at = None, 0.0
@@ -135,6 +146,7 @@ class ItemCheckNode(Node):
         try:
             import numpy as np
             self._yolo(np.zeros((64, 64, 3), np.uint8))
+            self._own_found(np.zeros((64, 64, 3), np.uint8), 0.5)
             self.get_logger().info('YOLO sẵn sàng cho kiểm tra hàng')
         except Exception as exc:  # noqa: BLE001 - the taught layer still works
             self.get_logger().warn(f'Chưa nạp được YOLO ({exc}): chỉ dùng vật đã dạy')
@@ -148,6 +160,16 @@ class ItemCheckNode(Node):
         names = res.names
         return [(names[int(c)], float(s))
                 for c, s in zip(res.boxes.cls.tolist(), res.boxes.conf.tolist())]
+
+    def _own_found(self, frame, min_score):
+        if not self._own_path:
+            return {}
+        from voice_person_perception import item_train
+        with self._model_lock:
+            if self._own is None:
+                from ultralytics import YOLO
+                self._own = YOLO(self._own_path)
+        return item_train.own_found(self._own, frame, min_score)
 
     def _check(self, rid, action):
         get = lambda name: self.get_parameter(name).value  # noqa: E731
@@ -166,10 +188,16 @@ class ItemCheckNode(Node):
                 self.get_logger().warn(f'YOLO lỗi ({exc}): chỉ dùng vật đã dạy',
                                        throttle_duration_sec=30.0)
                 coco = {}
+            try:
+                own = self._own_found(frame, float(get('own_min_score')))
+            except Exception as exc:  # noqa: BLE001 - the other layers still run
+                self.get_logger().warn(f'Mô hình vật cấm lỗi: {exc}',
+                                       throttle_duration_sec=30.0)
+                own = {}
             taught = self.library.match(frame, int(get('min_inliers')))
-            if coco or taught:
+            if coco or own or taught:
                 last = frame
-            per_frame.append({'coco': coco, 'taught': taught})
+            per_frame.append({'coco': coco, 'own': own, 'taught': taught})
             taken += 1
             time.sleep(max(0.0, window / n - 0.05))
         if len(per_frame) < int(get('min_frames')):

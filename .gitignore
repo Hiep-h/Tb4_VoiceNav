@@ -9,6 +9,7 @@ log/
 # Model tải về bằng script / tự tải
 models/
 *.pt
+!voice_person_perception/config/banned_yolo.pt
 *.zip
 
 # rosbag thu được

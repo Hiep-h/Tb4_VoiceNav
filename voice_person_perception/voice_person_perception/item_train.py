@@ -37,7 +37,7 @@ SEEN_AS = {
     'pin': ('battery', 'AA battery', 'battery pack', 'mobile phone', 'box',
             'computer mouse', 'USB stick', 'plastic lighter'),
     None: ('mobile phone', 'box', 'book', 'bottle', 'cup', 'key', 'computer mouse')}
-MODEL_NAME = 'banned_yolo.pt'
+MODEL_NAME = ic.OWN_MODEL
 
 JOIN = ('kéo',)                 # seen in pieces: put together
 
@@ -298,6 +298,17 @@ def train(root, backgrounds, count=900, epochs=25, model='yolov8n.pt', workers=2
     return best
 
 
+def own_found(yolo, frame, min_score):
+    """{thing: score} of our own detector in one picture; allowed things left out."""
+    r = yolo.predict(frame, imgsz=SIZE, conf=min(0.25, min_score), verbose=False)[0]
+    out = {}
+    for c, s in zip(r.boxes.cls.tolist(), r.boxes.conf.tolist()):
+        name = r.names[int(c)]
+        if name != OTHER and s >= min_score:
+            out[name] = max(float(s), out.get(name, 0.0))
+    return out
+
+
 def score(model, groups, limits=(0.4, 0.5, 0.6)):
     """groups: [(title, thing or None, files)]: how often the thing, and other things, are
     found in the robot's 250x250 picture."""
@@ -307,14 +318,7 @@ def score(model, groups, limits=(0.4, 0.5, 0.6)):
     for title, thing, files in groups:
         best = []
         for f in files:
-            r = yolo.predict(ic.crop_robot_frame(cv2.imread(f)), imgsz=SIZE, conf=0.05,
-                             verbose=False)[0]
-            seen = {}
-            for c, s in zip(r.boxes.cls.tolist(), r.boxes.conf.tolist()):
-                name = r.names[int(c)]
-                if name != OTHER:
-                    seen[name] = max(s, seen.get(name, 0.0))
-            best.append(seen)
+            best.append(own_found(yolo, ic.crop_robot_frame(cv2.imread(f)), 0.05))
         parts = []
         for limit in limits:
             right = sum(b.get(thing, 0) >= limit for b in best)

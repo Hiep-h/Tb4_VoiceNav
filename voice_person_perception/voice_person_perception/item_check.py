@@ -40,6 +40,7 @@ MIN_KEYPOINTS = 40
 ROBOT_FRAME = 250            # the OAK-D preview the robot checks with (250x250, centre crop)
 PACK_NAME = 'banned_items.npz'
 PACK_VERSION = 1
+OWN_MODEL = 'banned_yolo.pt'     # our own small detector (item_train.py), next to the pack
 
 
 def _cv2():
@@ -124,18 +125,18 @@ def zipfile_error():
     return zipfile.BadZipFile
 
 
-def default_pack():
-    """config/banned_items.npz of the installed package, else of this source tree."""
+def default_pack(name=PACK_NAME):
+    """config/<name> of the installed package, else of this source tree."""
     try:
         from ament_index_python.packages import get_package_share_directory
         path = os.path.join(get_package_share_directory('voice_person_perception'),
-                            'config', PACK_NAME)
+                            'config', name)
         if os.path.isfile(path):
             return path
     except Exception:  # noqa: BLE001 - no ROS / not installed: the repo copy
         pass
     return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                        'config', PACK_NAME)
+                        'config', name)
 
 
 def center_mask(frame, keep=0.6):
@@ -339,7 +340,8 @@ def coco_found(detections, banned=None, min_score=MIN_SCORE):
 
 
 def decide(per_frame, min_frames=2, banned=None):
-    """per_frame: [{'coco': {label: score}, 'taught': [(name, inliers)]}] of one check.
+    """per_frame: [{'coco': {label: score}, 'taught': [(name, inliers)], 'own':
+    {name: score}}] of one check (own: our own detector).
     -> (ok, found) where found = [{'name', 'source', 'score', 'frames'}] seen in at least
     min_frames frames (fewer frames taken: all of them)."""
     banned = BANNED_COCO if banned is None else banned
@@ -350,14 +352,19 @@ def decide(per_frame, min_frames=2, banned=None):
             key = ('coco', label)
             n, best = seen.get(key, (0, 0.0))
             seen[key] = (n + 1, max(best, score))
+        for name, score in f.get('own', {}).items():
+            n, best = seen.get(('own', name), (0, 0.0))
+            seen['own', name] = (n + 1, max(best, score))
         for name, inl in f.get('taught', []):
             key = ('taught', name)
             n, best = seen.get(key, (0, 0.0))
             seen[key] = (n + 1, max(best, float(inl)))
-    found = []
+    found, names = [], set()
     for (source, key), (n, best) in sorted(seen.items()):
-        if n >= need:
-            found.append({'name': banned.get(key, key) if source == 'coco' else key,
+        name = banned.get(key, key) if source == 'coco' else key
+        if n >= need and name.lower() not in names:       # two layers, one thing: said once
+            names.add(name.lower())
+            found.append({'name': name,
                           'label': key, 'source': source, 'score': round(best, 2),
                           'frames': n})
     return not found, found

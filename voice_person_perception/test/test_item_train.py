@@ -84,3 +84,12 @@ def test_scissors_seen_in_pieces_are_put_together():
     both = it.outline(Seen, names, ('scissors', 'knife'), join=True)
     assert cv2.boundingRect(one)[2] == 21
     assert cv2.boundingRect(both) == (30, 45, 41, 11)
+
+
+def test_own_detector_counts_and_a_thing_is_said_once():
+    from voice_person_perception import item_check as ic
+    frames = [{'coco': {'scissors': 0.6}, 'own': {'kéo': 0.9, 'pin': 0.8}, 'taught': []},
+              {'coco': {'scissors': 0.7}, 'own': {'kéo': 0.9}, 'taught': []}]
+    ok, found = ic.decide(frames, 2)
+    assert not ok
+    assert [f['name'] for f in found] == ['kéo']       # pin: only in one picture
