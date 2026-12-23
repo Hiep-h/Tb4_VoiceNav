@@ -1,4 +1,4 @@
-"""item_teach --auto: a made-up person holds a printed object in front of a made-up webcam."""
+"""item_teach --auto: a made-up person lays a printed object on a sheet of paper."""
 
 import json
 
@@ -9,15 +9,25 @@ import pytest
 from voice_person_perception import item_auto as ia
 from voice_person_perception import item_check as ic
 from voice_person_perception import item_teach as it
-from test_item_check import label, scene
+from test_item_check import label
+from test_item_check import scene as table
 
 BIG = dict(w=120, h=120)
+
+
+def scene(patch=None, **kw):
+    """On white paper instead of the table edge."""
+    img = table(patch, **kw)
+    bare = table()
+    img[(img == bare).all(axis=2)] = 200
+    return img
 
 
 class Person:
     """Follows what `say` asks for; shows() is the picture of the moment."""
 
-    def __init__(self, patch, light=1.0, blur=0, turn=True):
+    def __init__(self, patch, light=1.0, blur=0, turn=True, hand=False):
+        self.hand = hand
         self.patch, self.light, self.blur, self.turn = patch, light, blur, turn
         self.rng = np.random.default_rng(0)
 
@@ -26,6 +36,9 @@ class Person:
         if auto.phase in ('mau', 'thu'):
             angle = 18 * auto.saved * self.turn if auto.phase == 'mau' else -9
             img = scene(self.patch, at=(65, 65), angle=angle)
+        if self.hand:                    # an arm reaches in from below
+            img = img.copy()
+            img[150:, 100:150] = (90, 120, 170)
         img = np.clip(img * self.light, 0, 255).astype(np.uint8)
         if self.blur:
             img = cv2.GaussianBlur(img, (self.blur, self.blur), 0)
@@ -64,7 +77,7 @@ def test_says_what_is_wrong_with_the_picture(tmp_path, person, why):
 
 def test_dark_room_is_said_before_anything_is_taken(tmp_path):
     auto, _ = teach(tmp_path, Person(label(1, **BIG), light=0.12), seconds=6)
-    assert auto.phase == 'nen' and 'tối' in auto.say and auto.saved == 0
+    assert auto.phase == 'nen' and 'Tối' in auto.say and auto.saved == 0
 
 
 def test_plain_object_is_refused(tmp_path):
@@ -72,28 +85,35 @@ def test_plain_object_is_refused(tmp_path):
     assert auto.saved == 0 and auto.refused
 
 
-def test_moving_object_is_not_taken(tmp_path):
+def test_nothing_is_learned_while_a_hand_or_a_person_is_there(tmp_path):
+    person = Person(label(1, **BIG))
     lib = ic.Library(str(tmp_path))
     auto = ia.AutoTeacher(lib, 'Pin', 3, lambda t: None)
-    t, k = 0.0, 0
-    while t < 15:
-        k += 1
-        auto.step(scene(label(1, **BIG), at=(30 + 7 * (k % 10), 65))
-                  if auto.phase == 'mau' else scene(), t)
-        t += 0.05
-    assert auto.saved == 0 and not auto.refused
-
-
-def test_learned_from_the_background_is_thrown_away(tmp_path):
-    lib = ic.Library(str(tmp_path))
-    auto = ia.AutoTeacher(lib, 'Pin', 1, lambda t: None)
     t = 0.0
-    while t < 60:                        # the "object" never leaves
-        shown = scene() if auto.phase == 'nen' else scene(label(1, **BIG), at=(65, 65))
-        if not auto.step(shown, t):
-            break
+    while t < 20:
+        person.hand = auto.phase == 'mau'
+        auto.step(person.shows(auto), t)
         t += 0.05
-    assert auto.result and not auto.result['ok'] and lib.listing() == []
+    assert auto.saved == 0 and not auto.refused and 'Bỏ tay' in auto.say
+    person.hand = False
+    for _ in range(40):
+        auto.step(person.shows(auto), t)
+        t += 0.05
+    assert auto.saved in (1, 2)
+    mask = ia.find(scene(label(1, **BIG), at=(65, 65)), auto.background)[2]
+    assert 0.9 < (mask > 0).sum() / 125 ** 2 < 1.1          # the object and nothing else
+
+
+def test_needs_a_plain_sheet(tmp_path):
+    auto = ia.AutoTeacher(ic.Library(str(tmp_path)), 'Pin', 3, lambda t: None)
+    for i in range(200):
+        auto.step(scene(label(3, w=200, h=200), at=(25, 25)), 0.05 * i)
+    assert auto.phase == 'nen' and 'giấy trắng' in auto.say
+
+
+def test_exposure_change_is_not_an_object():
+    paper = scene()
+    assert ia.find((paper * 0.75).astype(np.uint8), paper)[0] == 'empty'
 
 
 def test_run_writes_report_and_pack(tmp_path):
@@ -118,5 +138,8 @@ def test_run_writes_report_and_pack(tmp_path):
         ia.AutoTeacher = real
     assert report['items'][0]['ok'] and list(ic.load_pack(out)) == ['Pin LiPo']
     assert json.load(open(rep, encoding='utf-8'))['exported'] == out
+    said = []
+    it.run_auto(cv2, Cap(), ic.Library(str(tmp_path / 'm')), [], 3, out, rep, show=False,
+                voice=said.append)
     img = it.draw_auto(cv2, scene(), box['auto'])
     assert img.shape == (640, 500, 3)

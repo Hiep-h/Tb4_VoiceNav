@@ -11,8 +11,9 @@ tool cuts the webcam picture the same way (centre square -> 250x250), so samples
 what the robot will see. The square is drawn on the webcam picture: hold the object inside
 it, 25-40 cm away.
 
---auto: hold the object in the small box, follow the text on the screen; pictures are taken,
-measured, kept or refused by themselves (item_auto.py), then the pack is written.
+--auto: tilt the lid down so that the camera sees only a white sheet on the keyboard, lay
+the object on it and do what the voice says; pictures are taken, measured, kept or refused
+by themselves (item_auto.py), then the pack is written.
 
 Keys (in the window):
     Space    take a picture -> drag the mouse around the object (only that part is kept),
@@ -37,6 +38,7 @@ import argparse
 import json
 import os
 import textwrap
+import threading
 import time
 import unicodedata
 
@@ -223,6 +225,13 @@ def draw_auto(cv2, square, auto):
     big = 250 * SHOW
     view = cv2.resize(square, (big, big), interpolation=cv2.INTER_CUBIC)[:, ::-1].copy()
     x, y, w, h = (v * SHOW for v in ia.box_of())
+    if auto.background is not None:            # what would be learned
+        from_paper = ia.find(square, auto.background)
+        edge, _ = cv2.findContours(
+            cv2.resize(from_paper[2][:, ::-1].copy(), (big, big)), cv2.RETR_EXTERNAL,
+            cv2.CHAIN_APPROX_SIMPLE)
+        cv2.drawContours(view, edge, -1, (60, 200, 60) if from_paper[0] == 'object'
+                         else (40, 40, 230), 2)
     colour = {'mau': (0, 200, 255), 'thu': (255, 160, 60)}.get(auto.phase, (170, 170, 170))
     cv2.rectangle(view, (x, y), (x + w, y + h), colour, 3)
     bar = np.full((140, big, 3), 32, np.uint8)
@@ -235,8 +244,31 @@ def draw_auto(cv2, square, auto):
     return np.vstack([view, bar])
 
 
+class Voice:
+    """Says the newest sentence in the background: the screen is tilted away."""
+
+    def __init__(self, log=print):
+        from voice_person_perception.tts_node import Speaker
+        self._speaker, self._log = Speaker(log=log), log
+        self._new, self._text = threading.Event(), ''
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def __call__(self, text):
+        self._text = text
+        self._new.set()
+
+    def _run(self):
+        while True:
+            self._new.wait()
+            self._new.clear()
+            try:
+                self._speaker.say(self._text)
+            except Exception as exc:  # noqa: BLE001 - the text is on the screen too
+                self._log(f'Không đọc được bằng loa: {exc}')
+
+
 def run_auto(cv2, cap, lib, names, want, export_path, report_path, show=True,
-             clock=time.monotonic):
+             clock=time.monotonic, voice=None):
     """Teach `names` one after the other, export the pack. -> the report (also a file, so
     that someone else can read how it went)."""
     from voice_person_perception import item_auto as ia
@@ -267,6 +299,8 @@ def run_auto(cv2, cap, lib, names, want, export_path, report_path, show=True,
             if auto.say != said:
                 said = auto.say
                 print(f'   >> {said}', flush=True)
+                if voice:
+                    voice(said)
                 write()
             if show:
                 cv2.imshow(WINDOW, draw_auto(cv2, square, auto))
@@ -300,9 +334,10 @@ def main(argv=None):
     ap.add_argument('--remove', action='append', default=[], metavar='TÊN',
                     help='bỏ vật khỏi gói (và khỏi máy này) rồi xuất lại gói; lặp được')
     ap.add_argument('--auto', nargs='*', default=None, metavar='TÊN',
-                    help='tự chụp, tự lọc ảnh và tự thử: chỉ cần đưa vật vào ô vuông; '
+                    help='tự chụp, tự lọc ảnh và tự thử: chỉ cần đặt vật lên giấy trắng; '
                          'nhiều tên = dạy lần lượt')
     ap.add_argument('--samples', type=int, default=5, help='số mẫu mỗi vật khi --auto')
+    ap.add_argument('--mute', action='store_true', help='--auto: không đọc bằng loa')
     ap.add_argument('--report', default='~/.tb4_mission/item_teach_report.json',
                     help='--auto: ghi thông số và kết quả ra file này')
     args = ap.parse_args(argv)
@@ -331,7 +366,9 @@ def main(argv=None):
         if bad:
             raise SystemExit(f'Tên vật không hợp lệ: {bad}')
         try:
-            report = run_auto(cv2, cap, lib, names, max(1, args.samples), out, args.report)
+            report = run_auto(cv2, cap, lib, names, max(1, args.samples), out, args.report,
+                              voice=None if args.mute else Voice())
+            time.sleep(0 if args.mute else 4)          # the last sentence
         finally:
             cap.release()
             cv2.destroyAllWindows()

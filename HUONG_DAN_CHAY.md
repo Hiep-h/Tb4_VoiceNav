@@ -827,13 +827,14 @@ cd ~/ros2_ws/src/tb4_voicenav/voice_person_perception && python3 -m voice_person
 ros2 run voice_person_perception item_teach --auto "Bật lửa" "Pin LiPo"     # dạy lần lượt từng vật
 ```
 
-Làm theo chữ trên màn hình: để trống khung, đưa vật vào ô vuông rồi giữ yên, mỗi mẫu xoay một góc
-khác. Máy tự chụp lúc vật đứng yên, tự đo rồi giữ hoặc loại. Ảnh bị loại thì terminal ghi thông số và
-cách sửa, vd. `CHƯA ĐƯỢC: Giống ảnh đã lưu. Thông số: điểm 210 (cần 40), nét 96 (cần 12), …`. Đủ 5 mẫu
-(`--samples`) thì máy tự thử: khung trống phải không nhận ra gì, đưa vật lại phải nhận ra, rồi tự xuất
-gói `banned_items.npz`. Cả quá trình ghi ở `~/.tb4_mission/item_teach_report.json`. **Q**: dừng.
+Để một tờ giấy trắng lên bàn phím, gập màn hình xuống cho webcam chỉ thấy tờ giấy. Loa đọc việc cần
+làm: đặt vật lên giấy, bỏ tay ra, mỗi mẫu xoay một hướng khác. Máy chỉ chụp khi vật nằm một mình trong
+khung (viền xanh); có tay, áo hay mặt người chạm mép khung (viền đỏ) thì không chụp. Ảnh bị loại thì
+terminal ghi thông số và cách sửa, vd. `CHƯA ĐƯỢC: Giống ảnh đã lưu. Thông số: điểm 210 (cần 40),
+nét 96 (cần 12), …`. Đủ 5 mẫu (`--samples`) thì máy tự thử trên giấy trống và với vật đặt lại, rồi tự
+xuất gói `banned_items.npz`. Cả quá trình ghi ở `~/.tb4_mission/item_teach_report.json`. **Q**: dừng,
+`--mute`: tắt loa.
 
-- Tay và mặt được bỏ bớt theo màu da, nhưng nên cầm sát mép vật và mặc áo trơn, nền phía sau trống.
 - Vật trơn một màu (không chữ, không hoa văn) không dạy được bằng cách này; máy sẽ báo ít điểm.
 - Dao, kéo, chai, cốc, ly thủy tinh đã có YOLO nhận, không cần dạy.
 

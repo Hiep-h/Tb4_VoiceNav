@@ -1,19 +1,20 @@
 """Teach banned items without touching the keyboard (item_teach --auto; no window here).
 
-The person only holds the object in the small box in the middle of the square; everything
-else goes by itself, one step after the other:
+The laptop looks down on a plain sheet of paper (lid tilted forward, paper on the keyboard).
+The person only lays the object on it and takes the hand away; the rest goes by itself:
 
-    nen    the box is empty: the background is remembered
-    mau    an object comes into the box and is held still: the sharpest picture is measured
-           (light, sharpness, size, ORB points, not the same view as before) and kept, or
-           the reason and the numbers are reported and the next picture is awaited
+    nen    the empty paper is remembered (refused while there is print, a hand or a face)
+    mau    an object lies alone on the paper: the sharpest picture is measured (light,
+           sharpness, size, ORB points, not the same view as before) and kept, or the
+           reason and the numbers are reported and the next picture is awaited
     cat    enough samples: take the object away
-    sach   nothing / an empty hand in the box: the new samples must not "see" anything
-    thu    show the object again: it must be found as the robot would (2 of 5 pictures)
+    thu    lay the object down again: it must be found as the robot would (2 of 5
+           pictures), and must not be found on the empty paper
     xong   saved. `result` says how well it went
 
-The box matters: only what is inside it, differs from the background and is not skin is
-learned, so the hand and the face do not become part of the object.
+What is learned is only a shape that stands alone: anything that reaches the edge of the
+frame is a hand, a sleeve or a person, and no picture is taken while it is there. (Holding
+the object up to the camera taught the shirt and the face behind it.)
 """
 
 from __future__ import annotations
@@ -25,12 +26,13 @@ import numpy as np
 
 from voice_person_perception import item_check as ic
 
-BOX = 0.56                  # side of the box / side of the 250x250 square
+BOX = 0.84                  # side of the frame / side of the 250x250 square
 STILL_S = 0.6               # held still this long before a picture is taken
-STILL_DIFF = 7.0            # mean grey difference of two pictures below this = still
-PRESENT = 0.30              # this much of the box differs from the background: object there
-GONE = 0.12                 # less than this: taken away
-RETRY_S = 1.5               # after a refused picture: time to move the object
+STILL_DIFF = 4.0            # mean difference of two pictures below this = still
+PRESENT = 0.012             # an object covers at least this much of the frame
+PLAIN = 60                  # an empty sheet has fewer ORB points than this
+CHANGED = 32                # a pixel differs from the paper by more than this
+RETRY_S = 6.0               # nobody touched the object after a refusal: look again
 LIGHT = (45, 215)           # mean grey of the object
 MIN_SHARP = 12.0            # sharpness(): a clear print has 50-250, a blurred one below 10
 SAME_ANGLE, SAME_SCALE = 8.0, 0.12      # less change than this = the same view again
@@ -51,40 +53,45 @@ def box_of(side=ic.ROBOT_FRAME):
     return a, a, w, w
 
 
-def skin(square):
-    """Pixels with the colour of skin (YCrCb), small specks removed."""
-    cv2 = _cv2()
-    ycc = cv2.cvtColor(square, cv2.COLOR_BGR2YCrCb)
-    mask = cv2.inRange(ycc, (40, 138, 80), (255, 175, 125))
-    return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
-
-
 def sharpness(grey):
     """Laplacian after a small blur: without it the noise of a webcam counts as detail."""
     cv2 = _cv2()
     return cv2.Laplacian(cv2.GaussianBlur(grey, (5, 5), 0), cv2.CV_64F)
 
 
-def changed(square, background):
-    cv2 = _cv2()
-    a = cv2.GaussianBlur(square, (5, 5), 0)
-    b = cv2.GaussianBlur(background, (5, 5), 0)
-    return (cv2.absdiff(a, b).max(axis=2) > 28).astype(np.uint8) * 255
-
-
-def in_box(square, background):
-    """-> (share of the box that differs from the background, mask of the object)."""
+def find(square, background):
+    """What is on the paper: ('empty' | 'hand' | 'object', share of the frame, mask).
+    'hand': something reaches the edge of the frame."""
     cv2 = _cv2()
     x, y, w, h = box_of(square.shape[0])
-    diff = changed(square, background)[y:y + h, x:x + w]
-    share = float((diff > 0).mean())
-    diff = cv2.morphologyEx(diff, cv2.MORPH_CLOSE, np.ones((11, 11), np.uint8))
+    a = cv2.GaussianBlur(square[y:y + h, x:x + w], (5, 5), 0).astype(np.float32)
+    b = cv2.GaussianBlur(background[y:y + h, x:x + w], (5, 5), 0).astype(np.float32)
+    # the camera changes its exposure when something dark comes in: the paper, most of the
+    # picture, tells by how much
+    gain = np.median((a + 1) / (b + 1), axis=(0, 1))
+    diff = (np.abs(a - b * gain).max(axis=2) > CHANGED).astype(np.uint8) * 255
+    diff = cv2.morphologyEx(diff, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    diff = cv2.morphologyEx(diff, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
     contours, _ = cv2.findContours(diff, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    big = [c for c in contours if cv2.contourArea(c) >= PRESENT * w * h]
     mask = np.zeros(square.shape[:2], np.uint8)
-    if contours:
-        hull = cv2.convexHull(max(contours, key=cv2.contourArea))
-        cv2.fillConvexPoly(mask, hull + np.array([x, y]), 255)
-    return share, mask
+    if not big:
+        return 'empty', 0.0, mask
+    cv2.drawContours(mask, [c + np.array([x, y]) for c in big], -1, 255, -1)
+    share = float((mask > 0).sum()) / (w * h)
+    for c in big:
+        bx, by, bw, bh = cv2.boundingRect(c)
+        if bx <= 2 or by <= 2 or bx + bw >= w - 2 or by + bh >= h - 2:
+            return 'hand', share, mask
+    return 'object', share, cv2.dilate(mask, np.ones((5, 5), np.uint8))
+
+
+def print_on(lib, square):
+    """ORB points inside the frame: an empty sheet has almost none."""
+    x, y, w, h = box_of(square.shape[0])
+    mask = np.zeros(square.shape[:2], np.uint8)
+    mask[y:y + h, x:x + w] = 255
+    return len(lib.orb.features(square, mask)[1])
 
 
 def turned(orb, old, new):
@@ -107,12 +114,7 @@ def turned(orb, old, new):
 def measure(lib, square, background, samples):
     """Everything about one picture: {'ok', 'why', 'do', numbers…, 'features'}."""
     cv2 = _cv2()
-    share, mask = in_box(square, background)
-    bare = cv2.bitwise_and(mask, cv2.bitwise_not(skin(square)))
-    # an object of the colour of skin (wood, cardboard) would lose everything: keep it then
-    hand = 1.0 - (bare > 0).sum() / max(1, (mask > 0).sum())
-    if hand < 0.6:
-        mask = bare
+    _, share, mask = find(square, background)
     grey = cv2.cvtColor(square, cv2.COLOR_BGR2GRAY)
     inside = grey[mask > 0]
     light = float(inside.mean()) if inside.size else 0.0
@@ -123,25 +125,25 @@ def measure(lib, square, background, samples):
            'features': {'pts': pts, 'desc': desc, 'mask': mask, 'ok': True,
                         'how': 'tự động', 'text': f'{len(desc)} điểm đặc trưng'}}
     if light < LIGHT[0]:
-        return dict(out, why='Ảnh tối quá', do='bật thêm đèn hoặc quay mặt vật về phía sáng')
+        return dict(out, why='Ảnh tối quá', do='bật thêm đèn')
     if light > LIGHT[1]:
         return dict(out, why='Ảnh chói quá', do='nghiêng vật tránh ánh đèn phản chiếu')
     if sharp < MIN_SHARP:
         return dict(out, why='Ảnh mờ hoặc vật trơn',
-                    do='giữ yên, lùi ra khoảng 30 cm cho cam lấy nét, quay mặt có chữ về cam')
+                    do='lật mặt có chữ lên trên, để cam cách vật khoảng 20 đến 30 xăng ti mét')
     if len(desc) < ic.MIN_KEYPOINTS:
-        if share < 0.55:
-            return dict(out, why='Vật nhỏ trong khung', do='đưa gần cam hơn cho đầy ô vuông')
+        if share < 0.06:
+            return dict(out, why='Vật nhỏ trong khung', do='đưa vật lại gần cam hơn')
         return dict(out, why='Ít điểm nhận dạng',
-                    do='quay mặt có chữ, hình hoặc hoa văn về phía cam')
+                    do='lật mặt có chữ, hình hoặc hoa văn lên trên')
     for old in samples:
         angle, scale, n = turned(lib.orb, old, (pts, desc))
         if n >= 25:
             out['turned_deg'] = round(min(angle, out['turned_deg'] or 180.0))
             if angle < SAME_ANGLE and scale < SAME_SCALE:
                 return dict(out, why='Giống ảnh đã lưu',
-                            do='xoay vật khoảng 15 độ hoặc nghiêng sang góc khác')
-    return dict(out, ok=True, why='Đạt', do='xoay vật sang góc khác')
+                            do='xoay vật sang hướng khác hoặc lật mặt')
+    return dict(out, ok=True, why='Đạt', do='xoay vật sang hướng khác')
 
 
 def numbers(m):
@@ -157,17 +159,16 @@ class AutoTeacher:
     def __init__(self, library, name, want=5, log=print):
         self.lib, self.name, self.want, self.log = library, name, want, log
         self.phase = 'nen'
-        self.say = 'Bỏ vật ra khỏi khung, ngồi yên'
+        self.say = 'Để tờ giấy trắng trống trong khung, bỏ tay ra'
         self.background = self.last = None
         self.window = deque()            # still pictures: (time, sharpness, square)
         self.since = self.wait_until = 0.0
+        self.touched = True              # moved since the last picture was measured
         self.saved, self.refused, self.extra = 0, [], 0
         self.frames, self.next_at = [], 0.0
         self.known = [s for s in library.all_items().get(name, [])]
         self.mine = []                   # samples of this round
-        self._new = name not in library.items       # nothing taught here before
-        self.last_measure = None
-        self.false_hits = 0
+        self.empty_hits = 0              # inliers on the empty paper (must stay low)
         self.result = None               # when phase is 'xong'
 
     def step(self, square, now):
@@ -207,38 +208,52 @@ class AutoTeacher:
         self.window.clear()
         return best
 
+    def _paper(self, square, now, still):
+        """The empty paper, still and plain -> True (kept as the background)."""
+        if square.mean() < LIGHT[0]:
+            self._tell(f'Tối quá, sáng cần từ {LIGHT[0]}. Bật thêm đèn', now)
+            return False
+        if self._held(square, now, still, 1.0) is None:
+            return False
+        n = print_on(self.lib, square)
+        if n > PLAIN:
+            self._tell('Khung chưa trống. Gập màn hình xuống cho cam chỉ thấy tờ giấy trắng, '
+                       'bỏ vật và tay ra', now)
+            return False
+        self.background = square.copy()
+        return True
+
     def _nen(self, square, now, still):
         if self.since == 0.0:
             self.since = now
-        if now - self.since < 2.0:       # time to take the object away
-            return
-        if square.mean() < LIGHT[0]:
-            self._tell(f"Phòng tối quá (sáng cần từ {LIGHT[0]}): bật thêm đèn", now)
-            return
-        if self._held(square, now, still, 1.0) is not None:
-            self.background = square.copy()
-            self._go('mau', 'Đưa vật vào ô vuông, giữ yên', now)
+        if now - self.since > 2.0 and self._paper(square, now, still):
             self.log('Đã chụp nền')
+            self._go('mau', f'Đặt {self.name} lên giấy rồi bỏ tay ra', now)
+
+    def _alone(self, square, now, still):
+        """The object lies alone and still: the sharpest picture, else None."""
+        kind = find(square, self.background)[0]
+        if kind == 'object':
+            self.since = now
+            return self._held(square, now, still)
+        self.window.clear()
+        self.touched = True
+        if now - self.since > NOTHING_S:
+            self._tell('Chưa thấy vật trên giấy, đặt vào giữa khung' if kind == 'empty' else
+                       'Bỏ tay ra và đặt vật nằm gọn trong khung', now)
+        return None
 
     def _mau(self, square, now, still):
-        if now < self.wait_until:
-            return
-        if in_box(square, self.background)[0] < PRESENT:
-            self.window.clear()
-            if now - self.since > NOTHING_S:
-                self._tell('Chưa thấy vật trong ô vuông: đưa gần cam hơn cho đầy ô. Vật cùng '
-                           'màu với phía sau thì đổi nền khác', now)
-            return
-        self.since = now
-        best = self._held(square, now, still)
-        if best is None:
+        if not still:
+            self.touched = True
+        best = self._alone(square, now, still)
+        if best is None or not (self.touched or now > self.wait_until):
             return
         m = measure(self.lib, best, self.background, self.known + self.mine)
-        self.last_measure = m
-        self.wait_until = now + RETRY_S
+        self.touched, self.wait_until = False, now + RETRY_S
         if not m['ok']:
             self.refused.append({k: v for k, v in m.items() if k != 'features'})
-            self.say = f"{m['why']}: {m['do']}"
+            self.say = f"{m['why']}. Hãy {m['do']}"
             self.log(f"CHƯA ĐƯỢC: {m['why']}. Thông số: {numbers(m)}. Thử lại: {m['do']}")
             return
         ok, text = self.lib.add_sample(self.name, best, features=m['features'])
@@ -250,65 +265,51 @@ class AutoTeacher:
         f = m['features']
         self.mine.append((f['pts'], f['desc']))
         self.saved += 1
-        self.log(f'ĐƯỢC, mẫu {self.saved}/{self.want + self.extra}. Thông số: {numbers(m)}')
-        if self.saved >= self.want + self.extra:
-            self._go('cat', 'Đủ mẫu. Bỏ vật ra khỏi khung', now)
+        total = self.want + self.extra
+        self.log(f'ĐƯỢC, mẫu {self.saved}/{total}. Thông số: {numbers(m)}')
+        if self.saved >= total:
+            self._go('cat', 'Đủ mẫu. Bỏ vật ra khỏi giấy', now)
         else:
-            self.say = 'Đã lưu. Xoay vật sang góc khác, giữ yên'
+            self.say = f'Được {self.saved} trên {total}. Xoay vật sang hướng khác, bỏ tay ra'
+
+    def _matches(self, square):
+        query = self.lib.orb.features(square)
+        return max(self.lib.orb.inliers(s, query) for s in self.known + self.mine)
 
     def _cat(self, square, now, still):
-        if in_box(square, self.background)[0] < GONE or now - self.since > 6.0:
-            self._go('sach', 'Giơ tay không vào khung', now)
-
-    def _shots(self, square, now):
-        """5 pictures like item_check_node takes them; -> inliers of this item in each."""
-        if now < self.next_at:
-            return None
-        self.next_at = now + TEST_GAP_S
-        query = self.lib.orb.features(square)
-        self.frames.append(max(self.lib.orb.inliers(s, query) for s in self.mine))
-        return self.frames if len(self.frames) >= TEST_FRAMES else None
-
-    def _sach(self, square, now, still):
-        if now - self.since < 1.5:
-            return
-        hits = self._shots(square, now)
-        if hits is None:
-            return
-        self.false_hits = sum(n >= ic.MIN_INLIERS for n in hits)
-        self.log(f'Khung không có vật: khớp {max(hits)} điểm (phải dưới {ic.MIN_INLIERS})')
-        self._go('thu', 'Đưa vật vào lại để thử', now)
+        if find(square, self.background)[0] == 'empty' or now - self.since > 4.0:
+            if self._paper(square, now, still):      # the sheet may have moved a little
+                self.empty_hits = self._matches(square)
+                self._go('thu', f'Đặt {self.name} lại để thử, bỏ tay ra', now)
 
     def _thu(self, square, now, still):
-        if now - self.since > 25.0:
-            self._finish(False, 'Không thấy đưa vật vào để thử', [], now)
+        if not self.frames and self._alone(square, now, still) is None:
             return
-        if not self.frames and (not still or
-                                in_box(square, self.background)[0] < PRESENT):
+        if now < self.next_at:
             return
-        hits = self._shots(square, now)
-        if hits is None:
+        self.next_at = now + TEST_GAP_S
+        self.frames.append(self._matches(square))      # as item_check_node: 5 pictures
+        if len(self.frames) < TEST_FRAMES:
             return
+        hits = self.frames
         found = sum(n >= ic.MIN_INLIERS for n in hits)
         self.log(f'Thử nhận diện: thấy ở {found}/{TEST_FRAMES} ảnh, điểm khớp {hits} '
-                 f'(cần {ic.MIN_INLIERS}, ít nhất 2 ảnh)')
+                 f'(cần {ic.MIN_INLIERS}, ít nhất 2 ảnh); giấy trống khớp {self.empty_hits}')
         if found < 2 and self.extra < MAX_EXTRA:
             self.extra += 1
-            self._go('mau', 'Chưa nhận ra. Giữ đúng góc này để lưu thêm', now)
-            return
-        if self.false_hits >= 2:
-            gone = self._new and self.lib.delete(self.name)[0]     # never into the pack
-            self._finish(False, 'Nhận nhầm khi không có vật' + (', đã xoá mẫu' if gone else '') +
-                         '. Dạy lại với nền phía sau trống, áo trơn', hits, now)
+            self._go('mau', 'Chưa nhận ra. Để yên cho máy lưu thêm góc này', now)
+            self.touched = True
+        elif self.empty_hits >= ic.MIN_INLIERS:
+            self._finish(False, 'Nhận nhầm khi giấy trống, cần dạy lại', hits, now)
         else:
             self._finish(found >= 2, 'Nhận ra tốt' if found >= 2 else
-                         'Vẫn khó nhận ra: vật trơn hoặc nhỏ quá so với cách nhận diện này',
+                         'Vẫn khó nhận ra, vật trơn hoặc nhỏ quá với cách nhận diện này',
                          hits, now)
 
     def _finish(self, ok, why, hits, now):
         self.result = {'name': self.name, 'ok': ok, 'why': why, 'samples': self.saved,
                        'refused': self.refused, 'test_inliers': hits,
-                       'false_hits': self.false_hits}
+                       'empty_inliers': self.empty_hits}
         self.log(f"{'XONG' if ok else 'CHƯA ỔN'} \"{self.name}\": {why}. "
                  f'{self.saved} mẫu, {len(self.refused)} ảnh bị loại')
         self._go('xong', why, now)
