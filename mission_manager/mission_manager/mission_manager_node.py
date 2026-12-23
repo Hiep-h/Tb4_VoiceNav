@@ -377,6 +377,9 @@ class MissionManagerNode(Node):
         self._mode_pub = self.create_publisher(String, '/hri/camera_mode', latched)
         self._mode_last = None
         self.create_timer(0.5, self._update_camera_mode)
+        self._gate_pub = self.create_publisher(Bool, '/asr_gate', latched)
+        self._gate_last = None
+        self.create_timer(0.5, self._update_mic_gate)
         self.create_timer(0.2, self._update_robot)
         self.create_timer(1.0, self._publish_active)
         self.create_timer(2.0, self._reload_stations)
@@ -881,6 +884,12 @@ class MissionManagerNode(Node):
                     'qr': 'đọc mã QR người nhận + cử chỉ tay'}.get(
                         mode, 'nhận diện người')
             self.get_logger().info(f'Camera robot: {what}')
+
+    def _update_mic_gate(self):
+        is_open = hmi.mic_open(self.bridge.snapshot())
+        if is_open != self._gate_last:
+            self._gate_last = is_open
+            self._gate_pub.publish(Bool(data=is_open))
 
     def _update_hmi(self):
         """Screen and user LEDs: sent only when they change (so "Back" on the robot

@@ -113,9 +113,12 @@ def generate_launch_description():
                                           'camera riêng cắm laptop, tách khỏi nhận diện người'),
         DeclareLaunchArgument('push_to_talk', default_value='false',
                               description='true: chỉ nghe khi bấm nút trên voice_gui (gui:=true)'),
-        DeclareLaunchArgument('mic_on', default_value='false',
-                              description='Micro lúc khởi động: false = tắt, khi nào nói thì bấm '
-                                          '"Bật mic" trên web; true = nghe luôn'),
+        DeclareLaunchArgument('mic_on', default_value='true',
+                              description='Micro lúc khởi động: false = tắt đến khi bấm '
+                                          '"Bật mic" trên web'),
+        DeclareLaunchArgument('mic_at_station', default_value='true',
+                              description='true: micro tắt khi robot chạy, tự mở khi robot đứng '
+                                          '(ở trạm, chờ đơn); false = nghe cả khi chạy'),
         DeclareLaunchArgument('backend', default_value='google',
                               description='Nhận dạng giọng: google | whisper | vosk'),
         DeclareLaunchArgument('fallback', default_value='whisper',
@@ -193,6 +196,7 @@ def generate_launch_description():
             'destinations_file': arg('stations_file'),
             'push_to_talk': arg('push_to_talk'),
             'mic_on': arg('mic_on'),
+            'mic_at_station': arg('mic_at_station'),
             'backend': arg('backend'),
             'fallback': arg('fallback'),
             'model_path': arg('model_path'),

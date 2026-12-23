@@ -1722,7 +1722,7 @@ class MissionCore:
             'estop': self.estop,
             'power': {k: self.power[k] for k in ('percent', 'charging', 'docked', 'task',
                                                  'waiting_charge', 'undock_failed',
-                                                 'no_charge', 'dock_visible')},
+                                                 'no_charge', 'dock_visible', 'paused')},
             'power_text': TASK_TEXT.get(self.power['task']) or
             ('trên dock nhưng KHÔNG sạc' if self.power['no_charge'] else None),
             'charge': dict(self.charge) if self.charge else None,

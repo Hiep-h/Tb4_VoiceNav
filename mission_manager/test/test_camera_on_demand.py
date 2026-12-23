@@ -145,3 +145,26 @@ def test_screen_and_gestures_with_camera_on_demand(clock):                  # R2
     snap = dict(m.snapshot(), paused_here=True)        # paused with ✋ at the robot
     assert hmi.camera_mode(snap) == 'gesture'          # so 👍 can lift it
     assert hmi.camera_mode(dict(snap, paused_here=False)) == 'person'
+
+
+def test_robot_mic_opens_only_while_it_stands(mm, clock):
+    def is_open():
+        return hmi.mic_open(mm.snapshot())
+    assert is_open()                                     # waiting for an order
+    mm.handle({'intent': 'CREATE_DELIVERY', 'source_station': 'A',
+               'destination_station': 'B', 'recipient': 'Lan'}, AN)
+    o = mm.orders[mm.active]
+    assert o.state == c.TO_PICKUP and not is_open()
+    nav_done(mm)
+    assert o.state == c.WAIT_LOADING and is_open()
+    mm.handle({'intent': 'CONFIRM_LOADED'}, AN)
+    assert o.state == c.TO_DROPOFF and not is_open()
+    mm.handle({'intent': 'EMERGENCY_STOP'}, AN)
+    assert is_open()
+
+
+def test_robot_mic_on_the_way_to_the_dock(mm, clock):
+    mm.power.update(task='TO_DOCK')
+    assert not hmi.mic_open(mm.snapshot())
+    mm.power.update(paused=True)                         # stopped on the way
+    assert hmi.mic_open(mm.snapshot())

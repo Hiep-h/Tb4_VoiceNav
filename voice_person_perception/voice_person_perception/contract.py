@@ -16,6 +16,8 @@ MODE_PERSON = 'person'    # driving / idle: person detection at full rate, gestu
 MODE_GESTURE = 'gesture'  # waiting at a station: gestures on, person detection slowed
 MODE_QR = 'qr'            # at the drop-off, recipient's code not shown yet: QR + gestures on
 QR_TOPIC = '/hri/qr'      # qr_node -> mission_manager: text of a QR code at the camera
+# mission_manager -> asr_node (latched Bool): False while the robot drives, True when it stands
+ASR_GATE_TOPIC = '/asr_gate'
 ASR_LISTEN_TOPIC = '/asr_listen'  # push-to-talk: True = listen for one sentence, False = cancel
 
 # asr_node states shown by voice_gui
@@ -119,7 +121,7 @@ def make_person_message(stamp, persons, healthy, frame_age_s):
 
 
 def make_asr_status(stamp, state, level, threshold, backend, fallback, backup_ready,
-                    push_to_talk, backup_failed=False, mic_off=False):
+                    push_to_talk, backup_failed=False, mic_off=False, mic_driving=False):
     return {
         'v': SCHEMA_VERSION,
         'stamp': round(stamp, 3),
@@ -134,6 +136,8 @@ def make_asr_status(stamp, state, level, threshold, backend, fallback, backup_re
         'push_to_talk': push_to_talk,
         # muted by the operator, not only while the robot speaks
         'mic_off': bool(mic_off),
+        # closed because the robot is driving (mic_at_station)
+        'mic_driving': bool(mic_driving),
     }
 
 

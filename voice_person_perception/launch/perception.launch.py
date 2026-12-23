@@ -97,6 +97,9 @@ def generate_launch_description():
         DeclareLaunchArgument('mic_on', default_value='true',
                               description='false: micro tắt lúc khởi động, bật bằng nút trên web '
                                           '(hoặc /asr_listen true)'),
+        DeclareLaunchArgument('mic_at_station', default_value='false',
+                              description='true: micro tắt khi robot chạy, mở khi robot đứng '
+                                          '(cần mission_manager gửi /asr_gate)'),
         DeclareLaunchArgument('vad', default_value='silero',
                               description='Tách câu: silero (mặc định, tự về energy nếu chưa '
                                           'cài) | webrtc | energy'),
@@ -153,6 +156,7 @@ def generate_launch_description():
                  'destinations_file': LaunchConfiguration('destinations_file'),
                  'push_to_talk': LaunchConfiguration('push_to_talk'),
                  'mic_on': LaunchConfiguration('mic_on'),
+                 'mic_at_station': LaunchConfiguration('mic_at_station'),
                  'save_audio_dir': LaunchConfiguration('save_audio_dir'),
                  'vad': LaunchConfiguration('vad'),
                  'denoise': LaunchConfiguration('denoise'),

@@ -90,6 +90,8 @@ class AsrNode(Node):
         # always-on mode: False = start with the microphone off, until the operator turns it
         # on (web button, /asr_listen true)
         self.declare_parameter('mic_on', True)
+        # always-on mode: closed while the robot drives, open when it stands (/asr_gate)
+        self.declare_parameter('mic_at_station', False)
         self.declare_parameter('ptt_timeout_s', 8.0)
         # With push_to_talk the user may pause longer (the button press says a
         # sentence is coming); pressing again sends the sentence at once.
@@ -162,6 +164,8 @@ class AsrNode(Node):
         self._muted = False  # /asr_mute: the robot is speaking
         self._ptt = bool(get('push_to_talk'))
         self._off = not self._ptt and not bool(get('mic_on'))  # turned off by the operator
+        self._follow = not self._ptt and bool(get('mic_at_station'))
+        self._driving = False  # /asr_gate false: closed until the robot stands
         self._ptt_timeout = float(get('ptt_timeout_s'))
         self._armed_at = None  # push-to-talk: monotonic time the button was pressed
         self._recognizing = False
@@ -182,6 +186,9 @@ class AsrNode(Node):
         self._pub = self.create_publisher(String, contract.SPEECH_TEXT_TOPIC, 10)
         self.create_subscription(Bool, contract.ASR_MUTE_TOPIC, self._on_mute, 10)
         self.create_subscription(Bool, contract.ASR_LISTEN_TOPIC, self._on_listen, 10)
+        self.create_subscription(Bool, contract.ASR_GATE_TOPIC, self._on_gate, QoSProfile(
+            depth=1, reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self._status_pub = self.create_publisher(String, contract.ASR_STATUS_TOPIC, 10)
         self.create_timer(0.05, self._flush)
         self.create_timer(0.1, self._publish_status)
@@ -237,7 +244,7 @@ class AsrNode(Node):
         self._stream.start()
 
     def _on_audio(self, indata, frames, time_info, status):
-        if self._muted or self._off or self._robot_mic:
+        if self._closed() or self._robot_mic:
             # drop at capture time: audio queued while the robot speaks would otherwise be
             # recognised after unmuting (the robot hearing itself)
             return
@@ -282,7 +289,7 @@ class AsrNode(Node):
     def _on_packet(self, msg):
         """/audio/mic: 100 ms of 16 kHz S16_LE from the robot, same path as the mic."""
         self._last_packet = time.monotonic()
-        if self._muted or self._off or not self._robot_mic:
+        if self._closed() or not self._robot_mic:
             return
         try:
             self._audio_q.put_nowait((pcm16_from_bytes(msg.data), TARGET_RATE))
@@ -292,7 +299,7 @@ class AsrNode(Node):
                 self.get_logger().warn('Hàng đợi âm thanh đầy, đang bỏ bớt dữ liệu')
 
     def _check_packets(self):
-        if self._muted or self._off or not self._robot_mic:
+        if self._closed() or not self._robot_mic:
             return
         if self._last_packet is None or time.monotonic() - self._last_packet > 5.0:
             self.get_logger().warn('Chưa nhận âm thanh từ micro robot: trên Pi đã chạy '
@@ -302,10 +309,18 @@ class AsrNode(Node):
     def _on_mute(self, msg):
         self._muted = bool(msg.data)
 
+    def _on_gate(self, msg):
+        if self._follow:
+            self._driving = not msg.data
+
+    def _closed(self):
+        return self._muted or self._off or self._driving
+
     def _on_listen(self, msg):
         if msg.data:
             self._armed_at = time.monotonic()
             self._off = False
+            self._driving = False  # the operator wants it now: open until the next trip
         elif self._ptt and self._armed_at is not None and self._vad.in_speech:
             self._finish_now = True  # second press while talking: send what was said
         else:
@@ -315,7 +330,7 @@ class AsrNode(Node):
             self._off = not self._ptt
 
     def _listening(self):
-        if self._muted or self._off:
+        if self._closed():
             return False
         if not self._ptt:
             return True
@@ -330,7 +345,7 @@ class AsrNode(Node):
     def state(self):
         if self._recognizing:
             return contract.ASR_RECOGNIZING
-        if self._muted or self._off:
+        if self._closed():
             return contract.ASR_MUTED
         if not self._listening():
             return contract.ASR_IDLE
@@ -348,7 +363,7 @@ class AsrNode(Node):
         msg.data = contract.dumps(contract.make_asr_status(
             self.get_clock().now().nanoseconds * 1e-9, self.state(),
             self._vad.last_level, self._vad.threshold, self._names[0], fallback,
-            ready, self._ptt, failed, self._off))
+            ready, self._ptt, failed, self._off, self._driving))
         self._status_pub.publish(msg)
 
     def _work(self):
@@ -371,7 +386,7 @@ class AsrNode(Node):
             chunk = resample_to(chunk, rate, TARGET_RATE)
             if not self._listening():
                 self._vad.clear()
-                if not (self._muted or self._off):
+                if not self._closed():
                     # Push-to-talk idle: keep the noise floor fresh; only the quiet frames
                     # go to the denoiser (a person talking nearby is not "noise").
                     self._vad.observe_noise(chunk)

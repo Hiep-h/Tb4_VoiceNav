@@ -855,8 +855,9 @@ function renderVoiceRobot() {
     pill.textContent = text;
     pill.className = `pill ${cls}`;
     // off / waiting for the button: no level bar jumping with the noise of the room
-    const micOff = a.mic_off ?? a.state === 'muted';
-    if (a.state === 'muted' && !micOff) pill.textContent = 'Robot đang nói';
+    const micOff = (a.mic_off ?? a.state === 'muted') || !!a.mic_driving;
+    if (a.state === 'muted' && !a.mic_off && a.mic_driving) pill.textContent = 'Robot đang chạy, mic tắt';
+    else if (a.state === 'muted' && !micOff) pill.textContent = 'Robot đang nói';
     $('#asr-meter').hidden = ['muted', 'idle'].includes(a.state);
     const top = Math.max(a.threshold * 3, 1);
     $('#asr-level').style.width = `${Math.min(100, (a.level / top) * 100)}%`;
@@ -877,7 +878,7 @@ function renderVoiceRobot() {
       : a.backup_failed ? ` (dự phòng ${a.fallback} lỗi)`
         : a.backup_ready === false ? ` (đang nạp ${a.fallback})` : ` (dự phòng ${a.fallback})`;
     $('#asr-info').textContent = `${a.backend}${backup}` +
-      `${a.push_to_talk ? ' · bấm-để-nói' : micOff ? '' : ' · luôn nghe'}`;
+      `${a.push_to_talk ? ' · bấm-để-nói' : a.mic_off ? '' : a.mic_driving ? ' · tới trạm tự mở' : ' · đang mở'}`;
   } else {
     pill.textContent = 'Không có micro';
     pill.className = 'pill';

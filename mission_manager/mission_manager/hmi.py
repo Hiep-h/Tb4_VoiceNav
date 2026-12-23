@@ -126,6 +126,18 @@ def with_ack(lines, ack, now, show_s=2.0):
     return [f'DA NHAN: {ack[0]}'] + list(lines)[1:]
 
 
+def mic_open(snap):
+    """May the robot's microphone listen now? Not while it drives (motor noise, people it
+    passes): only standing at a station, waiting for an order, paused or stopped.
+    Sent to asr_node on /asr_gate."""
+    if snap['estop']:
+        return True
+    state = (snap['active'] or {}).get('state')
+    power = snap['power']
+    return not (state in ('TO_PICKUP', 'TO_DROPOFF')
+                or (power['task'] and not power.get('paused')))
+
+
 def camera_mode(snap):
     """'qr' at the drop-off until the recipient showed the order's code, then
     'gesture' while someone is expected at the robot (order waiting for loading /

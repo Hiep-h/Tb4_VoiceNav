@@ -32,7 +32,8 @@ class Msg:
 def node(asr, robot_mic, laptop_rate):
     n = asr.AsrNode.__new__(asr.AsrNode)
     n._audio_q = queue.Queue(maxsize=300)
-    n._muted = n._off = n._ptt = False
+    n._muted = n._off = n._ptt = n._driving = False
+    n._follow = True
     n._armed_at = None
     n._recognizing = False
     n._robot_mic = robot_mic
@@ -89,3 +90,32 @@ def test_push_to_talk_cancel_does_not_turn_the_mic_off(monkeypatch):
     n._ptt = True
     n._on_listen(Msg(False))
     assert n.state() == asr.contract.ASR_IDLE
+
+
+def test_mic_closed_while_driving_and_open_at_the_station(monkeypatch):
+    asr = load_asr(monkeypatch)
+    n = node(asr, robot_mic=True, laptop_rate=16000)
+    n._on_gate(Msg(False))
+    assert n.state() == asr.contract.ASR_MUTED and not n._listening()
+    n._on_mute(Msg(True))
+    n._on_mute(Msg(False))                      # "tôi đang đến trạm B" said on the way
+    assert not n._listening()
+    n._on_gate(Msg(True))
+    assert n._listening()
+    n._on_gate(Msg(False))
+    n._on_listen(Msg(True))                     # "Bật mic" on the web while it drives
+    assert n._listening()
+    n._on_gate(Msg(True))
+    n._on_gate(Msg(False))
+    assert not n._listening()                   # the next trip closes it again
+    n._on_listen(Msg(False))
+    n._on_gate(Msg(True))
+    assert not n._listening()                   # "Tắt mic" holds at the station too
+
+
+def test_gate_is_ignored_without_mic_at_station(monkeypatch):
+    asr = load_asr(monkeypatch)
+    n = node(asr, robot_mic=True, laptop_rate=16000)
+    n._follow = False
+    n._on_gate(Msg(False))
+    assert n._listening()

@@ -176,7 +176,8 @@ Tham số hay chỉnh (`--ros-args -p tên:=giá trị`):
 | | `whisper_model` | `small` | Cỡ model hoặc thư mục model CTranslate2 (PhoWhisper) |
 | | `model_path` | `none` | Thư mục model Vosk (khi dùng Vosk) |
 | | `push_to_talk` | `false` | Chỉ nghe một câu sau mỗi lần bấm nút (`voice_gui`, `/asr_listen`) |
-| | `mic_on` | `true` | `false`: micro tắt lúc khởi động, bật bằng nút "Bật mic" trên web. `demo.launch.py` mặc định `false` |
+| | `mic_on` | `true` | `false`: micro tắt lúc khởi động, bật bằng nút "Bật mic" trên web. |
+| | `mic_at_station` | `false` | `true`: micro tắt khi robot chạy, tự mở khi robot đứng (`/asr_gate` của mission_manager). `demo.launch.py` mặc định `true` |
 | | `ptt_end_silence_ms` | `1500` | Bấm-để-nói: im bao lâu thì coi là nói xong |
 | | `release_ratio` | `0.6` | Giữa câu, âm trên ngưỡng × hệ số này vẫn tính là đang nói |
 | | `tail_ms` | `600` | Giữ lại bấy nhiêu ms sau chữ to cuối cùng (chữ cuối nói nhỏ như "sạc") |

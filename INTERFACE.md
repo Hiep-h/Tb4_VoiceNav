@@ -184,7 +184,7 @@ admin / operator, ghi audit); duyệt mới tạo `CREATE_DELIVERY`, từ chối
 ```json
 {"v":1,"stamp":12.3,"state":"listening","level":180.5,"threshold":250.0,
  "backend":"google","fallback":"whisper","backup_ready":true,"backup_failed":false,
- "push_to_talk":true,"mic_off":false}
+ "push_to_talk":true,"mic_off":false,"mic_driving":false}
 ```
 
 `backup_ready`: bộ dự phòng đã nạp xong (`null` khi không có dự phòng). `backup_failed`
@@ -198,6 +198,9 @@ Bên thực thi có thể dùng `speech`/`recognizing` để biết người dù
 `/asr_listen`: `true` = nghe một câu rồi tự dừng (khi `asr_node` chạy `push_to_talk:=true`), tự hủy
 nếu 8 s không ai nói; `false` = gửi ngay câu đang nói, hoặc hủy nếu chưa nói gì. Không có `push_to_talk` thì `true`/`false` là bật/tắt micro.
 `/asr_mute` của bên thực thi vẫn ưu tiên hơn.
+
+`/asr_gate` (`std_msgs/Bool`, latched, mission_manager → `asr_node`): `false` khi robot đang chạy, `true` khi
+đứng. Chỉ có tác dụng khi `mic_at_station:=true`; lúc đó `mic_driving` là `true`. `/asr_listen true` mở micro đến chuyến đi sau.
 
 ## Phát lại từ rosbag
 

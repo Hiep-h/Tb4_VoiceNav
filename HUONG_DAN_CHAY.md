@@ -694,7 +694,8 @@ Các tuỳ chọn khác:
 | `gazebo_gui:=false` | Chạy Gazebo không có cửa sổ (máy yếu) |
 | `rviz:=true` | Mở RViz |
 | `voice:=false` | Không chạy phần giọng nói |
-| `mic_on:=true` | Micro nghe luôn từ đầu (mặc định tắt, bấm "Bật mic" trên web khi cần nói) |
+| `mic_at_station:=false` | Micro nghe cả khi robot đang chạy (mặc định: chạy thì tắt, đứng ở trạm hoặc chờ đơn thì mở) |
+| `mic_on:=false` | Micro tắt đến khi bấm "Bật mic" trên web |
 
 Xem lớp proxemics trong RViz: thêm Map với topic `/proxemics_grid`, hoặc xem
 `/global_costmap/costmap`.
