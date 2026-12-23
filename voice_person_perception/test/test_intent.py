@@ -239,6 +239,7 @@ def test_answers_and_confirming_by_voice(text, intent):
 @pytest.mark.parametrize('text, intent', [
     ('xác nhận đơn', 'YES'), ('xác nhận đơn hàng nhé', 'YES'), ('xac nhan don', 'YES'),
     ('đã xác nhận', 'YES'),
+    ('xác nhận hàng', 'YES'),     # what the recogniser makes of "xác nhận nhận hàng"
     ('đã đặt hàng', 'CONFIRM_LOADED'), ('xác nhận đã đặt hàng', 'CONFIRM_LOADED'),
     ('da dat hang', 'CONFIRM_LOADED'), ('đã nhận đơn', 'CONFIRM_UNLOADED'),
     ('tôi đã nhận đơn rồi', 'CONFIRM_UNLOADED'),

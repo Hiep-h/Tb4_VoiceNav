@@ -105,7 +105,8 @@ _UNLOADED_WEAK_PLAIN_RE = _words('da nhan don', 'nhan don roi', 'da lay don',
 # sentence must be one of these (a particle around it allowed), never a word inside an order
 YES_PHRASES = ('đúng', 'đúng rồi', 'đúng vậy', 'phải', 'phải rồi', 'chính xác', 'có', 'ừ',
                'ừ đúng', 'ok', 'oke', 'okay', 'đồng ý', 'xác nhận', 'xác nhận đơn',
-               'xác nhận đơn hàng', 'xác nhận rồi', 'đã xác nhận', 'được', 'được rồi',
+               'xác nhận đơn hàng', 'xác nhận hàng', 'xác nhận rồi',
+               'đã xác nhận', 'được', 'được rồi',
                'vâng', 'vâng đúng rồi', 'chuẩn', 'chuẩn rồi', 'xong', 'xong rồi', 'rồi')
 NO_PHRASES = ('không', 'không phải', 'không đúng', 'sai', 'sai rồi', 'nhầm', 'nhầm rồi',
               'chưa', 'chưa xong', 'chưa đúng')

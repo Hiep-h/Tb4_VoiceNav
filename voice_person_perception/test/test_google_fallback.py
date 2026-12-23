@@ -192,3 +192,13 @@ def test_vosk_reuses_its_recognizer(monkeypatch):
     vb.transcribe(AUDIO)
     vb.transcribe(AUDIO)
     assert len(built) == 1 and built[0].resets == 1
+
+
+def test_a_confirmation_beats_a_guess_that_names_a_station():
+    alts = [{'transcript': 'xác nhận', 'confidence': 0.9}, {'transcript': 'ra bếp'}]
+    assert pick_alternative(alts, HINTS)[0] == 'xác nhận'
+
+
+def test_a_confirmation_further_down_is_used_when_no_station_is_named():
+    alts = [{'transcript': 'sát nhận đơn', 'confidence': 0.7}, {'transcript': 'xác nhận đơn'}]
+    assert pick_alternative(alts, HINTS) == ('xác nhận đơn', 0.7)

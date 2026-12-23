@@ -14,7 +14,9 @@ import time
 
 import numpy as np
 
-from voice_person_perception.intent import normalize
+from voice_person_perception.intent import (INTENT_CONFIRM_LOADED, INTENT_CONFIRM_UNLOADED,
+                                            INTENT_NO, INTENT_YES, normalize,
+                                            parse_utterance)
 from voice_person_perception.vocab import UNK
 
 # Whisper tends to invent these on silence or noise.
@@ -109,9 +111,17 @@ GOOGLE_LANG = {'vi': 'vi-VN', 'en': 'en-US'}
 GOOGLE_DEFAULT_CONF = 0.8  # Google gives a confidence only for its top guess
 
 
+CONFIRMING = (INTENT_YES, INTENT_NO, INTENT_CONFIRM_LOADED, INTENT_CONFIRM_UNLOADED)
+
+
+def _confirms(text):
+    return parse_utterance(text, []).intent in CONFIRMING
+
+
 def pick_alternative(alternatives, hints=()):
-    """Choose among Google's guesses: the first one that names a known
-    destination (hints, e.g. names and aliases), else Google's top guess.
+    """Choose among Google's guesses: the top one if it confirms something ("xác nhận",
+    "đã nhận hàng"), else the first one that names a known destination (hints, e.g. names
+    and aliases), else the first one that confirms something, else Google's top guess.
 
     Returns (text, confidence) or None.
     """
@@ -120,6 +130,8 @@ def pick_alternative(alternatives, hints=()):
     if not texts:
         return None
     top_conf = texts[0][1] if texts[0][1] is not None else GOOGLE_DEFAULT_CONF
+    if _confirms(texts[0][0]):
+        return texts[0][0], float(top_conf)
     norm_hints = [h for h in (normalize(x) for x in hints) if h]
     for i, (text, conf) in enumerate(texts):
         padded = f' {normalize(text)} '
@@ -127,6 +139,9 @@ def pick_alternative(alternatives, hints=()):
             if conf is None:
                 conf = min(top_conf, GOOGLE_DEFAULT_CONF) if i else top_conf
             return text, float(conf)
+    for text, conf in texts[1:]:
+        if _confirms(text):
+            return text, float(min(top_conf, GOOGLE_DEFAULT_CONF) if conf is None else conf)
     return texts[0][0], float(top_conf)
 
 

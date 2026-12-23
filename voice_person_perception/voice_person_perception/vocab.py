@@ -35,6 +35,11 @@ DOCK_PHRASES = ('về sạc', 'đi sạc', 'đi sạc pin', 'về trạm sạc',
 BATTERY_PHRASES = ('pin còn bao nhiêu', 'còn bao nhiêu pin', 'kiểm tra pin', 'xem pin',
                    'mức pin', 'pin thế nào')
 
+CONFIRM_PHRASES = ('đúng', 'đúng rồi', 'không', 'không phải', 'xác nhận', 'xác nhận đơn',
+                   'xong rồi', 'đã bỏ hàng lên', 'đã đặt hàng', 'xác nhận đã đặt hàng',
+                   'đặt hàng xong', 'đã nhận hàng', 'đã nhận đơn', 'xác nhận nhận hàng',
+                   'đã lấy hàng', 'lấy hàng xong')
+
 
 def destination_phrases(data):
     """Every name and alias in destinations.yaml, in file order, no duplicates."""
@@ -62,7 +67,7 @@ def vosk_grammar(data, templates=GO_TEMPLATES):
             if src != dst:
                 phrases.extend(t.format(src, dst) for t in ROUTE_TEMPLATES)
     for group in (PAUSE_PHRASES, RESUME_PHRASES, CANCEL_PHRASES, STATUS_PHRASES,
-                  DOCK_PHRASES, BATTERY_PHRASES):
+                  DOCK_PHRASES, BATTERY_PHRASES, CONFIRM_PHRASES):
         phrases.extend(group)
     phrases = list(dict.fromkeys(phrases))
     phrases.append(UNK)
