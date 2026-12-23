@@ -10,11 +10,11 @@ import pytest
 
 def load_launch():
     for name in ('launch', 'launch.actions', 'launch.conditions', 'launch.substitutions',
-                 'launch_ros', 'launch_ros.actions'):
+                 'launch_ros', 'launch_ros.actions', 'launch_ros.parameter_descriptions'):
         mod = sys.modules.setdefault(name, types.ModuleType(name))
         for attr in ('LaunchDescription', 'DeclareLaunchArgument', 'OpaqueFunction',
                      'IfCondition', 'EnvironmentVariable', 'LaunchConfiguration', 'Node',
-                     'PythonExpression'):
+                     'PythonExpression', 'ParameterValue'):
             if not hasattr(mod, attr):
                 setattr(mod, attr, object)
     path = os.path.join(os.path.dirname(__file__), '..', 'launch', 'perception.launch.py')
