@@ -5,6 +5,7 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 GESTURE_CAM_TOPIC = '/gesture_cam/image_raw'
@@ -152,7 +153,8 @@ def generate_launch_description():
                  'vad': LaunchConfiguration('vad'),
                  'denoise': LaunchConfiguration('denoise'),
                  # true -> robot, false -> laptop, auto (round 25B)
-                 'audio_source': LaunchConfiguration('robot_audio'),
+                 'audio_source': ParameterValue(LaunchConfiguration('robot_audio'),
+                                                value_type=str),   # "true" is not a bool here
                  'robot_ns': LaunchConfiguration('robot_ns'),
              }]),
         Node(package='voice_person_perception', executable='intent_resolver_node',

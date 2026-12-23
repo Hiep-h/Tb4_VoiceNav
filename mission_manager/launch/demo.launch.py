@@ -255,5 +255,5 @@ def generate_launch_description():
              output='screen', condition=IfCondition(arg('tts')),
              parameters=[{'engine': arg('tts_engine'),
                           'robot_ns': arg('robot_ns'),
-                          'output': arg('robot_audio')}]),
+                          'output': ParameterValue(arg('robot_audio'), value_type=str)}]),
     ])
