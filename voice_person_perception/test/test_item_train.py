@@ -51,7 +51,7 @@ def test_paste_box_is_where_the_thing_is():
 
 def test_held_out_pictures_are_not_trained_on(tmp_path):
     back = _recording(tmp_path)
-    data, names = it.write_set(str(tmp_path), str(back), 24, repeat=2)
+    data, names = it.write_set([str(tmp_path)], str(back), 24, repeat=2)
     assert names == ['pin', it.OTHER]
     base = os.path.join(os.path.dirname(data), 'images')
     train = {f[:4] for f in os.listdir(os.path.join(base, 'train')) if f[0] == 'r'}
@@ -93,3 +93,25 @@ def test_own_detector_counts_and_a_thing_is_said_once():
     ok, found = ic.decide(frames, 2)
     assert not ok
     assert [f['name'] for f in found] == ['kéo']       # pin: only in one picture
+
+
+def test_empty_hand_pictures_have_no_frame(tmp_path):
+    back = _recording(tmp_path)
+    path = tmp_path / '_train' / 'labels.json'
+    entries = json.loads(path.read_text(encoding='utf-8'))
+    for e in entries:
+        if e['thing'] is None:
+            e['mask'] = None
+    path.write_text(json.dumps(entries), encoding='utf-8')
+    data, names = it.write_set([str(tmp_path)], str(back), 12, repeat=1)
+    labels = os.path.join(os.path.dirname(data), 'labels', 'train')
+    empty = [f for f in os.listdir(labels) if f.startswith('r')
+             and not os.path.getsize(os.path.join(labels, f))]
+    assert len(empty) == 4
+
+
+def test_outline_drawn_by_hand():
+    drawn = {'3_kéo/01.jpg': [[[0.1, 0.1], [0.5, 0.1], [0.5, 0.3], [0.1, 0.3]]]}
+    mask = it.by_hand(drawn, '3_kéo/01.jpg', 100)
+    assert cv2.boundingRect(mask) == (10, 10, 41, 21)
+    assert it.by_hand(drawn, '3_kéo/02.jpg', 100) is None

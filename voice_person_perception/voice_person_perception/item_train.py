@@ -2,9 +2,10 @@
 
     python3 -m voice_person_perception.item_train label ~/.tb4_mission/item_record/<time> \\
         --is "tay không=bật lửa" --other "điện thoại"
-    (look at <time>/_train/xem.jpg: the frames must be around the things; --drop 3_pin/07.jpg)
+    (look at <time>/_train/xem.jpg: the frames must be around the things; --drop 3_pin/07.jpg,
+    or draw them by hand: --polygons <file.json>)
     python3 -m voice_person_perception.item_train train ~/.tb4_mission/item_record/<time> \\
-        --backgrounds <folder of pictures>
+        [<another recording> ...] --backgrounds <folder of pictures>
     python3 -m voice_person_perception.item_train try ~/.tb4_mission/item_record/<time2>
 
 label: YOLOE draws the outline of the thing in every picture, whatever it takes it for (it
@@ -28,6 +29,7 @@ from voice_person_perception import item_check as ic
 
 SIZE = 320                      # training picture; the robot's 250x250 is enlarged to it
 HELD_OUT = 4                    # last pictures of each folder: not trained on
+EMPTY = ('tay không',)          # folders with nothing to find: pictures without a frame
 OTHER = 'khác'                  # class of things that are allowed (phone): never reported
 # what YOLOE may take the thing for, when its own name does not work
 SEEN_AS = {
@@ -98,29 +100,48 @@ def outline(result, names, words, join=False):
     return best
 
 
-def label(root, same, other, model=None, drop=()):
+def by_hand(polygons, name, side):
+    """Mask drawn by hand for picture `name` (<folder>/<NN>.jpg), or None. polygons:
+    {name: [polygon, ...]}, a polygon = [[x, y], ...] as shares (0-1) of the square crop."""
+    if not polygons.get(name):
+        return None
+    mask = np.zeros((side, side), np.uint8)
+    for poly in polygons[name]:
+        _cv2().fillPoly(mask, [np.int32(np.array(poly, float) * side)], 255)
+    return mask
+
+
+def label(root, same, other, model=None, drop=(), polygons=None):
     """Outlines of everything -> <root>/_train/labels.json + masks + xem.jpg to look at."""
     cv2 = _cv2()
     from voice_person_perception.item_open import MODEL, OpenDetector
     det = OpenDetector(model or MODEL)
     out = os.path.join(root, '_train')
     os.makedirs(os.path.join(out, 'masks'), exist_ok=True)
-    entries, tiles = [], []
+    entries, tiles, polygons = [], [], polygons or {}
     for path, thing in folders(root, same, other):
         base = os.path.basename(path)
         words = SEEN_AS.get(thing, SEEN_AS['pin'] + SEEN_AS['bật lửa'])
-        found, squares = {}, {}
+        found, squares, drawn = {}, {}, {}
+        empty = os.path.basename(path).split('_', 1)[1] in EMPTY and thing is None
         files = sorted(glob.glob(os.path.join(path, '*.jpg')))
         for f in files:
             img = cv2.imread(f)
             side = min(img.shape[:2])
             square = ic.crop_robot_frame(img, side)
             squares[f] = square
+            name = f'{base}/{os.path.basename(f)}'
+            if empty or name in drop:
+                continue
+            mask = by_hand(polygons, name, side)
+            if mask is not None:
+                drawn[f] = mask
+                continue
             r = det.model.predict(square, verbose=False, conf=0.03, imgsz=640)[0]
             mask = outline(r, det.names, words, join=thing in JOIN)
-            if mask is not None and f'{base}/{os.path.basename(f)}' not in drop:
+            if mask is not None:
                 found[f] = mask
-        found = keep_sizes(found)
+        found = {**keep_sizes(found), **drawn}
         for k, f in enumerate(files):
             tile = cv2.resize(squares[f], (200, 200))
             if f in found:
@@ -134,10 +155,16 @@ def label(root, same, other, model=None, drop=()):
                 entries.append({'picture': name + '.png', 'mask': name + '.mask.png',
                                 'thing': thing, 'test': k >= len(files) - HELD_OUT,
                                 'folder': base})
+            elif empty:
+                name = f'{base}_{os.path.basename(f)}.png'
+                cv2.imwrite(os.path.join(out, 'masks', name), squares[f])
+                entries.append({'picture': name, 'mask': None, 'thing': None,
+                                'test': k >= len(files) - HELD_OUT, 'folder': base})
             cv2.putText(tile, f'{base[:2]}{os.path.basename(f)[:2]}', (4, 18),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
             tiles.append(tile)
-        print(f'{base} ({thing or OTHER}): khoanh được {len(found)}/{len(files)}', flush=True)
+        print(f'{base} ({thing or OTHER}): ' + ('ảnh không có vật' if empty else
+              f'khoanh được {len(found)}/{len(files)}'), flush=True)
     with open(os.path.join(out, 'labels.json'), 'w', encoding='utf-8') as f:
         json.dump(entries, f, ensure_ascii=False, indent=1)
     while len(tiles) % 8:
@@ -201,19 +228,31 @@ def rough(img, rng):
     return np.clip(img, 0, 255).astype(np.uint8)
 
 
-def write_set(root, backgrounds, count, seed=0, repeat=6):
-    """<root>/_train/set: pictures + YOLO labels. -> path of data.yaml, class names."""
+def load_labels(roots):
+    """Entries of all recordings; 'dir': where their pictures are."""
+    out = []
+    for root in roots:
+        base = os.path.join(root, '_train')
+        with open(os.path.join(base, 'labels.json'), encoding='utf-8') as f:
+            out += [dict(e, dir=os.path.join(base, 'masks'),
+                         folder=f"{os.path.basename(os.path.normpath(root))}/{e['folder']}")
+                    for e in json.load(f)]
+    return out
+
+
+def write_set(roots, backgrounds, count, seed=0, repeat=4):
+    """<last root>/_train/set: pictures + YOLO labels. -> path of data.yaml, class names."""
     cv2 = _cv2()
     rng = random.Random(seed)
-    out = os.path.join(root, '_train')
-    with open(os.path.join(out, 'labels.json'), encoding='utf-8') as f:
-        entries = json.load(f)
+    out = os.path.join(roots[-1], '_train')
+    entries = load_labels(roots)
     things = sorted({e['thing'] for e in entries if e['thing']})
     names = things + [OTHER]
     for e in entries:
-        e['c'] = names.index(e['thing'] or OTHER)
-        e['img'] = cv2.imread(os.path.join(out, 'masks', e['picture']))
-        e['m'] = cv2.imread(os.path.join(out, 'masks', e['mask']), cv2.IMREAD_GRAYSCALE)
+        e['c'] = names.index(e['thing'] or OTHER) if e['mask'] else None
+        e['img'] = cv2.imread(os.path.join(e['dir'], e['picture']))
+        e['m'] = cv2.imread(os.path.join(e['dir'], e['mask']), cv2.IMREAD_GRAYSCALE) \
+            if e['mask'] else None
     for part in ('train', 'val'):
         for kind in ('images', 'labels'):
             folder = os.path.join(out, 'set', kind, part)
@@ -228,9 +267,11 @@ def write_set(root, backgrounds, count, seed=0, repeat=6):
             f.writelines(f'{c} {x:.5f} {y:.5f} {w:.5f} {h:.5f}\n' for c, (x, y, w, h) in boxes)
 
     for i, e in enumerate(entries):
-        x, y, w, h = cv2.boundingRect(e['m'])
-        s = e['m'].shape[0]
-        box = [(e['c'], ((x + w / 2) / s, (y + h / 2) / s, w / s, h / s))]
+        box = []
+        if e['mask']:
+            x, y, w, h = cv2.boundingRect(e['m'])
+            s = e['m'].shape[0]
+            box = [(e['c'], ((x + w / 2) / s, (y + h / 2) / s, w / s, h / s))]
         img = cv2.resize(e['img'], (SIZE, SIZE), interpolation=cv2.INTER_AREA)
         if e['test']:
             save('val', f'r{i:03d}', img, box)
@@ -246,8 +287,9 @@ def write_set(root, backgrounds, count, seed=0, repeat=6):
     if not files:
         raise SystemExit(f'Không có ảnh nền trong {backgrounds}')
     back = [b for b in (cv2.imread(f) for f in files) if b is not None]
+    own = [e['img'] for e in entries if not e['mask'] and not e['test']]
     for i in range(count):
-        b = back[rng.randrange(len(back))]
+        b = rng.choice(own if own and rng.random() < 0.3 else back)
         side = int(min(b.shape[:2]) * rng.uniform(0.5, 1.0))
         x0, y0 = rng.randrange(b.shape[1] - side + 1), rng.randrange(b.shape[0] - side + 1)
         canvas = cv2.resize(b[y0:y0 + side, x0:x0 + side], (SIZE, SIZE))
@@ -273,13 +315,12 @@ def write_set(root, backgrounds, count, seed=0, repeat=6):
     return data, names
 
 
-def train(root, backgrounds, count=900, epochs=25, model='yolov8n.pt', workers=2):
+def train(roots, backgrounds, count=1100, epochs=25, model='yolov8n.pt', workers=2):
     import shutil
 
     from ultralytics import YOLO
-    root = os.path.expanduser(root)
-    data, _ = write_set(root, backgrounds, count)
-    run = os.path.join(root, '_train')
+    data, _ = write_set(roots, backgrounds, count)
+    run = os.path.join(roots[-1], '_train')
     yolo = YOLO(model)
     yolo.train(data=data, imgsz=SIZE, epochs=epochs, batch=16, device='cpu', workers=workers,
                project=os.path.abspath(run), name='run', exist_ok=True, freeze=10, plots=False,
@@ -288,12 +329,11 @@ def train(root, backgrounds, count=900, epochs=25, model='yolov8n.pt', workers=2
     best = os.path.join(run, MODEL_NAME)
     shutil.copy(os.path.join(run, 'run', 'weights', 'best.pt'), best)
     print(f'Mô hình: {best} ({os.path.getsize(best) / 1e6:.1f} MB)')
-    with open(os.path.join(run, 'labels.json'), encoding='utf-8') as f:
-        held = {}
-        for e in json.load(f):
-            if e['test']:
-                held.setdefault((e['folder'], e['thing']), []).append(
-                    os.path.join(run, 'masks', e['picture']))
+    held = {}
+    for e in load_labels(roots):
+        if e['test']:
+            held.setdefault((e['folder'], e['thing']), []).append(
+                os.path.join(e['dir'], e['picture']))
     score(best, [(k[0], k[1], v) for k, v in held.items()])
     return best
 
@@ -337,24 +377,32 @@ def pairs(items):
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Huấn luyện mô hình nhận vật cấm của nhóm')
     ap.add_argument('what', choices=('label', 'train', 'try'))
-    ap.add_argument('recording')
+    ap.add_argument('recording', nargs='+', help='train: một hoặc nhiều lượt quay')
     ap.add_argument('--is', dest='same', nargs='*', default=[], metavar='TÊN=VẬT',
                     help='tên thư mục thật ra là vật nào')
     ap.add_argument('--other', nargs='*', default=['điện thoại', 'tay không'],
                     help='thư mục không phải vật cấm')
     ap.add_argument('--drop', nargs='*', default=[], help='label: ảnh khoanh sai, bỏ')
+    ap.add_argument('--polygons', default='',
+                    help='label: file .json viền vẽ tay {thư mục/NN.jpg: [[[x, y], ...]]}, '
+                         'x y từ 0 đến 1 trong ảnh vuông')
     ap.add_argument('--backgrounds', default='', help='thư mục ảnh nền')
-    ap.add_argument('--count', type=int, default=900, help='số ảnh ghép')
+    ap.add_argument('--count', type=int, default=1100, help='số ảnh ghép')
     ap.add_argument('--epochs', type=int, default=25)
     ap.add_argument('--model', default='', help='try: mô hình để thử')
     args = ap.parse_args(argv)
-    root = os.path.expanduser(args.recording)
+    roots = [os.path.expanduser(r) for r in args.recording]
+    root = roots[-1]
     same = pairs(args.same)
     other = [o for o in args.other if o not in same]
     if args.what == 'label':
-        label(root, same, other, drop=set(args.drop))
+        polygons = {}
+        if args.polygons:
+            with open(os.path.expanduser(args.polygons), encoding='utf-8') as f:
+                polygons = json.load(f)
+        label(root, same, other, drop=set(args.drop), polygons=polygons)
     elif args.what == 'train':
-        train(root, args.backgrounds, args.count, args.epochs)
+        train(roots, args.backgrounds, args.count, args.epochs)
     else:
         score(args.model, [(os.path.basename(p), t, sorted(glob.glob(os.path.join(p, '*.jpg'))))
                            for p, t in folders(root, same, other)])
