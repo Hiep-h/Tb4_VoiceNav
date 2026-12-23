@@ -63,3 +63,24 @@ def test_keep_sizes_drops_the_odd_outline():
     ones = {k: np.full((10, 10), 255, np.uint8) for k in range(4)}
     ones['whole arm'] = np.full((40, 40), 255, np.uint8)
     assert 'whole arm' not in it.keep_sizes(ones)
+
+
+def test_scissors_seen_in_pieces_are_put_together():
+    class Box:
+        cls = np.array([0, 1, 0])
+        conf = np.array([0.7, 0.3, 0.3])
+        xywhn = np.array([[0.4, 0.5, 0.2, 0.1], [0.6, 0.5, 0.2, 0.1], [0.5, 0.8, 0.1, 0.1]])
+
+    class Seen:
+        orig_shape = (100, 100)
+        boxes = Box
+        masks = type('M', (), {'xy': [
+            np.array([[30, 45], [50, 45], [50, 55], [30, 55]]),
+            np.array([[51, 45], [70, 45], [70, 55], [51, 55]]),
+            np.array([[45, 75], [55, 75], [55, 85], [45, 85]])]})
+
+    names = {0: 'scissors', 1: 'knife'}
+    one = it.outline(Seen, names, ('scissors', 'knife'))
+    both = it.outline(Seen, names, ('scissors', 'knife'), join=True)
+    assert cv2.boundingRect(one)[2] == 21
+    assert cv2.boundingRect(both) == (30, 45, 41, 11)

@@ -39,6 +39,8 @@ SEEN_AS = {
     None: ('mobile phone', 'box', 'book', 'bottle', 'cup', 'key', 'computer mouse')}
 MODEL_NAME = 'banned_yolo.pt'
 
+JOIN = ('kéo',)                 # seen in pieces: put together
+
 
 def _cv2():
     import cv2
@@ -65,25 +67,35 @@ def keep_sizes(found, factor=2.5):
             if usual / factor <= (m > 0).sum() <= usual * factor}
 
 
-def outline(result, names, words):
-    """Mask (uint8, picture size) of the best thing seen as one of `words`, or None."""
+def outline(result, names, words, join=False):
+    """Mask (uint8, picture size) of the best thing seen as one of `words`, or None.
+    join: with the other pieces that touch it (blades and handles of scissors come apart)."""
     cv2 = _cv2()
     if result.masks is None:
         return None
     h, w = result.orig_shape
-    best, score = None, 0.0
+    pieces = []
     for c, s, poly, box in zip(result.boxes.cls.tolist(), result.boxes.conf.tolist(),
                                result.masks.xy, result.boxes.xywhn.tolist()):
         area = box[2] * box[3]
         central = abs(box[0] - 0.5) < 0.38 and abs(box[1] - 0.5) < 0.38
-        if names[int(c)] in words and s > score and 0.004 < area < 0.45 and central \
-                and len(poly) > 2:
-            best, score = poly, s
-    if best is None:
+        if names[int(c)] in words and 0.004 < area < 0.45 and central and len(poly) > 2:
+            mask = np.zeros((h, w), np.uint8)
+            cv2.fillPoly(mask, [np.int32(poly)], 255)
+            pieces.append((s, mask))
+    if not pieces:
         return None
-    mask = np.zeros((h, w), np.uint8)
-    cv2.fillPoly(mask, [np.int32(best)], 255)
-    return mask
+    pieces.sort(key=lambda p: -p[0])
+    score, best = pieces.pop(0)
+    near = np.ones((max(3, h // 40),) * 2, np.uint8)
+    while join:
+        grown = cv2.dilate(best, near)
+        k = next((k for k, (s, m) in enumerate(pieces)
+                  if s >= 0.15 * score and (grown & m).any()), None)
+        if k is None:
+            break
+        best = best | pieces.pop(k)[1]
+    return best
 
 
 def label(root, same, other, model=None, drop=()):
@@ -104,9 +116,8 @@ def label(root, same, other, model=None, drop=()):
             side = min(img.shape[:2])
             square = ic.crop_robot_frame(img, side)
             squares[f] = square
-            r = det.model.predict(square, verbose=False, conf=0.03, imgsz=640,
-                                  agnostic_nms=True)[0]
-            mask = outline(r, det.names, words)
+            r = det.model.predict(square, verbose=False, conf=0.03, imgsz=640)[0]
+            mask = outline(r, det.names, words, join=thing in JOIN)
             if mask is not None and f'{base}/{os.path.basename(f)}' not in drop:
                 found[f] = mask
         found = keep_sizes(found)
