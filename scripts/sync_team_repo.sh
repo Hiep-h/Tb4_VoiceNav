@@ -86,6 +86,9 @@ if [ -n "${DRY:-}" ]; then
 fi
 
 git add -A
+# .gitignore của repo nhóm có thể chặn *.pt; file này (mô hình vật cấm) phải đi cùng
+model="$voice_dir/config/banned_yolo.pt"
+[ ! -f "$model" ] || git add -f "$model"
 if git diff --cached --quiet; then
   echo "Không có gì mới để đẩy."; exit 0
 fi
