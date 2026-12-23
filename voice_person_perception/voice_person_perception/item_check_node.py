@@ -16,7 +16,8 @@
                                              .npz to put in the repo (round 27)
 /hri/item_check/result: {"request_id", "action", "ok", "found": [{"name", "source",
     "score", "frames"}], "frames", "text"}
-/hri/banned_items (latched): {"taught": [{"name", "samples"}], "coco": {label: name}}
+/hri/banned_items (latched): {"taught": [{"name", "samples"}], "coco": {label: name},
+    "own": [name]}: own = things our own detector knows
 
 Layers (item_check.py): YOLO COCO labels (banned_coco) + our own detector (own_model, made
 by item_train.py) + taught items (ORB). Nothing is computed between requests.
@@ -147,6 +148,7 @@ class ItemCheckNode(Node):
             import numpy as np
             self._yolo(np.zeros((64, 64, 3), np.uint8))
             self._own_found(np.zeros((64, 64, 3), np.uint8), 0.5)
+            self._publish_items()                # now with the names in our own detector
             self.get_logger().info('YOLO sẵn sàng cho kiểm tra hàng')
         except Exception as exc:  # noqa: BLE001 - the taught layer still works
             self.get_logger().warn(f'Chưa nạp được YOLO ({exc}): chỉ dùng vật đã dạy')
@@ -275,9 +277,14 @@ class ItemCheckNode(Node):
                                                                 frames, text)))
         self.get_logger().info(f'{action}: {text}')
 
+    def _own_names(self):
+        """Things our own detector knows; empty until it is loaded (_warm_up)."""
+        from voice_person_perception.item_train import OTHER
+        return [n for n in self._own.names.values() if n != OTHER] if self._own else []
+
     def _publish_items(self):
         self._items_pub.publish(String(data=json.dumps(
-            {'taught': self.library.listing(), 'coco': self.banned,
+            {'taught': self.library.listing(), 'coco': self.banned, 'own': self._own_names(),
              # R27.1: only a pack file that is really there
              'pack': self.library.pack_path if self.library.pack_path and
              os.path.isfile(self.library.pack_path) else None,

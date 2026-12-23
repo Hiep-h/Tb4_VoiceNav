@@ -155,7 +155,9 @@ function renderBanned() {
   $('#banned-off').hidden = !!b;
   $('#banned-on').hidden = !b;
   if (!b) return;
-  $('#banned-coco').textContent = Object.values(b.coco || {}).join(', ') || '(không)';
+  // YOLO labels + our own detector (banned_yolo.pt); a thing both know is named once
+  $('#banned-coco').textContent =
+    [...new Set([...Object.values(b.coco || {}), ...(b.own || [])])].join(', ') || '(không)';
   const t = snap.item_teach;
   let msg = t ? (t.text || '') : '';
   if (t && t.action === 'test' && !t.pending)
