@@ -786,11 +786,11 @@ def test_speaker_volume_steps_and_is_kept(setup):
     sent = []
     bridge.on_volume = sent.append
     assert up(an, True).json()['volume'] == 110
-    for _ in range(9):
+    for _ in range(13):
         up(an, False)
-    assert sent[0] == 110 and sent[-1] == 40                        # never silent
-    assert an.get('/api/state').json()['robot_audio']['volume'] == 40
-    assert Bridge(MissionCore({'A': True}, session='x'), store).volume == 40    # next run
+    assert sent[0] == 110 and sent[-1] == 0 and min(sent) == 0      # off, not below
+    assert an.get('/api/state').json()['robot_audio']['volume'] == 0
+    assert Bridge(MissionCore({'A': True}, session='x'), store).volume == 0    # next run
     assert up(an, 'to').status_code == 400
     assert up(client(app, 'xem'), True).status_code == 403
 

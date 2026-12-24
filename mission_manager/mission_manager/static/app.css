@@ -352,6 +352,7 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .robot-audio { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
 .robot-audio select { width: auto; }
 .volume { display: inline-flex; gap: 6px; align-items: center; }
+.volume-off { flex-basis: 100%; color: var(--red); }
 .volume[hidden] { display: none; }
 .volume output { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
 

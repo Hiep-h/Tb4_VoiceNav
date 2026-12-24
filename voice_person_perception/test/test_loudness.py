@@ -56,8 +56,8 @@ def test_unreadable_sound_is_left_alone(data):
     assert ld.apply_volume(data, 60) == data
 
 
-def test_volume_is_limited_so_the_robot_can_always_be_heard():
-    assert ld.volume_db(0) == ld.volume_db(ld.VOLUME_MIN) == -18
+def test_volume_is_limited():
+    assert ld.volume_db(10) == -27 and ld.volume_db(-50) == ld.volume_db(ld.VOLUME_MIN)
     assert ld.volume_db(500) == ld.volume_db(ld.VOLUME_MAX) == 9
 
 

@@ -841,9 +841,10 @@ function renderRobotAudio() {
   const sel = $('#audio-use');
   if (document.activeElement !== sel) sel.value = r.use || 'auto';
   sel.disabled = !r.available;
-  $('#btn-audio-test').disabled = !r.available || !r.speaker;
+  $('#btn-audio-test').disabled = !r.available || !r.speaker || r.volume === 0;
   $('#volume').hidden = r.volume == null;
-  $('#volume-text').textContent = `${r.volume}%`;
+  $('#volume-text').textContent = r.volume === 0 ? 'Tắt' : `${r.volume}%`;
+  $('#volume-off').hidden = r.volume !== 0;
   $('#btn-vol-down').disabled = r.volume <= r.volume_min;
   $('#btn-vol-up').disabled = r.volume >= r.volume_max;
 }
@@ -1467,8 +1468,8 @@ for (const [id, up] of [['#btn-vol-down', false], ['#btn-vol-up', true]]) {
   $(id)?.addEventListener('click', async () => {
     try {
       const { volume } = await api('POST', '/api/audio/volume', { up });
-      $('#volume-text').textContent = `${volume}%`;
-      toast(`Âm lượng ${volume}%, áp dụng từ câu nói sau` +
+      if (volume === 0) toast('Đã tắt loa: robot không nói từ câu sau', 'warn');
+      else toast(`Âm lượng ${volume}%, áp dụng từ câu nói sau` +
         (volume > 100 ? '. Trên 100% có thể bị rè' : ''), 'ok');
       poll();
     } catch (e) { toast(e.message, 'err'); }

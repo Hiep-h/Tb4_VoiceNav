@@ -130,7 +130,7 @@ Vòng 25B (cắm / rút USB, đổi trên web):
 |---|---|---|---|
 | `/audio/status` (`/<ns>/…`) | `std_msgs/String` JSON, latched, gửi lại mỗi 2 s | `robot_audio.py` → `asr_node`, `tts_node`, mission_manager | `{"v": 1, "stamp", "connected", "mic": "plughw:2,0" \| null, "speaker": … \| null}`. Quá 6 s không có tin = coi như chưa cắm |
 | `/audio/use` | `std_msgs/String`, latched | mission_manager (web) → `asr_node`, `tts_node` | `auto` (cắm thì robot, rút thì laptop) \| `robot` \| `laptop` |
-| `/audio/volume` | `std_msgs/Int32`, latched | mission_manager (web) → `tts_node` | Âm lượng giọng robot, 40–130 (%), 100 = như file gốc, mỗi 10 là 3 dB. `tts_node` đổi ngay trong file WAV / MP3 trước khi phát hoặc gửi `/audio/speaker`, nên Pi không cần cập nhật |
+| `/audio/volume` | `std_msgs/Int32`, latched | mission_manager (web) → `tts_node` | Âm lượng giọng robot, 0–130 (%), 100 = như file gốc, mỗi 10 là 3 dB, 0 = tắt (`tts_node` không nói). `tts_node` đổi ngay trong file WAV / MP3 trước khi phát hoặc gửi `/audio/speaker`, nên Pi không cần cập nhật |
 | `/tts/say_robot` | `std_msgs/String` | mission_manager (nút "Thử loa robot") → `tts_node` | Như `/tts/say` nhưng luôn phát ở loa robot |
 
 Web: `POST /api/audio/use {"use"}`, `POST /api/audio/volume {"up": true \| false}`, `POST /api/audio/test` (nhân viên trở lên).

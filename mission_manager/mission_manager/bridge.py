@@ -146,9 +146,8 @@ def person_world(robot, person):
 
 AUDIO_USES = ('auto', 'robot', 'laptop')
 AUDIO_STALE_S = 6.0          # robot_audio.py sends /audio/status every 2 s
-# the same limits as voice_person_perception/loudness.py: never silent, the robot has to
-# ask people to make way
-VOLUME_MIN, VOLUME_MAX, VOLUME_DEFAULT, VOLUME_STEP = 40, 130, 100, 10
+# the same limits as voice_person_perception/loudness.py; 0 = off, the web warns about it
+VOLUME_MIN, VOLUME_MAX, VOLUME_DEFAULT, VOLUME_STEP = 0, 130, 100, 10
 ROBOT_SPEAKER_TEST = 'Loa trên robot đã sẵn sàng.'
 
 

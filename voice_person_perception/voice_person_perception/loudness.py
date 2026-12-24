@@ -5,7 +5,7 @@ computer that runs tts_node, so the same file works on the laptop's speaker and 
 robot's, whatever player is used, and robot_audio.py on the Pi needs no update.
 
 100 = as recorded; every 10 is 3 dB (clearly heard). Above 100 loud parts may distort.
-It never goes to silence: the robot still has to ask people to make way.
+0 = off: tts_node says nothing at all (the web warns that nobody hears "make way").
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from __future__ import annotations
 import io
 import wave
 
-VOLUME_MIN, VOLUME_MAX, VOLUME_DEFAULT = 40, 130, 100
+VOLUME_MIN, VOLUME_MAX, VOLUME_DEFAULT = 0, 130, 100
 DB_PER_10 = 3.0
 MP3_GAIN_DB = 1.5            # one unit of an MP3 granule's global_gain
 

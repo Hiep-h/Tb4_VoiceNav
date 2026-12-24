@@ -263,6 +263,9 @@ def main(args=None):
                 text, force = self.q.get()
                 local = False
                 try:
+                    if self.speaker.volume <= 0:
+                        self.get_logger().info(f'Loa đang tắt (âm lượng 0), không nói: {text}')
+                        continue
                     # make the audio first (gTTS may wait on the network): the robot must
                     # keep hearing "dừng lại" meanwhile; mute only while it really speaks
                     path = self.speaker.audio_file(text)
