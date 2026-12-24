@@ -55,6 +55,11 @@ file đang có: hỏi người dùng chọn file nào, đừng đoán.
 | Mic robot không nghe | Một lần cho mỗi robot: `bash scripts/robot_audio.sh setup ubuntu@<IP robot>` |
 | Dải đỏ "NAV2 KHÔNG HOẠT ĐỘNG" | Tắt lệnh đang chạy (Ctrl+C) rồi chạy lại script |
 
+## Quay video trang web
+
+`python3 scripts/quay_web.py`: tự cuộn xuống camera khi robot ở trạm, cuộn lên khi rời trạm; Ctrl+C để lưu
+vào `~/Videos`. Mission ở máy khác: thêm `--url http://<IP>:8080`. Cài lần đầu: xem đầu file.
+
 ## Không được làm
 
 - In, gửi hoặc commit nội dung `cloud.env`, mật khẩu, khoá.
