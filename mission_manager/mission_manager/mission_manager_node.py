@@ -177,11 +177,11 @@ class MissionManagerNode(Node):
         p('unloading_timeout_s', 300.0)
         p('nav_ack_timeout_s', 5.0)
         p('stop_on_person', True)
-        p('stop_distance_m', 0.8)
+        p('stop_distance_m', 0.5)
         p('approach_stop_distance_m', 1.2)   # person walking towards the robot
         p('stop_bearing_deg', 35.0)
         p('detour_after_s', 10.0)            # someone stays in the way: drive round (0 = wait)
-        p('detour_stop_distance_m', 0.5)     # ...and stop when closer than this meanwhile
+        p('detour_stop_distance_m', 0.3)     # ...and stop when closer than this meanwhile
         p('clear_after_s', 2.0)
         p('camera_topic', '/person_detections/image')
         p('camera_rate_hz', 5.0)

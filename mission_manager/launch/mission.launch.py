@@ -26,7 +26,7 @@ def generate_launch_description():
                                           'trust: chạy luôn (chỉ để demo)'),
         DeclareLaunchArgument('db_path', default_value='~/.tb4_mission/mission.db',
                               description='Tài khoản + lịch sử đơn (SQLite)'),
-        DeclareLaunchArgument('stop_distance_m', default_value='0.8',
+        DeclareLaunchArgument('stop_distance_m', default_value='0.5',
                               description='Dừng khi có người gần hơn (m) phía trước'),
         DeclareLaunchArgument('approach_stop_distance_m', default_value='1.2',
                               description='Người đang đi về phía robot: dừng sớm hơn (m)'),

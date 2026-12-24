@@ -484,8 +484,9 @@ vòng đèn 6 bóng.
 | Xanh lá (5 s) | Vừa giao xong |
 | Đèn mặc định của Create 3 | Rảnh hoặc đang sạc (Create 3 tự hiện mức sạc và lỗi) |
 
-Robot dừng khi có người phía trước gần hơn **0,8 m**, hoặc **1,2 m** nếu người đó đang đi về phía
-robot. Người tránh ra khoảng 2 giây thì robot đi tiếp.
+Robot dừng khi có người phía trước gần hơn **0,5 m**, hoặc **1,2 m** nếu người đó đang đi về phía
+robot. Người tránh ra khoảng 2 giây thì robot đi tiếp. Người đứng chắn quá 10 giây thì robot tự
+đi vòng, cả lúc giao đơn lẫn lúc về dock (còn dưới 1,5 m tới dock thì chỉ đứng chờ).
 
 ### Màn hình, nút và đèn trên thân robot (TurtleBot 4 Standard)
 
@@ -506,7 +507,7 @@ Người đứng ở trạm không cần mở web:
 - **Robot bị nhấc lên** (Create 3 tự biết): đơn đang đi thì tạm dừng, web hiện dải "Robot vừa bị
   nhấc lên". Đặt robot xuống rồi đặt lại vị trí (I/R/L hoặc nút trên web); bất kỳ lệnh đặt vị
   trí nào cũng xóa dải này. Chắc vị trí vẫn đúng thì bấm "Vị trí vẫn đúng".
-- **Đang tự đi tiếp (`auto_confirm_s`) mà có người đứng sát robot** (dưới 0,8 m phía trước): robot
+- **Đang tự đi tiếp (`auto_confirm_s`) mà có người đứng sát robot** (dưới 0,5 m phía trước): robot
   không tự chạy, chờ người lùi ra rồi thêm khoảng 3 giây mới đi. Màn hình hiện `Cho nguoi lui ra`.
 - **Cử chỉ tay** (tùy chọn, xem dưới): 👍 = như nút 3, ✋ = tạm dừng.
 - Không muốn dùng màn hình và nút: `robot_hmi:=false`. Laptop không có gói `turtlebot4_msgs` thì

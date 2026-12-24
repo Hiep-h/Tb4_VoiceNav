@@ -317,7 +317,7 @@ def persons(*items, healthy=True):
 def test_person_close_in_front_blocks_then_robot_continues(mm, clock):
     create(mm)
     mm.pop_outbox()
-    mm.on_persons(persons((0.6, 5.0)))
+    mm.on_persons(persons((0.45, 5.0)))
     assert active(mm).state == c.BLOCKED
     assert mm.pop_outbox()[-1]['action'] == 'CANCEL'
     mm.on_persons(persons())
@@ -329,7 +329,7 @@ def test_person_close_in_front_blocks_then_robot_continues(mm, clock):
     assert active(mm).state == c.TO_PICKUP and nav_last(mm)['station_id'] == 'A'
 
 
-def stay_blocked(mm, clock, seconds, person=(0.7, 0.0)):
+def stay_blocked(mm, clock, seconds, person=(0.45, 0.0)):
     for _ in range(int(seconds * 2)):
         clock.t += 0.5
         mm.on_persons(persons(person))
@@ -338,27 +338,35 @@ def stay_blocked(mm, clock, seconds, person=(0.7, 0.0)):
 
 def test_person_who_stays_is_driven_round(mm, clock):
     create(mm)
-    mm.on_persons(persons((0.7, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     mm.pop_outbox()
     stay_blocked(mm, clock, 9)
     assert active(mm).state == c.BLOCKED and not mm.pop_outbox()
     stay_blocked(mm, clock, 1.5)
     assert active(mm).state == c.TO_PICKUP and nav_last(mm)['station_id'] == 'A'
-    stay_blocked(mm, clock, 3, (0.55, 30.0))      # right beside them: still driving
+    stay_blocked(mm, clock, 3, (0.4, 30.0))      # right beside them: still driving
     assert active(mm).state == c.TO_PICKUP
-    mm.on_persons(persons((0.45, 0.0)))           # too close: stop
+    mm.on_persons(persons((0.25, 0.0)))           # too close: stop
     assert active(mm).state == c.BLOCKED
     assert mm.pop_outbox()[-1]['action'] == 'CANCEL'
-    stay_blocked(mm, clock, 20, (0.45, 0.0))      # no room to turn: only waits
+    stay_blocked(mm, clock, 20, (0.25, 0.0))      # no room to turn: only waits
     assert active(mm).state == c.BLOCKED
+
+
+def test_detour_starts_for_someone_too_close_for_the_camera_to_measure(mm, clock):
+    """Head and feet out of the picture: the camera reads its smallest distance, 0.3 m."""
+    create(mm)
+    mm.on_persons(persons((0.3, 0.0)))
+    stay_blocked(mm, clock, 11, (0.3, 0.0))
+    assert active(mm).state == c.TO_PICKUP and mm.nav['request_id']
 
 
 def test_order_starting_with_someone_in_front_waits_from_now(mm, clock):
     create(mm)
-    mm.on_persons(persons((0.7, 0.0)))            # a block long ago
+    mm.on_persons(persons((0.45, 0.0)))            # a block long ago
     mm.handle({'intent': 'CANCEL'}, ADMIN)
     clock.t += 771
-    mm.on_persons(persons((0.7, 0.0)))            # the staff stand at the robot
+    mm.on_persons(persons((0.45, 0.0)))            # the staff stand at the robot
     create(mm)
     assert active(mm).state == c.BLOCKED
     mm.pop_outbox()
@@ -371,7 +379,7 @@ def test_order_starting_with_someone_in_front_waits_from_now(mm, clock):
 
 def test_detour_stops_early_for_someone_walking_at_the_robot(mm, clock):
     create(mm)
-    mm.on_persons(persons((0.7, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     stay_blocked(mm, clock, 11)
     assert active(mm).state == c.TO_PICKUP
     mm.on_persons({'healthy': True, 'persons': [
@@ -381,18 +389,18 @@ def test_detour_stops_early_for_someone_walking_at_the_robot(mm, clock):
 
 def test_usual_stop_distance_is_back_after_the_detour(mm, clock):
     create(mm)
-    mm.on_persons(persons((0.7, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     stay_blocked(mm, clock, 11)
     for _ in range(12):
         clock.t += 0.5
         mm.on_persons(persons())
-    mm.on_persons(persons((0.7, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     assert active(mm).state == c.BLOCKED
 
 
 def test_no_way_round_waits_again_and_keeps_the_order(mm, clock):
     create(mm)
-    mm.on_persons(persons((0.7, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     tries = 0
     for _ in range(400):
         stay_blocked(mm, clock, 0.5)
@@ -413,14 +421,14 @@ def test_no_way_round_waits_again_and_keeps_the_order(mm, clock):
 def test_detour_can_be_turned_off(clock):
     mm = MissionCore(['A', 'B'], clock=clock, detour_after_s=0)
     create(mm)
-    mm.on_persons(persons((0.7, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     stay_blocked(mm, clock, 60)
     assert active(mm).state == c.BLOCKED
 
 
 def test_person_far_or_to_the_side_does_not_block(mm):
     create(mm)
-    mm.on_persons(persons((2.0, 0.0), (0.5, 80.0), (None, 0.0)))
+    mm.on_persons(persons((2.0, 0.0), (0.45, 80.0), (None, 0.0)))
     assert active(mm).state == c.TO_PICKUP
 
 
@@ -436,7 +444,7 @@ def test_person_does_not_block_while_waiting_for_goods(mm):
 
 def test_detector_going_silent_unblocks(mm, clock):
     create(mm)
-    mm.on_persons(persons((0.5, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     clock.t += 5
     mm.tick()
     mm.tick()
@@ -445,10 +453,10 @@ def test_detector_going_silent_unblocks(mm, clock):
 
 def test_pause_while_blocked_then_resume_stays_blocked_if_person_still_there(mm):
     create(mm)
-    mm.on_persons(persons((0.5, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     mm.handle({'intent': 'PAUSE'}, AN)
     assert active(mm).state == c.PAUSED and active(mm).resume_state == c.TO_PICKUP
-    mm.on_persons(persons((0.5, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     mm.handle({'intent': 'RESUME'}, AN)
     assert active(mm).state == c.BLOCKED
 
@@ -747,6 +755,81 @@ def test_dock_failure_backs_off(clock):
     assert mm.power['task'] == 'TO_DOCK'
 
 
+def to_dock(clock, left=4.0, **kw):
+    mm = dock_mm(clock, **kw)
+    mm.on_dock_status(False)
+    mm.handle({'intent': 'GO_DOCK'}, AN)
+    mm.on_nav_status({'request_id': mm.nav['request_id'], 'state': 'MOVING',
+                      'distance_remaining_m': left})
+    mm.on_persons(persons((0.45, 0.0)))
+    assert mm.power['paused'] and mm.nav['request_id'] is None
+    mm.pop_outbox()
+    return mm
+
+
+def test_person_who_stays_is_driven_round_on_the_way_to_the_dock(clock):
+    mm = to_dock(clock)
+    stay_blocked(mm, clock, 9)
+    assert mm.power['paused'] and not mm.pop_outbox()
+    stay_blocked(mm, clock, 1.5)
+    assert not mm.power['paused'] and nav_last(mm)['station_id'] == 'S'
+    stay_blocked(mm, clock, 3, (0.4, 30.0))      # right beside them: still driving
+    assert not mm.power['paused'] and mm.nav['request_id']
+    nav_done(mm)
+    assert mm.pop_outbox() == [{'action': 'DOCK'}] and mm.power['task'] == 'DOCKING'
+
+
+def test_detour_to_the_dock_stops_when_too_close(clock):
+    mm = to_dock(clock)
+    stay_blocked(mm, clock, 11)
+    mm.pop_outbox()
+    mm.on_persons(persons((0.25, 0.0)))
+    assert mm.power['paused'] and mm.pop_outbox()[-1]['action'] == 'CANCEL'
+    stay_blocked(mm, clock, 20, (0.25, 0.0))      # no room to turn: only waits
+    assert mm.power['paused'] and not mm.pop_outbox()
+
+
+def test_person_at_the_dock_is_waited_for(clock):
+    mm = to_dock(clock, left=1.0)
+    stay_blocked(mm, clock, 120)                  # longer than task_timeout_s
+    assert mm.power['paused'] and not mm.pop_outbox()
+    assert any('Về trạm sạc: Bị chắn đường' in text for _, text in mm.events)
+    for _ in range(6):
+        clock.t += 0.5
+        mm.on_persons(persons())
+    assert not mm.power['paused'] and nav_last(mm)['station_id'] == 'S'
+
+
+def test_no_way_round_to_the_dock_waits_and_keeps_the_trip(clock):
+    mm = to_dock(clock)
+    tries = 0
+    for _ in range(400):
+        stay_blocked(mm, clock, 0.5)
+        if not mm.power['paused']:
+            tries += 1
+            nav_done(mm, 'FAILED', 'ABORTED')
+            assert mm.power['paused'] and mm.power['task'] == 'TO_DOCK'
+    assert tries == c.DETOUR_TRIES
+
+
+def test_trip_to_the_dock_with_someone_in_front_waits_first(clock):
+    mm = dock_mm(clock)
+    mm.on_dock_status(False)
+    mm.on_persons(persons((0.45, 0.0)))
+    mm.handle({'intent': 'GO_DOCK'}, AN)
+    assert mm.power['paused'] and not mm.pop_outbox()
+    stay_blocked(mm, clock, 9)
+    assert not mm.pop_outbox()
+    stay_blocked(mm, clock, 1.5)
+    assert nav_last(mm)['station_id'] == 'S'
+
+
+def test_new_order_while_waiting_on_the_way_to_the_dock(clock):
+    mm = to_dock(clock)
+    create(mm)
+    assert active(mm).state == c.BLOCKED and not mm.power['paused']
+
+
 # ----- safety fixes (review 05/12) -----
 
 def test_undock_refused_during_emergency_stop(clock):
@@ -775,7 +858,7 @@ def test_person_stops_robot_on_its_way_to_the_dock(clock):
     mm.on_dock_status(False)
     mm.handle({'intent': 'GO_DOCK'}, AN)
     mm.pop_outbox()
-    mm.on_persons(persons((0.6, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     assert mm.pop_outbox()[-1]['action'] == 'CANCEL' and mm.power['paused']
     mm.on_persons(persons())
     clock.t += 2.5
@@ -809,7 +892,7 @@ def test_dock_station_without_pose_does_not_dock_in_the_middle_of_the_room(clock
 def test_unhealthy_detector_does_not_clear_a_block(mm, clock):
     create(mm)
     mm.pop_outbox()
-    mm.on_persons(persons((0.6, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     assert active(mm).state == c.BLOCKED
     for _ in range(5):                       # slow YOLO: "healthy: false, persons: []"
         clock.t += 1
@@ -822,7 +905,7 @@ def test_person_stop_is_armed_again_on_the_next_dock_trip(clock):
     mm.on_dock_status(False)
     mm.handle({'intent': 'GO_DOCK'}, AN)
     mm.pop_outbox()
-    mm.on_persons(persons((0.6, 0.0)))        # paused for a person...
+    mm.on_persons(persons((0.45, 0.0)))        # paused for a person...
     clock.t += 11
     mm.tick()                                 # ...then the trip timed out
     assert not mm.power['paused']
@@ -830,7 +913,7 @@ def test_person_stop_is_armed_again_on_the_next_dock_trip(clock):
     mm._dock_retry_at = 0
     mm.handle({'intent': 'GO_DOCK'}, AN)
     mm.pop_outbox()
-    mm.on_persons(persons((0.6, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     assert mm.pop_outbox()[-1]['action'] == 'CANCEL'   # stops again for the person
 
 
@@ -941,7 +1024,7 @@ def test_light_ring_follows_the_delivery(mm, clock):
     assert mm.light_state() is None                       # idle: Create 3's own lights
     create(mm)
     assert mm.light_state() == ('blue', False)
-    mm.on_persons(persons((0.6, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     assert mm.light_state() == ('red', False)              # stopped for a person
     clock.t += 3
     mm.on_persons(persons())
@@ -1068,10 +1151,10 @@ def test_auto_confirm_waits_while_someone_is_at_the_tray(clock):
     mm = MissionCore(['A', 'B'], clock=clock, auto_confirm_s=5)
     create(mm)
     nav_done(mm)
-    mm.on_persons(persons((0.5, 0.0)))         # hands on the goods
+    mm.on_persons(persons((0.45, 0.0)))         # hands on the goods
     for _ in range(10):
         clock.t += 1
-        mm.on_persons(persons((0.5, 0.0)))
+        mm.on_persons(persons((0.45, 0.0)))
         mm.tick()
     assert active(mm).state == c.WAIT_LOADING
     assert any('chờ người lùi ra' in t for _, t in active(mm).history)
@@ -1093,7 +1176,7 @@ def test_auto_hold_is_noted_at_both_stations(clock):
     mm = MissionCore(['A', 'B'], clock=clock, auto_confirm_s=5)
     create(mm)
     nav_done(mm)
-    mm.on_persons(persons((0.5, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     mm.tick()
     for _ in range(3):                          # person steps back before the robot leaves
         clock.t += 1
@@ -1101,7 +1184,7 @@ def test_auto_hold_is_noted_at_both_stations(clock):
     mm.handle({'intent': 'CONFIRM_LOADED'}, AN)
     nav_done(mm)
     assert active(mm).state == c.WAIT_UNLOADING
-    mm.on_persons(persons((0.5, 0.0)))
+    mm.on_persons(persons((0.45, 0.0)))
     mm.tick()
     held = [t for _, t in active(mm).history if 'chờ người lùi ra' in t]
     assert len(held) == 2
@@ -1138,14 +1221,14 @@ def test_blocked_asks_again_tells_staff_and_thanks(mm, clock):
     mm.detour_after_s = 0                       # only the waiting here
     create(mm)
     mm.speech.clear()
-    mm.on_persons(persons((0.6, 5.0)))
+    mm.on_persons(persons((0.45, 5.0)))
     assert mm.speech == ['Xin nhường đường cho robot.']
     clock.t += 9
-    mm.on_persons(persons((0.6, 5.0)))
+    mm.on_persons(persons((0.45, 5.0)))
     mm.tick()
     assert mm.speech[-1] == 'Xin lỗi, cho robot đi qua nhé.'
     clock.t += 25
-    mm.on_persons(persons((0.6, 5.0)))
+    mm.on_persons(persons((0.45, 5.0)))
     mm.tick()
     assert 'Đã báo nhân viên' in mm.speech[-1]
     assert any('cần người hỗ trợ' in t for _, t in active(mm).history)

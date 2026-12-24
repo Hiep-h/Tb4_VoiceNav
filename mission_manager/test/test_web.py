@@ -485,7 +485,7 @@ def test_localize_stops_for_estop_and_people(setup):
     bridge.on_localize = lambda on: calls.append(on)
     bridge.start_localize(c_actor())
     bridge.feed_persons({'healthy': True, 'persons': [
-        {'distance_m': 0.5, 'bearing_deg': 0.0, 'approaching': False}]})
+        {'distance_m': 0.45, 'bearing_deg': 0.0, 'approaching': False}]})
     bridge.tick()
     assert calls == [True, False] and 'người' in bridge.localize['message']
     bridge.feed_persons({'healthy': True, 'persons': []})
@@ -521,7 +521,7 @@ def test_r12_stop_at_once_on_estop_and_person_not_on_tick(setup):
     bridge.request({'intent': 'RELEASE_STOP'}, c_actor())
     bridge.start_localize(c_actor())
     bridge.feed_persons({'healthy': True, 'persons': [
-        {'distance_m': 0.5, 'bearing_deg': 0.0, 'approaching': False}]})  # no tick()
+        {'distance_m': 0.45, 'bearing_deg': 0.0, 'approaching': False}]})  # no tick()
     assert calls[-1] is False and not bridge.core.localizing
     r = bridge.start_localize(c_actor())                                 # person still there
     assert not r['ok'] and 'người' in r['reason']

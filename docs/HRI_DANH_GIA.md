@@ -60,7 +60,7 @@ bộ lập đường né vùng chi phí cao: đi vòng, rộng hơn ở phía tr
   được ngay trên TB4 cài từ apt. `use_maximum: true` làm lớp này không bao giờ hạ chi phí
   của tường. Tham số này phải đặt ở cấp costmap; đặt trong `proxemics_layer` thì Humble bỏ qua
   và lớp người ghi đè mất tường của map.
-- **Vẫn giữ luật dừng** của `mission_manager` (người trong 0,8 m, ±35° phía trước):
+- **Vẫn giữ luật dừng** của `mission_manager` (người trong 0,5 m, ±35° phía trước):
   proxemics làm robot ít phải dừng hơn, nhưng không thay luật an toàn.
 - **Mô phỏng** (`sim.launch.py`), có hai lựa chọn world:
   - `world:=warehouse`: world nhà kho có sẵn của TurtleBot 4, kèm map và file trạm S, A–D có sẵn (dùng cho thí nghiệm A/B, ai chạy cũng ra cùng kết quả);

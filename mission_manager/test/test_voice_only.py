@@ -226,7 +226,7 @@ def test_auto_confirm_waits_for_the_code(clock):
 def test_someone_at_the_tray_without_the_code_is_reminded(vm, clock):
     to_dropoff(vm)
     said(vm)
-    near = {'healthy': True, 'persons': [{'distance_m': 0.5, 'bearing_deg': 0.0,
+    near = {'healthy': True, 'persons': [{'distance_m': 0.45, 'bearing_deg': 0.0,
                                           'approaching': False}]}
     vm.on_persons(near)
     vm.tick()

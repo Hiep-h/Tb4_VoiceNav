@@ -65,7 +65,7 @@ def test_whole_delivery_with_button_4(mm, clock):
     mm.pop_outbox()
     mm.tick()
     assert mm.power['task'] is None                     # time to take the goods (R24.1)
-    near = {'healthy': True, 'persons': [{'distance_m': 0.5, 'bearing_deg': 0.0,
+    near = {'healthy': True, 'persons': [{'distance_m': 0.45, 'bearing_deg': 0.0,
                                           'approaching': False}]}
     clock.t += 11
     mm.on_persons(near)

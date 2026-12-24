@@ -155,7 +155,7 @@ PENDING → TO_PICKUP → WAIT_LOADING → TO_DROPOFF → WAIT_UNLOADING → COM
 | Tạm dừng khi đang chờ hàng | Đồng hồ chờ dừng lại; khi tiếp tục thì đếm lại từ đầu |
 | Đổi đích khi đang chở hàng | Gửi goal mới (Navigation Client thay goal cũ) |
 | Có người gần hơn `stop_distance_m`, trong khoảng ±`stop_bearing_deg` phía trước | `BLOCKED`, hủy goal; người đi khỏi được 2 s thì đi tiếp |
-| Người vẫn đứng chắn | Xin đường lần nữa sau 5 s; sau `detour_after_s` tự tìm đường vòng (tối đa 3 lần mỗi đơn); sau 30 s báo nhân viên |
+| Người vẫn đứng chắn | Xin đường lần nữa sau 5 s; sau `detour_after_s` tự tìm đường vòng (tối đa 3 lần mỗi đơn, cả lúc về dock; còn dưới 1,5 m tới dock thì chỉ chờ); sau 30 s báo nhân viên |
 | Nhận diện người không gửi tin nữa | Không chặn mãi; Nav2 vẫn tự tránh vật cản |
 | Navigation Client không trả lời sau 5 s, hoặc Nav2 báo lỗi | `FAILED`, ghi rõ lý do; robot chuyển sang đơn tiếp theo |
 | Quá `loading_timeout_s` / `unloading_timeout_s` mà không ai xác nhận | `FAILED`; nếu hàng còn trên robot thì báo kèm |
@@ -249,9 +249,9 @@ ros2 topic echo /delivery/status
 | `max_queue` | `10` | Số đơn chờ tối đa |
 | `loading_timeout_s`, `unloading_timeout_s` | `300` | Chờ xác nhận nạp/giao quá lâu thì `FAILED`; `0` = không giới hạn |
 | `nav_ack_timeout_s` | `5` | Navigation Client không trả lời thì `FAILED` |
-| `stop_on_person`, `stop_distance_m`, `stop_bearing_deg`, `clear_after_s` | `true`, `0.8`, `35`, `2` | Dừng khi có người phía trước |
+| `stop_on_person`, `stop_distance_m`, `stop_bearing_deg`, `clear_after_s` | `true`, `0.5`, `35`, `2` | Dừng khi có người phía trước |
 | `approach_stop_distance_m` | `1.2` | Người **đang đi về phía** robot (cờ `approaching` của camera): dừng sớm ở khoảng này. Cờ đo tốc độ lại gần tương đối, ngưỡng `approach_speed` 0,2 m/s của `person_detector_node` phải lớn hơn tốc độ robot, nếu không người đứng yên cũng bị tính là đang lại gần |
-| `detour_after_s`, `detour_stop_distance_m` | `10`, `0.5` | Người đứng chắn quá lâu thì đi vòng qua họ, `0` = chỉ chờ. Đang vòng thì chỉ dừng khi người đứng yên gần hơn 0,5 m, hoặc người đang đi tới gần hơn `approach_stop_distance_m`. Không có lối vòng thì quay lại chờ, đơn không bị hủy |
+| `detour_after_s`, `detour_stop_distance_m` | `10`, `0.3` | Người đứng chắn quá lâu thì đi vòng qua họ, `0` = chỉ chờ. Đang vòng thì chỉ dừng khi người đứng yên gần hơn 0,3 m (phải nhỏ hơn `stop_distance_m`, không thì robot không bao giờ đi vòng), hoặc người đang đi tới gần hơn `approach_stop_distance_m`. Không có lối vòng thì quay lại chờ, đơn không bị hủy |
 | `lightring`, `beep` | `true`, `true` | Vòng đèn và tiếng bíp của Create 3 |
 | `camera_topic`, `camera_rate_hz` | `/person_detections/image`, `5` | Ảnh camera cho web. Cần `debug_image:=true` ở `person_detector_node`, hoặc trỏ thẳng tới ảnh camera |
 | `map_topic`, `map_frame`, `base_frame` | `/map`, `map`, `base_link` | Bản đồ và vị trí robot |
