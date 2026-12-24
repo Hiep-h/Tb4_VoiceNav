@@ -57,8 +57,8 @@ file đang có: hỏi người dùng chọn file nào, đừng đoán.
 
 ## Quay video trang web
 
-`python3 scripts/quay_web.py`: tự cuộn xuống camera khi robot ở trạm, cuộn lên khi rời trạm; Ctrl+C để lưu
-vào `~/Videos`. Mission ở máy khác: thêm `--url http://<IP>:8080`. Cài lần đầu: xem đầu file.
+`python3 scripts/quay_web.py`: tự cuộn xuống camera khi robot ở trạm hoặc có người cách dưới 1,5 m lúc robot
+đang chạy (`--gan <mét>`), xong thì cuộn lên; Ctrl+C để lưu vào `~/Videos`. Mission ở máy khác: thêm `--url http://<IP>:8080`. Cài lần đầu: xem đầu file.
 
 ## Không được làm
 

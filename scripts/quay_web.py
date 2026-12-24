@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Quay trang web mission: robot tới trạm thì cuộn xuống camera, rời trạm thì cuộn lên lại.
+"""Quay trang web mission: robot tới trạm, hoặc có người tới gần lúc robot đang chạy, thì cuộn
+xuống camera; robot rời trạm / người đi khỏi thì cuộn lên lại.
 
     python3 scripts/quay_web.py                       # quay tới khi bấm Ctrl+C
     python3 scripts/quay_web.py --mot-don             # tự dừng khi xong đơn và robot về dock
+    python3 scripts/quay_web.py --gan 2               # người cách dưới 2 m là quay camera (mặc định 1.5)
     python3 scripts/quay_web.py --url http://192.168.1.20:8080    # mission ở máy khác cùng wifi
 
 Cài một lần:
@@ -28,14 +30,22 @@ FPS = 25
 FIRST_S = 4.0        # the browser sends the first picture within this time, or never
 OPEN_S = 120.0       # how long to wait for the page to answer
 END_S = 5.0          # --mot-don: what stays on screen after the robot is docked
+NEAR_M = 1.5         # someone closer than this while the robot drives: film the camera
+AWAY_M = 0.5         # ... until they are this much farther than that
+AWAY_S = 3.0         # ... for this long (the detector loses people for a moment now and then)
+DRIVING = ('TO_PICKUP', 'TO_DROPOFF', 'TO_DOCK')
 AT_STATION = ('WAIT_LOADING', 'WAIT_UNLOADING')
 
 # `snap` is what app.js got from /api/state. A pause at the station is still "at the station".
 STATE = '''() => {
   if (typeof snap === 'undefined' || !snap) return null;
-  const a = snap.active, p = snap.power || {};
+  const a = snap.active, p = snap.power || {}, age = (snap.ages || {}).person;
+  const seen = age === undefined || age > 2 ? []      // the detector stopped: old news
+    : (snap.persons || []).map(q => q.distance_m).filter(d => typeof d === 'number');
   return {
-    state: a && (['PAUSED', 'BLOCKED'].includes(a.state) ? a.resume_state : a.state),
+    state: a ? (['PAUSED', 'BLOCKED'].includes(a.state) ? a.resume_state : a.state)
+      : p.task === 'TO_DOCK' ? p.task : null,
+    person: seen.length ? Math.min(...seen) : null, blocked: !!(snap.person || {}).blocked,
     station: a && (a.state === 'WAIT_LOADING' || a.resume_state === 'WAIT_LOADING'
       ? a.source_station : a.destination_station),
     camera: !!snap.camera, queue: (snap.queue || []).length, docked: !!p.docked && !p.task };
@@ -64,11 +74,11 @@ SCROLL = '''down => {
   requestAnimationFrame(step);
 }'''
 
-# The results of the goods check / QR code are at the top of the page, out of sight while the
+# The results of the goods check / QR code, and what the robot does about a person, are at the top of the page, out of sight while the
 # camera is filmed: repeat them in a box beside it.
-CAPTION = '''station => {
+CAPTION = '''title => {
   let box = document.getElementById('quay-caption');
-  if (!station) { box?.remove(); return; }
+  if (!title) { box?.remove(); return; }
   if (!box) {
     box = document.createElement('div');
     box.id = 'quay-caption';
@@ -81,7 +91,9 @@ CAPTION = '''station => {
     const n = document.getElementById(id);
     return n && n.offsetParent !== null ? n.textContent.trim() : '';
   };
-  const lines = [`Trạm ${station}: ${text('active-state')}`, text('inspect-text'), text('verify-text')]
+  const about = title.startsWith('Trạm') ? ['inspect-text', 'verify-text']
+    : ['active-event', 'robot-said'];
+  const lines = [[title, text('active-state')].filter(Boolean).join(': '), ...about.map(text)]
     .filter(Boolean).join('\\n');
   const found = document.getElementById('inspect-img');
   const src = found && found.offsetParent !== null ? found.src : '';
@@ -108,34 +120,56 @@ def frame_list(frames, end):
 class Follower:
     """What to do with the page, from what it shows: 'down', 'up' or None, and when to stop."""
 
-    def __init__(self, one_order=False):
-        self.down, self.one_order, self.seen, self.idle_since = False, one_order, False, None
-        self.warned = False
+    def __init__(self, one_order=False, near_m=NEAR_M):
+        self.one_order, self.near_m = one_order, near_m
+        self.title = None                  # why the camera is filmed; None: top of the page
+        self.near, self.away_since = False, None
+        self.seen, self.idle_since, self.warned = False, None, False
 
-    def step(self, s):
-        at = bool(s) and s['state'] in AT_STATION
+    def _someone_near(self, s, now):
+        if self.near_m <= 0 or s['state'] not in DRIVING:
+            self.near, self.away_since = False, None
+            return False
+        d = s['person']
+        limit = self.near_m + (AWAY_M if self.near else 0.0)
+        if s['blocked'] or (d is not None and d < limit):
+            self.near, self.away_since = True, None
+        elif self.near:
+            self.away_since = now if self.away_since is None else self.away_since
+            self.near = now - self.away_since < AWAY_S
+        return self.near
+
+    def step(self, s, now):
         if s is None:                      # nothing known this second: stay
             return None
-        if at and not s['camera']:
+        title, why = None, ''
+        near = self._someone_near(s, now)
+        if s['state'] in AT_STATION:
+            title = f"Trạm {s['station']}"
+            why = f"Tới trạm {s['station']}"
+        elif near:
+            title = 'Có người ở gần' if s['person'] is None else \
+                f"Có người cách {s['person']:.1f} m".replace('.', ',')
+            why = 'Có người tới gần'
+        if title and not s['camera']:
             if not self.warned:
                 print('Chú ý: web chưa có ảnh camera (nhận diện người chưa chạy?), nên không cuộn.')
                 self.warned = True
-            at = False
-        if at:                             # again each time: cards above may have grown
-            if not self.down:
-                print(f"Tới trạm {s['station']}: quay camera")
-            self.down = True
+            title = None
+        was, self.title = self.title, title
+        if title:                          # again each time: cards above may have grown
+            if not was:
+                print(f'{why}: quay camera')
             return 'down'
-        if self.down:
-            print('Rời trạm: quay lên lại')
-            self.down = False
+        if was:
+            print('Quay lên lại')
             return 'up'
         return None
 
     def finished(self, s, now):
         if not self.one_order or s is None:
             return False
-        if s['state'] or s['queue']:
+        if s['queue'] or s['state'] not in (None, 'TO_DOCK'):
             self.seen, self.idle_since = True, None
         elif self.seen and s['docked']:
             self.idle_since = self.idle_since or now
@@ -188,6 +222,9 @@ def parse(argv=None):
     p.add_argument('-o', '--out', help='file mp4 (mặc định ~/Videos/web_<giờ>.mp4)')
     p.add_argument('--mot-don', action='store_true',
                    help='tự dừng khi xong đơn và robot đã về dock')
+    p.add_argument('--gan', type=float, default=NEAR_M, metavar='MÉT',
+                   help='lúc robot đang chạy, người cách dưới số mét này thì quay camera '
+                        '(mặc định %(default)s; 0 = chỉ quay camera ở trạm)')
     p.add_argument('--user', help='tên đăng nhập, chỉ khi web bật đăng nhập (hỏi mật khẩu sau)')
     p.add_argument('--chrome', help='đường dẫn Chrome / Chromium nếu tự chọn')
     a = p.parse_args(argv)
@@ -240,14 +277,14 @@ def open_page(page, a, password, stopped):
 def follow(page, film, follower, stopped):
     while not stopped():
         s = page.evaluate(STATE)
-        move = follower.step(s)
+        move = follower.step(s, time.time())
         if move == 'down':
             page.evaluate("""() => { const c = document.getElementById('cam-on');
                                      if (!c.checked) c.click(); }""")
         if move:
             page.evaluate(SCROLL, move == 'down')
         if s:
-            page.evaluate(CAPTION, s['station'] if follower.down else None)
+            page.evaluate(CAPTION, follower.title)
         if follower.finished(s, time.time()):
             print('Xong đơn, robot đã về dock')
             return
@@ -280,7 +317,7 @@ def main():
             try:
                 film.start()
                 print('Đang quay. Bấm Ctrl+C để dừng và lưu video.')
-                follow(page, film, Follower(a.mot_don), lambda: bool(stop))
+                follow(page, film, Follower(a.mot_don, a.gan), lambda: bool(stop))
             except Error as exc:           # keep what is filmed
                 print(f'Trình duyệt dừng giữa chừng ({str(exc).splitlines()[0]}), lưu phần đã quay.')
             end = time.time()
