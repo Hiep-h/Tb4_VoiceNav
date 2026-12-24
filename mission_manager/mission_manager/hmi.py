@@ -81,6 +81,8 @@ def lines_for(snap, now):
             if last.get('order') == a['delivery_id'] and last.get('found'):
                 return [title, 'KHONG DUOC GIAO!', ascii_vi(last['found'][0]['name'])[:18],
                         'Doi hang roi', 'bam nut 3 quet lai']
+            if last.get('order') == a['delivery_id'] and last.get('seen') is False:
+                return [title, 'CHUA THAY HANG', 'Dua gan camera', 'roi bam nut 3']
             return [title, 'KIEM TRA HANG', 'Bam nut 3 roi dua', 'hang truoc cam']
         if state in ('WAIT_LOADING', 'WAIT_UNLOADING'):
             what = 'MOI BO HANG LEN!' if state == 'WAIT_LOADING' else 'MOI NHAN HANG!'

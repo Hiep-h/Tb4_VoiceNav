@@ -90,6 +90,18 @@ def test_banned_item_refused_and_rescan(clock):
     assert o.inspected
 
 
+def test_nothing_held_up_is_not_allowed_goods(clock):
+    mm = make(clock)
+    o = at_pickup(mm)
+    press3(mm, o)
+    mm.on_item_check({'request_id': check_id(mm), 'action': 'check', 'ok': False,
+                      'found': [], 'seen': False})
+    assert not o.inspected and 'Chưa thấy hàng' in mm.speech[-1]
+    assert 'CHUA THAY HANG' in hmi.lines_for(mm.snapshot(), clock.t)
+    _, r = press3(mm, o)
+    assert r['decision'] == c.ACCEPTED
+
+
 def test_confirm_blocked_until_inspected_except_admin(clock):
     mm = make(clock)
     o = at_pickup(mm)
@@ -117,7 +129,7 @@ def test_no_answer_is_an_error_not_a_hang(clock):
     clock.t += 7
     mm.tick()
     assert mm.snapshot()['inspecting']                        # first YOLO load (R24.6)
-    clock.t += 8                                              # 15 s > 14 s
+    clock.t += 14                                             # 21 s > 20 s
     mm.tick()
     assert not mm.snapshot()['inspecting']
     assert 'camera không trả lời' in mm.speech[-1]

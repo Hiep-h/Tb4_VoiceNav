@@ -278,7 +278,7 @@ Chỉ `voice_policy: voice` nhận các intent mới; `trust` / `confirm` coi ch
 | Topic | Kiểu | Ai phát | Nội dung |
 |---|---|---|---|
 | `/hri/item_check/request` | `std_msgs/String` JSON | mission_manager | `{"request_id", "action", "name"}`; `action`: `check` (nút 3), `test`, `background`, `sample`, `delete` |
-| `/hri/item_check/result` | `std_msgs/String` JSON | `item_check_node` | `{"request_id", "action", "ok", "found": [{"name", "label", "source": "coco"\|"taught", "score", "frames"}], "frames", "text"}` |
+| `/hri/item_check/result` | `std_msgs/String` JSON | `item_check_node` | `{"request_id", "action", "ok", "found": [{"name", "label", "source": "coco"\|"taught", "score", "frames"}], "frames", "text", "seen"}`; `seen: false`: chưa có hàng trước camera (`ok` cũng `false`) |
 | `/hri/banned_items` | `std_msgs/String` JSON, latched | `item_check_node` | `{"taught": [{"name", "samples"}], "coco": {"knife": "dao", ...}}` |
 
 Lệnh mới của Mission Manager: `INSPECT_ITEM` (ADMIN, OPERATOR, SYSTEM). Đơn có thêm

@@ -804,17 +804,25 @@ ros2 launch mission_manager demo.launch.py stations_file:=$DEST gesture:=true ve
 | Bước | Người làm | Robot |
 |---|---|---|
 | 1 | Robot tới trạm lấy: "Đã tới trạm A. Mời bấm nút 3 rồi đưa hàng trước camera để kiểm tra." Màn hình "KIEM TRA HANG / Bam nut 3 roi dua / hang truoc cam" | — |
-| 2 | **Bấm nút 3** (hoặc nút "Kiểm tra hàng" trên web), rồi đưa hàng trước camera, cách 25–40 cm | "Mời đưa hàng trước camera.", màn hình "Chup sau 2s...", chờ 2 s (vòng 26) rồi chụp 3–5 ảnh trong ~1,5 s |
+| 2 | **Bấm nút 3** (hoặc nút "Kiểm tra hàng" trên web), rồi đưa hàng trước camera, cách 25–40 cm | "Mời đưa hàng trước camera.", màn hình "Chup sau 2s...", chờ 2 s rồi nhìn liên tục 5 s tính từ lúc robot nói xong; thấy vật cấm thì dừng ngay |
 | 3a | — | Có vật cấm: "Phát hiện vật không được phép giao: dao. Robot từ chối nhận hàng." Màn hình "KHONG DUOC GIAO!", web hiện tên + ảnh. Đổi hàng, bấm nút 3 lại |
 | 3b | — | Hợp lệ: "Hàng hợp lệ. Mời bỏ hàng lên khay rồi bấm nút 4 rồi giơ ngón cái" |
 | 4 | Bỏ hàng lên, **nút 4 → 👍** (hoặc nút 3 lần nữa, hoặc nói "đã bỏ hàng lên") | Chở đi |
 
 - Chưa kiểm tra thì robot **không đi**: nút 4, 👍, giọng nói, nút "Đã bỏ hàng" của nhân viên
   và tự xác nhận đều bị từ chối. Chỉ **quản trị** trên web cho đi được (ghi vào lịch sử đơn).
-- Camera / `item_check_node` không trả lời trong 14 s: robot nói "Không kiểm tra được hàng:
+- Camera / `item_check_node` không trả lời trong 20 s: robot nói "Không kiểm tra được hàng:
   camera không trả lời", bấm nút 3 để thử lại. Không bao giờ kẹt ở "DANG KIEM TRA".
 - Robot tự nhận: cốc, ly thủy tinh, chai, kéo, dao (YOLOv8 COCO, đổi bằng tham số `banned_coco`
-  của `item_check_node`, dạng JSON `{"knife": "dao"}`). Phải thấy ở ít nhất 2 ảnh mới tính.
+  của `item_check_node`, dạng JSON `{"knife": "dao"}`). Phải thấy ở ít nhất 2 trong 5 ảnh liền nhau mới tính.
+  Riêng chai / cốc / ly (YOLO hay gọi nhầm bật lửa, pin, kéo): điểm ≥ 0,65, ít nhất 3 ảnh, và bỏ
+  khi nằm trùng chỗ vật mà mô hình riêng đã nhận ra.
+- Không có gì được đưa lên thì robot nói "Chưa thấy hàng. Đưa hàng lại gần camera, lắc nhẹ, rồi bấm
+  nút 3.", không báo "Hàng hợp lệ". Cách nhận biết là ảnh có thay đổi, nên người đi lại ngay trước
+  camera cũng có thể bị tính là có hàng.
+- Mọi lần kiểm tra (cả hợp lệ) lưu ở `~/.tb4_mission/item_checks/<ngày-giờ>_<kết quả>/`: tối đa 8 ảnh
+  và `ket_qua.json` (điểm từng ảnh). Giữ 100 lần mới nhất; `keep_checks:=0` để tắt. Robot bỏ sót
+  thì mở thư mục này xem ảnh nhòe, tối hay vật quá nhỏ.
 
 **Dạy vật cấm mới** (web, thẻ "Vật cấm", chỉ quản trị):
 

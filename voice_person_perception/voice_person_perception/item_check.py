@@ -11,8 +11,8 @@ Two layers, both on the laptop's CPU, run only when someone asks (button 3 at th
    (labels, logos, lighters, battery packs); plain single-colour objects are not found
    this way (say so when teaching: few keypoints).
 
-A thing counts as found when it is seen in at least `min_frames` of the frames of one
-check (one bad frame does not refuse a parcel).
+A thing counts as found when it is seen in at least `min_frames` of `recent` pictures in
+a row (one bad frame does not refuse a parcel). Bottle, cup and glass need more (LOOSE_COCO).
 
 Round 27: taught items come from two places, used together:
 - the pack in the repo, voice_person_perception/config/banned_items.npz (one small file of
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import time
 
@@ -35,6 +36,15 @@ ITEMS_DIR = '~/.tb4_mission/banned_items'
 BANNED_COCO = {'cup': 'cốc', 'wine glass': 'ly thủy tinh', 'bottle': 'chai',
                'scissors': 'kéo', 'knife': 'dao'}
 MIN_SCORE = 0.5
+# YOLO also calls lighters, batteries and scissors a bottle or a cup: these labels need a
+# better score, more pictures, and must not lie on a thing our own detector reported
+LOOSE_COCO = ('bottle', 'cup', 'wine glass')
+LOOSE_SCORE = 0.65
+LOOSE_FRAMES = 3
+ZOOM_SCORE = 0.7             # our own detector on enlarged parts: more false alarms
+MIN_CHANGE = 0.02            # share of the picture that moves when goods are held up
+BLUR_RATIO = 0.25            # less than this share of the sharpest picture: blurred
+CHECKS_DIR = '~/.tb4_mission/item_checks'
 MIN_INLIERS = 15
 MIN_KEYPOINTS = 40
 ROBOT_FRAME = 250            # the OAK-D preview the robot checks with (250x250, centre crop)
@@ -339,9 +349,25 @@ def coco_found(detections, banned=None, min_score=MIN_SCORE):
     return out
 
 
+def overlap(a, b):
+    """Shared area of two boxes (x0, y0, x1, y1) as a share of the smaller one."""
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    small = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return w * h / small if w > 0 and h > 0 and small > 0 else 0.0
+
+
+def _mistaken(label, per_frame, own_names):
+    """Is this bottle / cup really a thing our own detector reported (same place)?"""
+    boxes = [f['coco_boxes'][label] for f in per_frame if label in f.get('coco_boxes', {})]
+    own = [b for f in per_frame for n, b in f.get('own_boxes', {}).items() if n in own_names]
+    return any(overlap(a, b) >= 0.5 for a in boxes for b in own)
+
+
 def decide(per_frame, min_frames=2, banned=None):
     """per_frame: [{'coco': {label: score}, 'taught': [(name, inliers)], 'own':
-    {name: score}}] of one check (own: our own detector).
+    {name: score}}] of one check (own: our own detector); 'coco_boxes' {label: box} and
+    'own_boxes' {name: box} when known. LOOSE_COCO labels are judged more strictly.
     -> (ok, found) where found = [{'name', 'source', 'score', 'frames'}] seen in at least
     min_frames frames (fewer frames taken: all of them)."""
     banned = BANNED_COCO if banned is None else banned
@@ -349,6 +375,8 @@ def decide(per_frame, min_frames=2, banned=None):
     seen = {}
     for f in per_frame:
         for label, score in f.get('coco', {}).items():
+            if label in LOOSE_COCO and score < LOOSE_SCORE:
+                continue
             key = ('coco', label)
             n, best = seen.get(key, (0, 0.0))
             seen[key] = (n + 1, max(best, score))
@@ -359,9 +387,14 @@ def decide(per_frame, min_frames=2, banned=None):
             key = ('taught', name)
             n, best = seen.get(key, (0, 0.0))
             seen[key] = (n + 1, max(best, float(inl)))
+    own_names = {k for (source, k), (n, _) in seen.items() if source == 'own' and n >= need}
     found, names = [], set()
     for (source, key), (n, best) in sorted(seen.items()):
         name = banned.get(key, key) if source == 'coco' else key
+        if source == 'coco' and key in LOOSE_COCO and (
+                n < min(max(min_frames, LOOSE_FRAMES), max(1, len(per_frame))) or
+                _mistaken(key, per_frame, own_names)):
+            continue
         if n >= need and name.lower() not in names:       # two layers, one thing: said once
             names.add(name.lower())
             found.append({'name': name,
@@ -370,6 +403,76 @@ def decide(per_frame, min_frames=2, banned=None):
     return not found, found
 
 
-def result_message(request_id, action, ok, found, frames, text=''):
+class Watch:
+    """The pictures of one check, one by one. The same rule as decide() on the last `recent`
+    pictures, so that looking longer does not make single false alarms add up."""
+
+    def __init__(self, recent=5, min_frames=2, banned=None):
+        self.recent, self.min_frames, self.banned = recent, min_frames, banned
+        self.frames = []
+        self._sure, self._loose = [], []
+
+    def add(self, frame):
+        """-> True when it is clear that something is not allowed (stop looking)."""
+        self.frames.append(frame)
+        last = self.frames[-self.recent:]
+        if len(last) < self.min_frames:
+            return False
+        _, found = decide(last, self.min_frames, self.banned)
+        if any(f['source'] != 'coco' or f['label'] not in LOOSE_COCO for f in found):
+            self._sure = found
+            return True
+        self._loose = self._loose or found      # only "a bottle": wait for a better name
+        return False
+
+    def found(self):
+        return self._sure or self._loose
+
+
+def changed(reference, frame, min_area=MIN_CHANGE):
+    """Did something come in front of the camera, or move there, since `reference`?"""
+    return object_mask(frame, reference, min_area) is not None
+
+
+def sharpness(frame):
+    """Of the middle of the picture; only to compare pictures of one check."""
+    cv2 = _cv2()
+    h, w = frame.shape[:2]
+    grey = cv2.cvtColor(frame[h // 5:h - h // 5, w // 5:w - w // 5], cv2.COLOR_BGR2GRAY)
+    return float(cv2.Laplacian(grey, cv2.CV_64F).var())
+
+
+def look_until(start, now, window, spoke_at=None, speaking=False, max_extra=4.0):
+    """When to stop looking: `window` seconds after `start`, or after the robot finished
+    its sentence ("Mời đưa hàng..."), at most max_extra later."""
+    end = start + window
+    if speaking:
+        end = max(end, now + window)
+    elif spoke_at is not None:
+        end = max(end, spoke_at + window)
+    return min(end, start + window + max_extra)
+
+
+def save_check(directory, frames, info, keep=100, most=8):
+    """The pictures of one check (evenly spread, at most `most`) + ket_qua.json in
+    <directory>/<yymmdd-hhmmss>_<result>/; only the newest `keep` checks stay."""
+    cv2 = _cv2()
+    root = os.path.expanduser(directory)
+    folder = os.path.join(root, f"{time.strftime('%y%m%d-%H%M%S')}_{info['result']}")
+    os.makedirs(folder, exist_ok=True)
+    picks = sorted({round(i) for i in np.linspace(0, len(frames) - 1, min(most, len(frames)))})
+    for k in picks:
+        cv2.imwrite(os.path.join(folder, f'{k + 1:02d}.jpg'), frames[k])
+    with open(os.path.join(folder, 'ket_qua.json'), 'w', encoding='utf-8') as f:
+        json.dump(info, f, ensure_ascii=False, indent=1)
+    checks = sorted(n for n in os.listdir(root) if re.match(r'\d{6}-\d{6}_', n))
+    for name in checks[:-keep] if keep > 0 else []:
+        shutil.rmtree(os.path.join(root, name), ignore_errors=True)
+    return folder
+
+
+def result_message(request_id, action, ok, found, frames, text='', seen=True):
+    """seen False: nothing was held in front of the camera (ok is False too)."""
     return json.dumps({'request_id': request_id, 'action': action, 'ok': ok,
-                       'found': found, 'frames': frames, 'text': text}, ensure_ascii=False)
+                       'found': found, 'frames': frames, 'text': text, 'seen': seen},
+                      ensure_ascii=False)
