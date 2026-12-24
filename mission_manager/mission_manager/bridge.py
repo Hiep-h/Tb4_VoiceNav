@@ -146,6 +146,8 @@ def person_world(robot, person):
 
 AUDIO_USES = ('auto', 'robot', 'laptop')
 AUDIO_STALE_S = 6.0          # robot_audio.py sends /audio/status every 2 s
+# the same limits as voice_person_perception/loudness.py; 0 = off, the web warns about it
+VOLUME_MIN, VOLUME_MAX, VOLUME_DEFAULT, VOLUME_STEP = 0, 130, 100, 10
 ROBOT_SPEAKER_TEST = 'Loa trên robot đã sẵn sàng.'
 
 
@@ -170,6 +172,8 @@ class Bridge:
         self.on_item_request = None   # callback(dict): /hri/item_check/request (teaching)
         self.on_audio_use = None      # callback(str): /audio/use auto | robot | laptop
         self.on_say_robot = None      # callback(str): /tts/say_robot (test the robot speaker)
+        self.on_volume = None         # callback(int): /audio/volume, percent
+        self.volume = self._saved_volume()
         self.audio = None             # last /audio/status from robot_audio.py on the Pi
         self.audio_use = None         # what the web chose (None: as launched)
         self.item_teach = None        # last teaching / test answer from item_check_node
@@ -671,6 +675,27 @@ class Bridge:
                              {'decision': 'ACCEPTED', 'reason': ''})
         return True
 
+    def _saved_volume(self):
+        try:
+            volume = int(self.store.setting('speaker_volume', VOLUME_DEFAULT))
+        except ValueError:
+            return VOLUME_DEFAULT
+        return min(VOLUME_MAX, max(VOLUME_MIN, volume))
+
+    def step_volume(self, up, actor):
+        """Robot's voice one step louder / quieter, kept for the next run.
+        -> the new percent, or None when nothing can be sent."""
+        if self.on_volume is None:
+            return None
+        with self.lock:
+            volume = self.volume + (VOLUME_STEP if up else -VOLUME_STEP)
+            self.volume = volume = min(VOLUME_MAX, max(VOLUME_MIN, volume))
+            self.store.set_setting('speaker_volume', volume)
+            self.on_volume(volume)
+        self.store.audit(actor, {'intent': 'AUDIO_VOLUME', 'text': str(volume)},
+                         {'decision': 'ACCEPTED', 'reason': ''})
+        return volume
+
     def test_robot_speaker(self):
         if self.on_say_robot is None:
             return False
@@ -687,6 +712,8 @@ class Bridge:
                 # what asr_node / tts_node do now (same rule as robot_audio.robot_side)
                 'mic_on_robot': use == 'robot' or (use == 'auto' and bool(mic)),
                 'speaker_on_robot': use == 'robot' or (use == 'auto' and bool(speaker)),
+                'volume': self.volume if self.on_volume is not None else None,
+                'volume_min': VOLUME_MIN, 'volume_max': VOLUME_MAX,
                 'available': self.on_audio_use is not None}
 
     def set_proxemics_grid(self, *grid):

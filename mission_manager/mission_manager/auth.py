@@ -110,7 +110,20 @@ class Store:
                     id INTEGER PRIMARY KEY AUTOINCREMENT, t REAL NOT NULL, username TEXT,
                     role TEXT, channel TEXT, request_id TEXT, intent TEXT, decision TEXT,
                     reason TEXT, delivery_id TEXT);
+                CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT);
             ''')
+
+    # ----- small choices made on the web, kept for the next run -----
+
+    def setting(self, name, default=None):
+        with self._lock:
+            row = self._db.execute('SELECT value FROM settings WHERE name = ?',
+                                   (name,)).fetchone()
+        return row['value'] if row else default
+
+    def set_setting(self, name, value):
+        with self._lock, self._db:
+            self._db.execute('INSERT OR REPLACE INTO settings VALUES (?, ?)', (name, str(value)))
 
     # ----- users -----
 

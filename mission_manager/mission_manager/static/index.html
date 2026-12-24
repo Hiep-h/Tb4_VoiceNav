@@ -154,6 +154,13 @@
             <option value="laptop">Mic/loa laptop</option>
           </select>
           <button id="btn-audio-test" class="btn small operator-only" type="button">Thử loa robot</button>
+          <span id="volume" class="volume operator-only" role="group" aria-label="Âm lượng giọng robot" hidden>
+            <span class="small">Âm lượng</span>
+            <button id="btn-vol-down" class="btn small" type="button" aria-label="Giảm âm lượng">−</button>
+            <output id="volume-text" class="small" aria-live="polite"></output>
+            <button id="btn-vol-up" class="btn small" type="button" aria-label="Tăng âm lượng">+</button>
+          </span>
+          <strong id="volume-off" class="volume-off small" hidden>Loa đang tắt: robot không nói gì, người đứng chắn sẽ không nghe xin nhường đường.</strong>
         </div>
         <div id="robot-said" class="said" hidden></div>
         <ul id="voice-log" class="vlog"></ul>

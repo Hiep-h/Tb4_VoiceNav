@@ -148,7 +148,7 @@ def test_tts_topic_sends_the_cached_file(tmp_path):
     sp = t.Speaker('auto', cache_dir=str(tmp_path), log=lambda m: None)
     path = t.cache_path(str(tmp_path), 'Xin chào')
     open(path, 'wb').write(b'ID3\x04fake mp3')
-    data = t.audio_bytes(sp.audio_file('Xin chào'))
+    data = sp.sound(sp.audio_file('Xin chào'))
     assert ra.audio_kind(data) == 'mp3' and data.endswith(b'fake mp3')
     assert 'auto' in t.OUTPUTS
 

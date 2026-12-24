@@ -777,6 +777,24 @@ def test_robot_audio_status_switch_and_test_speaker(setup):
     assert xem.post('/api/audio/use', json={'use': 'robot'}, headers=H).status_code == 403
 
 
+def test_speaker_volume_steps_and_is_kept(setup):
+    app, bridge, store, _ = setup
+    an = client(app, 'an')
+    up = lambda c, v: c.post('/api/audio/volume', json={'up': v}, headers=H)  # noqa: E731
+    assert up(an, True).status_code == 503                          # no ROS node behind
+    assert an.get('/api/state').json()['robot_audio']['volume'] is None
+    sent = []
+    bridge.on_volume = sent.append
+    assert up(an, True).json()['volume'] == 110
+    for _ in range(13):
+        up(an, False)
+    assert sent[0] == 110 and sent[-1] == 0 and min(sent) == 0      # off, not below
+    assert an.get('/api/state').json()['robot_audio']['volume'] == 0
+    assert Bridge(MissionCore({'A': True}, session='x'), store).volume == 0    # next run
+    assert up(an, 'to').status_code == 400
+    assert up(client(app, 'xem'), True).status_code == 403
+
+
 def test_cloud_order_decision_endpoint(setup):
     """Cloud (web khách) orders are approved on the laptop web: staff only."""
     app, bridge, store, _ = setup

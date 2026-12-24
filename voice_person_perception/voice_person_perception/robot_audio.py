@@ -46,6 +46,7 @@ SPEAKER_TOPIC = 'audio/speaker'
 STATUS_TOPIC = 'audio/status'
 # laptop side (round 25B): which microphone / speaker to use, set from the web
 USE_TOPIC = '/audio/use'            # std_msgs/String, latched: auto | robot | laptop
+VOLUME_TOPIC = '/audio/volume'      # std_msgs/Int32 percent, latched: applied by tts_node
 SAY_ROBOT_TOPIC = '/tts/say_robot'  # like /tts/say, always on the robot speaker
 USES = ('auto', 'robot', 'laptop')
 STATUS_STALE_S = 6.0
