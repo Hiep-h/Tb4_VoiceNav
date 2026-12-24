@@ -132,11 +132,13 @@ function renderInspect(o) {
   if (o.inspected) { text = 'Hàng hợp lệ ✓'; kind = 'ok'; }
   else if (snap.inspecting && snap.inspect_prepare_left > 0)
     text = `Đưa hàng trước camera, chụp sau ${Math.ceil(snap.inspect_prepare_left)}${NBSP}s…`;
-  else if (snap.inspecting) text = 'Đang kiểm tra hàng…';
+  else if (snap.inspecting) text = 'Đang kiểm tra hàng, giữ yên trước camera…';
   else if (mine && last.found && last.found.length) {
     text = 'KHÔNG ĐƯỢC GIAO: ' + last.found.map(f => f.name).join(', ') + '. Đổi hàng rồi kiểm tra lại.';
     kind = 'bad';
-  } else if (mine && !last.ok) text = `Không kiểm tra được: ${last.text}. Thử lại.`;
+  } else if (mine && last.seen === false)
+    text = 'Chưa thấy hàng: đưa lại gần camera, lắc nhẹ, rồi kiểm tra lại.';
+  else if (mine && !last.ok) text = `Không kiểm tra được: ${last.text}. Thử lại.`;
   box.className = `inspect ${kind}`;
   const img = $('#inspect-img');
   img.hidden = kind !== 'bad';

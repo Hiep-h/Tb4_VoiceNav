@@ -748,7 +748,7 @@ Cách dùng: HUONG_DAN_CHAY mục 18 (và mục 16 cho nút 3).
 | Giọng nói | `demo.launch.py`, `perception.launch.py`, `asr_node`, `config/destinations.yaml` | Mặc định `denoise:=true`, `vad:=silero` (thiếu thì 1 dòng cảnh báo, dùng energy), `whisper_prompt:=true`. Thêm alias "trạm một…bốn", "khu A…D" và mẹo đặt tên |
 | Định vị lại trên dock | `bridge.feed_dock_status / dock_localize / dock_localize_done`, node `_start_dock_localize`, `POST /api/localize/dock`, `app.js renderDockLocalize` | Bị nhấc → đặt xuống → vào dock (cạnh lên của `is_docked`, không có đơn, không đang tự dò): tự chạy `ros2 run robot_bringup dock_localize`. Nút trên web khi robot nằm trên dock. Kết quả nói và hiện trên web |
 
-Test: `mission_manager/test/test_round26.py` (6), `test_inspect_item.py` (chờ 2 s, timeout 14 s).
+Test: `mission_manager/test/test_round26.py` (6), `test_inspect_item.py` (chờ 2 s, timeout 20 s).
 Đã mở `/m` và trang quản trị bằng Chromium (Playwright) với dữ liệu giả: không lỗi console, QR
 của trang và QR đơn đọc lại được bằng OpenCV. Chưa chạy trên robot.
 
@@ -782,8 +782,8 @@ Bật bằng `demo.launch.py inspect:=true` (mặc định tắt). Cách dùng: 
 | Phần | File | Việc |
 |---|---|---|
 | Nhận diện | `voice_person_perception/item_check.py` | Lớp 1: nhãn COCO cấm (`cup`, `wine glass`, `bottle`, `scissors`, `knife`, điểm ≥ 0,5). Lớp 2: vật nhóm tự dạy, so điểm ORB + RANSAC homography (≥ 15 điểm khớp). Một vật phải thấy ở ≥ 2 ảnh |
-| Node | `voice_person_perception/item_check_node.py` | Chỉ chạy khi có yêu cầu: chụp 3–5 ảnh trong 1,5 s, chạy YOLO (nạp lần đầu, `yolov8n.pt`) và so mẫu đã dạy. Dạy: chụp nền, chụp mẫu (tách vật bằng ảnh khác nền), xóa. Lưu ảnh lúc phát hiện cho web |
-| Luồng đơn | `core._inspect`, `core.on_item_check`, `hmi.robot_request`, `hmi.lines_for` | Nút 3 ở trạm lấy, chưa kiểm → `INSPECT_ITEM`. Hợp lệ → `inspected`. Có vật cấm → nói tên, từ chối. 12 s không trả lời → báo lỗi, không kẹt |
+| Node | `voice_person_perception/item_check_node.py` | Chỉ chạy khi có yêu cầu: chờ robot nói xong rồi nhìn 5 s (`window_s`; dừng sớm khi thấy vật cấm, bỏ ảnh nhòe, soi thêm vùng phóng to `zoom_min_score`), lưu mọi lần ở `checks_dir`, chạy YOLO (nạp lần đầu, `yolov8n.pt`) và so mẫu đã dạy. Dạy: chụp nền, chụp mẫu (tách vật bằng ảnh khác nền), xóa. Lưu ảnh lúc phát hiện cho web |
+| Luồng đơn | `core._inspect`, `core.on_item_check`, `hmi.robot_request`, `hmi.lines_for` | Nút 3 ở trạm lấy, chưa kiểm → `INSPECT_ITEM`. Hợp lệ → `inspected`. Có vật cấm → nói tên, từ chối. 20 s không trả lời → báo lỗi, không kẹt |
 | Khóa đi | `core._confirm`, `core._camera_on`, auto_confirm | Chưa `inspected` thì không đi (nút 4, 👍, giọng nói, nhân viên, tự xác nhận). Quản trị cho đi được, có ghi lịch sử |
 | Web | `web.py`, `bridge.item_request`, `app.js renderInspect / renderBanned` | Ô kiểm tra trong thẻ đơn (kèm ảnh khi bị từ chối), thẻ "Vật cấm" cho quản trị: chụp nền, chụp mẫu, thử, xóa |
 

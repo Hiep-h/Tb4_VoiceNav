@@ -970,7 +970,7 @@ class MissionCore:
         return response(rid, ACCEPTED, 'Đã bật camera', order.delivery_id)
 
     def _inspect(self, rid, req, actor, now):
-        """Button 3 at the pickup: ~1.5 s of pictures, then 'allowed' or 'not allowed'."""
+        """Button 3 at the pickup: a few seconds of pictures, then 'allowed' or 'not allowed'."""
         order, error = self._target(req, allow_pending=False)
         if order is None or order.delivery_id != self.active or order.state != WAIT_LOADING:
             return response(rid, REJECTED, error or 'Chỉ kiểm tra hàng ở trạm lấy hàng',
@@ -996,6 +996,7 @@ class MissionCore:
         order = self.orders.get(self.inspection['order'])
         self.inspection_last = {'order': self.inspection['order'], 'ok': bool(msg.get('ok')),
                                 'found': msg.get('found') or [],
+                                'seen': msg.get('seen', True),
                                 'text': msg.get('text', ''), 't': self.clock()}
         self.inspection = None
         if order is None or order.state != WAIT_LOADING:
@@ -1010,6 +1011,10 @@ class MissionCore:
             self._say(f'Hàng hợp lệ. Mời bỏ hàng lên khay rồi {then}.')
             return
         if not found:                       # no pictures / an error: say what happened
+            if msg.get('seen') is False:   # looked, but no goods were held up
+                self._event(order, 'Kiểm tra hàng: chưa thấy hàng trước camera')
+                self._say('Chưa thấy hàng. Đưa hàng lại gần camera, lắc nhẹ, rồi bấm nút 3.')
+                return
             self._event(order, f"Không kiểm tra được hàng: {msg.get('text', '')}")
             self._say('Không kiểm tra được hàng. Bấm nút 3 để thử lại.')
             return
@@ -1776,7 +1781,7 @@ class MissionCore:
 AUTO_HOLD_S = 3.0      # auto-confirm: seconds after the person at the tray stepped back
 VERIFY_REMIND_AFTER_S = 3.0    # someone at the tray without the code that long: remind
 VERIFY_REMIND_EVERY_S = 10.0
-INSPECT_TIMEOUT_S = 14.0  # no answer from item_check_node (incl. inspect_prepare_s): say so
+INSPECT_TIMEOUT_S = 20.0  # no answer from item_check_node (incl. inspect_prepare_s): say so
 INSPECT_PREPARE_S = 2.0   # round 26: button 3 first, then 2 s to hold the goods up
 CAMERA_ON_S = 60.0     # button 4 at a station: camera on for this long
 THANK_EVERY_S = 15.0   # "Cảm ơn bạn" when people make way: at most this often

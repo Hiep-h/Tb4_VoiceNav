@@ -349,6 +349,32 @@ def own_found(yolo, frame, min_score):
     return out
 
 
+def own_seen(yolo, frame, min_score, zoom_score=None):
+    """{thing: (score, box)} of our own detector, box in pixels. Nothing in the whole
+    picture and zoom_score given: also five enlarged parts (small or far things), which
+    must reach zoom_score."""
+    def boxes(results, offsets, limit):
+        out = {}
+        for r, (x0, y0) in zip(results, offsets):
+            for c, s, b in zip(r.boxes.cls.tolist(), r.boxes.conf.tolist(),
+                               r.boxes.xyxy.tolist()):
+                name = r.names[int(c)]
+                if name != OTHER and s >= limit and s > out.get(name, (0.0,))[0]:
+                    out[name] = (float(s), (b[0] + x0, b[1] + y0, b[2] + x0, b[3] + y0))
+        return out
+
+    found = boxes(yolo.predict(frame, imgsz=SIZE, conf=min(0.25, min_score), verbose=False),
+                  [(0, 0)], min_score)
+    if found or zoom_score is None:
+        return found
+    h, w = frame.shape[:2]
+    ph, pw = int(h * 0.6), int(w * 0.6)
+    offsets = [(0, 0), (w - pw, 0), (0, h - ph), (w - pw, h - ph), ((w - pw) // 2, (h - ph) // 2)]
+    parts = [frame[y:y + ph, x:x + pw] for x, y in offsets]
+    return boxes(yolo.predict(parts, imgsz=SIZE, conf=zoom_score, verbose=False), offsets,
+                 zoom_score)
+
+
 def score(model, groups, limits=(0.4, 0.5, 0.6)):
     """groups: [(title, thing or None, files)]: how often the thing, and other things, are
     found in the robot's 250x250 picture."""
