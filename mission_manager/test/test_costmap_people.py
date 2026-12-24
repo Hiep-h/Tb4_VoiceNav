@@ -76,7 +76,8 @@ def test_a_wall_next_to_a_person_stays_blue():
 
 
 def test_red_in_the_image_of_the_web():
-    bridge = Bridge(None, SimpleNamespace(unfinished_orders=lambda: []))
+    bridge = Bridge(None, SimpleNamespace(unfinished_orders=lambda: [],
+                                          setting=lambda name, default: default))
     grid = blobs((50, 50), (50, 90))
     bridge.set_map([0] * grid.size, 200, 100, *FRAME)
     bridge.robot = {'x': 0.5, 'y': 2.5, 'yaw': 0.0}
@@ -90,7 +91,8 @@ def test_red_in_the_image_of_the_web():
 
 
 def test_in_simulation_people_behind_the_robot_are_red_too():
-    bridge = Bridge(None, SimpleNamespace(unfinished_orders=lambda: []))
+    bridge = Bridge(None, SimpleNamespace(unfinished_orders=lambda: [],
+                                          setting=lambda name, default: default))
     grid = blobs((50, 50))
     bridge.sim_people({'people': [{'x': 2.5, 'y': 2.5}]})
     bridge.set_costmap(grid.ravel().tolist(), 200, 100, *FRAME)

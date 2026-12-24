@@ -14,7 +14,8 @@ output: speaker (this computer's speaker) | topic (round 25: send the sound file
 robot on /audio/speaker; robot_audio.py on the Pi plays it on the USB speaker and mutes
 the microphone itself) | both | auto (round 25B: the robot's speaker when /audio/status
 says one is plugged in, else this one). The web changes it while running (/audio/use);
-/tts/say_robot always goes to the robot ("Thử loa robot").
+/tts/say_robot always goes to the robot ("Thử loa robot"). /audio/volume (percent, from the
+web) makes the next sentences louder or quieter on either speaker, see loudness.py.
 
 engine: gtts (Google, natural voice, needs internet the first time each sentence is said;
 then it is cached in cache_dir) | espeak (espeak-ng, offline, robotic) | auto (gtts, and
@@ -28,8 +29,11 @@ import os
 import queue
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
+
+from voice_person_perception.loudness import VOLUME_DEFAULT, apply_volume
 
 PLAYERS_MP3 = (['mpg123', '-q'], ['ffplay', '-nodisp', '-autoexit', '-loglevel', 'quiet'])
 PLAYERS_WAV = (['paplay'], ['aplay', '-q'],
@@ -91,6 +95,7 @@ class Speaker:
         os.makedirs(self.cache_dir, exist_ok=True)
         self.log = log
         self.clock = time.monotonic
+        self.volume = VOLUME_DEFAULT
         self._gtts_off_until = 0.0     # after a network error, skip gTTS for a while
 
     GTTS_RETRY_S = 60.0
@@ -121,7 +126,21 @@ class Speaker:
             synth_espeak(text, wav, self.lang)
         return wav
 
+    def sound(self, path):
+        """The sound file at the chosen volume (WAV or MP3, as cached)."""
+        with open(path, 'rb') as f:
+            return apply_volume(f.read(), self.volume)
+
     def play(self, path, text=''):
+        if self.volume == VOLUME_DEFAULT:
+            return self._play(path, text)
+        with tempfile.TemporaryDirectory(prefix='tb4_say_') as tmp:   # the cache stays as is
+            louder = os.path.join(tmp, os.path.basename(path))
+            with open(louder, 'wb') as f:
+                f.write(self.sound(path))
+            self._play(louder, text)
+
+    def _play(self, path, text):
         cmd = pick_player(path)
         if cmd is None:
             raise RuntimeError('Không có trình phát âm thanh (sudo apt install mpg123)')
@@ -132,12 +151,6 @@ class Speaker:
 
     def say(self, text):
         self.play(self.audio_file(text), text)
-
-
-def audio_bytes(path):
-    """The sound file to send on /audio/speaker (WAV or MP3, as cached)."""
-    with open(path, 'rb') as f:
-        return f.read()
 
 
 OUTPUTS = ('speaker', 'topic', 'both', 'auto')
@@ -169,11 +182,12 @@ def main(args=None):
 
     from rclpy.qos import QoSProfile, ReliabilityPolicy
     from rclpy.qos import DurabilityPolicy
-    from std_msgs.msg import Bool, String, UInt8MultiArray
+    from std_msgs.msg import Bool, Int32, String, UInt8MultiArray
 
     from voice_person_perception import robot_ns
     from voice_person_perception.robot_audio import (SAY_ROBOT_TOPIC, SPEAKER_TOPIC,
-                                                     STATUS_TOPIC, USE_TOPIC)
+                                                     STATUS_TOPIC, USE_TOPIC,
+                                                     VOLUME_TOPIC)
 
     class TtsNode(Node):
         def __init__(self):
@@ -200,6 +214,7 @@ def main(args=None):
             self.create_subscription(String, USE_TOPIC, self._on_use, latched)
             self.speaker = Speaker(get('engine'), get('lang'), get('cache_dir'),
                                    log=self.get_logger().warn)
+            self.create_subscription(Int32, VOLUME_TOPIC, self._on_volume, latched)
             self.mute = bool(get('mute_asr'))
             self.max_backlog = int(get('max_backlog'))
             self.mute_pub = self.create_publisher(Bool, '/asr_mute', 10)
@@ -227,6 +242,11 @@ def main(args=None):
                 self.get_logger().info(f'Đổi loa: {use} (từ web)')
                 self.use = use
 
+        def _on_volume(self, msg):
+            if msg.data != self.speaker.volume:
+                self.get_logger().info(f'Âm lượng: {msg.data}% (từ web)')
+                self.speaker.volume = msg.data
+
         def _on_say(self, msg, robot=False):
             text = clean_text(msg.data)
             if not text:
@@ -250,7 +270,7 @@ def main(args=None):
                     if 'robot' in where:
                         # the robot plays it and mutes its own microphone (robot_audio.py)
                         self.audio_pub.publish(UInt8MultiArray(
-                            data=array.array('B', audio_bytes(path))))
+                            data=array.array('B', self.speaker.sound(path))))
                         self.get_logger().info(f'Nói (loa robot): {text}')
                     if 'laptop' in where:
                         local = True

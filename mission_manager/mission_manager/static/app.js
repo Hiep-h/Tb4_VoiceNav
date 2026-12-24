@@ -842,6 +842,10 @@ function renderRobotAudio() {
   if (document.activeElement !== sel) sel.value = r.use || 'auto';
   sel.disabled = !r.available;
   $('#btn-audio-test').disabled = !r.available || !r.speaker;
+  $('#volume').hidden = r.volume == null;
+  $('#volume-text').textContent = `${r.volume}%`;
+  $('#btn-vol-down').disabled = r.volume <= r.volume_min;
+  $('#btn-vol-up').disabled = r.volume >= r.volume_max;
 }
 
 function renderVoiceRobot() {
@@ -1459,6 +1463,17 @@ $('#audio-use')?.addEventListener('change', async (ev) => {
     poll();
   } catch (e) { toast(e.message, 'err'); }
 });
+for (const [id, up] of [['#btn-vol-down', false], ['#btn-vol-up', true]]) {
+  $(id)?.addEventListener('click', async () => {
+    try {
+      const { volume } = await api('POST', '/api/audio/volume', { up });
+      $('#volume-text').textContent = `${volume}%`;
+      toast(`Âm lượng ${volume}%, áp dụng từ câu nói sau` +
+        (volume > 100 ? '. Trên 100% có thể bị rè' : ''), 'ok');
+      poll();
+    } catch (e) { toast(e.message, 'err'); }
+  });
+}
 $('#btn-audio-test')?.addEventListener('click', async () => {
   try {
     await api('POST', '/api/audio/test');

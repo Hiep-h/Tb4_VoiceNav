@@ -990,6 +990,7 @@ ros2 launch mission_manager demo.launch.py stations_file:=$DEST     # robot_audi
 |---|---|
 | Dòng "Loa/mic robot: …" | Đã cắm (mic ✓/✗, loa ✓/✗) / Chưa cắm / robot_audio chưa chạy trên Pi; đang nghe và nói bằng robot hay laptop |
 | Ô chọn | **Tự động** (cắm thì robot, rút thì laptop) / **Mic/loa robot** / **Mic/loa laptop**. Đổi ngay, không cần chạy lại launch |
+| **Âm lượng − / +** | Giọng robot to / nhỏ hơn từ câu sau, cho cả loa robot và loa laptop; nhớ cho lần chạy sau. 40–130%; trên 100% có thể rè. Đã 130% mà vẫn nhỏ: vặn nút trên loa, hoặc `alsamixer` trên Pi (F6 chọn loa USB) |
 | Nút **Thử loa robot** | Robot nói "Loa trên robot đã sẵn sàng." trên loa robot (dù đang chọn laptop) |
 
 Lần đầu cắm, hoặc có lỗi, kiểm tra trên Pi:

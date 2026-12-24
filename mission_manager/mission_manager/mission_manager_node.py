@@ -31,7 +31,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from geometry_msgs.msg import PoseWithCovarianceStamped, Twist, TwistStamped
 from sensor_msgs.msg import BatteryState, Image
-from std_msgs.msg import Bool, String
+from std_msgs.msg import Bool, Int32, String
 
 from mission_manager.auth import LoginLimiter, Sessions, Store
 from mission_manager.bridge import Bridge
@@ -295,6 +295,9 @@ class MissionManagerNode(Node):
         self.bridge.on_say_robot = lambda text: self._say_robot_pub.publish(String(data=text))
         self.create_subscription(String, self._rn('/audio/status'),
                                  self._json(self.bridge.robot_audio), audio_qos)
+        self._volume_pub = self.create_publisher(Int32, '/audio/volume', audio_qos)
+        self.bridge.on_volume = lambda v: self._volume_pub.publish(Int32(data=v))
+        self.bridge.on_volume(self.bridge.volume)        # what was chosen last time
         first = str(get('robot_audio')).strip().lower()
         if first:
             self.bridge.set_audio_use({'true': 'robot', 'false': 'laptop'}.get(first, first),

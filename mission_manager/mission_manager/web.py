@@ -325,6 +325,17 @@ def create_app(bridge, store, static_dir, sessions=None, limiter=None, secure_co
             raise HTTPException(400, 'Chọn auto, robot hoặc laptop')
         return {'ok': True}
 
+    @app.post('/api/audio/volume')
+    async def audio_volume(request: Request, actor: Actor = Depends(operator)):
+        """Robot's voice one step louder / quieter: {"up": true | false}."""
+        up = (await body(request)).get('up')
+        if not isinstance(up, bool):
+            raise HTTPException(400, 'Chọn tăng hoặc giảm')
+        volume = bridge.step_volume(up, actor)
+        if volume is None:
+            raise HTTPException(503, 'Không gửi được /audio/volume')
+        return {'ok': True, 'volume': volume}
+
     @app.post('/api/audio/test')
     def audio_test(actor: Actor = Depends(operator)):
         if not bridge.test_robot_speaker():

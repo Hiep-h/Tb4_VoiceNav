@@ -351,6 +351,9 @@ th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
 #banned-list li { display: flex; justify-content: space-between; align-items: center; }
 .robot-audio { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
 .robot-audio select { width: auto; }
+.volume { display: inline-flex; gap: 6px; align-items: center; }
+.volume[hidden] { display: none; }
+.volume output { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* đơn từ web khách chờ duyệt: lý do + 2 nút một hàng dưới thông tin đơn */
 #cloud-list li { flex-wrap: wrap; }
