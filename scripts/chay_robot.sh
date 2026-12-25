@@ -99,8 +99,7 @@ args=(map:="$MAP" stations_file:="$DEST" initial_station:="$START"
       voice_policy:=voice    # xác nhận hàng bằng lời được
       inspect:=true          # kiểm tra vật cấm ở trạm lấy hàng
       verify:=true           # mã QR / PIN ở trạm giao: đúng mã là xong đơn
-      gesture:=true          # 👍 sau khi bấm nút 4 ở trạm lấy hàng (cần mediapipe)
-      dock_after_delivery:=false)  # giao xong thì đứng chờ ở trạm; true = tự về dock
+      gesture:=true)         # 👍 sau khi bấm nút 4 ở trạm lấy hàng (cần mediapipe)
 if [ -f "$CLOUD_ENV" ]; then
   args+=(cloud_env:="$CLOUD_ENV")
 else

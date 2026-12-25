@@ -1,5 +1,6 @@
 """The run of the demo video on the real robot (25/12/2026): the same steps have to give the
-same sentences, and scripts/chay_robot.sh has to start the robot the way it ran there."""
+same sentences (only: the robot now goes back to the dock by itself), and
+scripts/chay_robot.sh has to switch on what was used there."""
 
 import os
 import pathlib
@@ -30,7 +31,7 @@ def test_same_sentences_as_in_the_video():
     mm = MissionCore({'A': True, 'C': True, 'D': True, 'S': True}, clock=clock, session='t',
                      dock_station='S', voice_policy='voice', verify_recipient=True,
                      inspect_item=True, camera_on_demand=True, complete_on_verify=True,
-                     dock_after_delivery=False)
+                     dock_after_delivery=True)
 
     def said():
         out, mm.speech[:] = list(mm.speech), []
@@ -79,22 +80,24 @@ def test_same_sentences_as_in_the_video():
     mm.handle_voice({'request_id': 'v1', 'intent': 'VERIFY_PIN', 'pin': order.pin,
                      'text': f'Mã {order.pin}'})
     assert order.state == c.COMPLETED
-    assert said() == ['Xác thực thành công. Mời lấy hàng.']
-    for _ in range(60):                       # it stays at C, nobody sent it to the dock
-        clock.t += 1
-        mm.tick()
-    assert mm.power['task'] is None and said() == []
+    # in the video it stayed at C; Hiệp wants it to go back to the dock (25/12/2026)
+    assert said() == ['Xác thực thành công. Mời lấy hàng, robot sẽ về sạc sau 10 giây.']
+    mm.tick()
+    assert mm.power['task'] is None
+    clock.t += 11
+    mm.tick()
+    assert mm.power['task'] == 'TO_DOCK'
 
 
 @pytest.mark.skipif(SCRIPT is None, reason='scripts/ is not next to the package')
-def test_script_starts_the_robot_as_in_the_video(tmp_path):
+def test_script_switches_on_what_the_video_shows(tmp_path):
     (tmp_path / 'map.yaml').write_text('')
     env = dict(os.environ, DRY='1', HOME=str(tmp_path), MAP=str(tmp_path / 'map.yaml'),
                DEST=str(tmp_path / 'map.yaml'))
-    out = subprocess.run(['bash', str(SCRIPT), 'dock_after_delivery:=true'], env=env,
+    out = subprocess.run(['bash', str(SCRIPT), 'inspect:=false'], env=env,
                          capture_output=True, text=True, check=True).stdout.split()
-    for arg in ('inspect:=true', 'verify:=true', 'gesture:=true', 'dock_after_delivery:=false',
+    for arg in ('inspect:=true', 'verify:=true', 'gesture:=true',
                 'robot_audio:=robot', 'voice_policy:=voice'):
         assert arg in out, arg
     # what the user adds comes last, so it wins
-    assert out[-1] == 'dock_after_delivery:=true'
+    assert out[-1] == 'inspect:=false'
