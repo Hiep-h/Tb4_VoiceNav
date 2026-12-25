@@ -11,8 +11,12 @@
 set -eo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-WS=${WS:-$(cd "$REPO/../.." && pwd)}
-[ -d "$WS/src" ] || WS=$HOME/ros2_ws
+# workspace: repo nằm trong <ws>/src (repo cá nhân), hoặc chính repo là workspace (repo nhóm)
+if [ -z "${WS:-}" ]; then
+  if [ "$(basename "$(dirname "$REPO")")" = src ]; then WS=$(cd "$REPO/../.." && pwd)
+  elif [ -d "$REPO/src" ]; then WS=$REPO
+  else WS=$HOME/ros2_ws; fi
+fi
 MAP=${MAP:-$HOME/maps/lab.yaml}
 DEST=${DEST:-$HOME/maps/lab_tram.yaml}
 CLOUD_ENV=${CLOUD_ENV:-$HOME/.tb4_mission/cloud.env}
@@ -41,7 +45,8 @@ update)
   cd "$WS"
   # shellcheck disable=SC2086
   colcon build --symlink-install --packages-up-to $PKGS
-  echo "Xong. Chạy: bash scripts/chay_robot.sh"
+  echo "Xong: đã build $(git -C "$REPO" log -1 --format='%h %s') vào $WS/install"
+  echo "Chạy: bash scripts/chay_robot.sh"
   exit 0 ;;
 check)
   load_ros
