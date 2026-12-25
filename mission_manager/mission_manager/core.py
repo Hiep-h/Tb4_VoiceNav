@@ -786,10 +786,27 @@ class MissionCore:
             return out
         intent = str(msg.get('intent', '')).upper()
         actor = Actor('voice', VOICE, 'VOICE')
+        waiting_code = self._awaiting_code()
+        code = str(msg.get('pin') or '')
+        # the robot waits for a code: take it from any sentence ("4829 đã nhận hàng", or one
+        # the parser did not understand); a wrong number inside a command is not a try
+        if waiting_code is not None and code and intent not in (PAUSE, CANCEL) and \
+                (code == waiting_code.pin or intent not in VOICE_ONLY_INTENTS):
+            intent = VERIFY_PIN
         if intent == VERIFY_PIN:
             # the recipient reads the code to the robot: no approval, it only unlocks
             out = self.verify_pin(None, msg.get('pin'), Actor('giọng nói', SYSTEM, 'VOICE'))
-            out = dict(out, request_id=rid)
+            if waiting_code is None:
+                self._say('Hiện không có đơn nào chờ mã nhận hàng.')
+            out = dict(out, request_id=rid, confirmed=VERIFY_PIN)
+            self._remember(rid, out)
+            self.responses.append(out)
+            return out
+        if waiting_code is not None and intent not in VOICE_ONLY_INTENTS:
+            # most likely the code, misheard or cut short: say how instead of "chưa hiểu"
+            out = response(rid, INVALID, f'Chưa nghe rõ mã: "{msg.get("text", "")}"',
+                           confirmed=VERIFY_PIN)
+            self._say('Tôi chưa nghe rõ mã. Mời đọc liền 4 số, hoặc đưa mã QR trước camera.')
             self._remember(rid, out)
             self.responses.append(out)
             return out
@@ -927,13 +944,18 @@ class MissionCore:
         return out
 
     def _awaiting_code(self):
+        """The order whose code the robot waits for at the drop-off, or None. Also while
+        paused there: an open hand holding the phone up reads as ✋."""
         order = self.orders.get(self.active) if self.active else None
-        if order is not None and order.state == WAIT_UNLOADING and order.verify_required \
-                and not order.verified:
-            return order
-        return None
+        if order is None or not order.verify_required or order.verified:
+            return None
+        paused = order.state == PAUSED and order.resume_state == WAIT_UNLOADING and \
+            not self.estop
+        return order if order.state == WAIT_UNLOADING or paused else None
 
     def _verified(self, order, how):
+        if order.state == PAUSED:                # the code also ends a pause at the station
+            order.state, order.resume_state = WAIT_UNLOADING, None
         order.verified = True
         order.wait_since = self.clock()          # auto-confirm counts from here
         self.verify['wrong'] = 0
@@ -1076,7 +1098,10 @@ class MissionCore:
             self._say(f'Sai mã quá nhiều lần. Thử lại sau {lock_s:.0f} giây.')
             return response(rid, REJECTED, f'Sai mã {max_wrong} lần: khoá {lock_s:.0f} s',
                             order.delivery_id)
-        self._say('Mã PIN không đúng.')
+        if actor.channel == 'VOICE':             # what was heard: misheard, or a wrong code?
+            self._say(f'Tôi nghe mã {" ".join(digits)}, không đúng. Mời đọc lại.')
+        else:
+            self._say('Mã PIN không đúng.')
         return response(rid, REJECTED, 'Sai mã PIN', order.delivery_id)
 
     def decide_voice(self, voice_id, approve, actor, overrides=None):

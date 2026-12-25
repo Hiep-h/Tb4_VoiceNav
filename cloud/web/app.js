@@ -297,7 +297,7 @@ function renderDetail() {
   $('#d-verify').hidden = !showCode && !askSender;
   $('#d-code').hidden = !showCode;
   $('#d-verify-hint').textContent = showCode
-    ? 'Chỉ bạn thấy mã này. Gửi cho người nhận (chụp màn hình mã QR hoặc báo PIN). Ở trạm giao, người nhận đưa mã QR trước camera robot (bấm nút 4 nếu robot yêu cầu) hoặc đọc PIN.'
+    ? 'Chỉ bạn thấy mã này. Gửi cho người nhận (chụp màn hình mã QR hoặc báo PIN). Ở trạm giao, người nhận đưa mã QR trước camera robot hoặc đọc 4 số cho robot nghe.'
     : `Hỏi ${o.ten_nguoi_gui || 'người gửi'} mã QR hoặc PIN. Ở trạm giao, đưa mã QR trước camera robot hoặc đọc PIN.`;
   if (showCode) {
     $('#d-pin').textContent = S.secret.pin;

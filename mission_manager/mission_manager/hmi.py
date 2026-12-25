@@ -68,8 +68,6 @@ def lines_for(snap, now):
         on_demand = snap.get('camera_on_demand')
         cam = snap.get('camera_request')
         if state == 'WAIT_UNLOADING' and a.get('verify_required') and not a.get('verified'):
-            if on_demand and cam != 'qr':
-                return [title, 'CHUA XAC THUC!', 'Bam nut 4 roi', 'dua ma QR / PIN']
             return [title, 'CHUA XAC THUC!', 'Dua ma QR truoc', 'camera / doc PIN']
         if state == 'WAIT_LOADING' and a.get('inspect_required') and not a.get('inspected'):
             if snap.get('inspecting'):
@@ -146,18 +144,19 @@ def camera_mode(snap):
     unloading, or paused at the robot with button 4 / ✋, which 👍 can undo), otherwise
     'person'. Sent to the camera nodes on /hri/camera_mode: one robot camera, used for
     person detection on the way and for 👍 / ✋ at the station."""
+    active = snap.get('active') or {}
+    state = active.get('state')
+    paused_there = state == 'PAUSED' and active.get('resume_state') == 'WAIT_UNLOADING' and \
+        not snap.get('estop')
+    if (state == 'WAIT_UNLOADING' or paused_there) and active.get('verify_required') and \
+            not active.get('verified'):
+        return 'qr'          # the order's QR code first, without pressing anything
     if snap.get('camera_on_demand'):
         # the camera stays on people until button 4 is pressed at the station; a pause
         # made at the robot (✋) keeps the gestures on so that 👍 can lift it (R24.3)
-        a = snap.get('active') or {}
-        if a.get('state') == 'PAUSED' and snap.get('paused_here'):
+        if state == 'PAUSED' and snap.get('paused_here'):
             return snap.get('camera_request') or 'gesture'
         return snap.get('camera_request') or 'person'
-    active = snap.get('active') or {}
-    state = active.get('state')
-    if state == 'WAIT_UNLOADING' and active.get('verify_required') and \
-            not active.get('verified'):
-        return 'qr'          # the order's QR code first (gestures stay on as well)
     if state in ('WAIT_LOADING', 'WAIT_UNLOADING'):
         return 'gesture'
     if state == 'PAUSED' and snap.get('paused_here'):

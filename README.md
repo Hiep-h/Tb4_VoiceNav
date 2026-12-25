@@ -660,7 +660,7 @@ từng trường hợp.
 
 | Phần | File | Việc |
 |---|---|---|
-| Camera theo yêu cầu | `core.CAMERA_ON`, `core.camera_request`, `hmi.camera_mode` / `robot_request` / `lines_for` | `camera_on_demand`: ở trạm, camera chỉ đọc 👍 (trạm lấy) hoặc mã QR (trạm giao có mã) trong 60 s sau khi bấm nút 4. Còn lại chỉ nhận diện người. Đang đi thì nút 4 vẫn là tạm dừng |
+| Camera theo yêu cầu | `core.CAMERA_ON`, `core.camera_request`, `hmi.camera_mode` / `robot_request` / `lines_for` | `camera_on_demand`: ở trạm, camera chỉ đọc 👍 trong 60 s sau khi bấm nút 4. Riêng trạm giao có mã: tự đọc mã QR ngay khi tới, không cần nút 4. Còn lại chỉ nhận diện người. Đang đi thì nút 4 vẫn là tạm dừng |
 | Xong đơn bằng mã | `core._verified` | `complete_on_verify`: đúng QR / PIN là xong đơn luôn, không cần xác nhận thêm |
 | Tự về dock | `core._finish`, `_tick_power` | `dock_after_delivery`: giao xong mà hàng đợi trống thì về dock ("Giao xong, robot về sạc"); còn đơn thì chạy đơn tiếp trước |
 
@@ -684,7 +684,7 @@ và `demo.launch.py`):
 - Lúc chuyển có tối đa ~2 s không có kết quả. Mission Manager coi là "bộ nhận diện chậm",
   không phải "không có người".
 - Cử chỉ tay (MediaPipe) và đọc mã QR (OpenCV) luôn chạy trên laptop, chỉ khi đã bấm nút 4 ở
-  trạm. Bật NN trên camera là việc trên robot, không tự làm từ laptop được.
+  trạm (mã QR ở trạm giao: tự bật). Bật NN trên camera là việc trên robot, không tự làm từ laptop được.
 
 ## Web giao hàng cho khách trên cloud: Supabase + Cloudflare Pages (vòng 28)
 

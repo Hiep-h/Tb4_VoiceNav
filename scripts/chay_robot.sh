@@ -92,7 +92,8 @@ done
 args=(map:="$MAP" stations_file:="$DEST" initial_station:="$START"
       robot_audio:=robot     # mic + loa cắm trên robot; mic tắt khi robot chạy, tự mở ở trạm
       voice_policy:=voice    # xác nhận hàng bằng lời được
-      inspect:=true)         # kiểm tra vật cấm ở trạm lấy hàng
+      inspect:=true          # kiểm tra vật cấm ở trạm lấy hàng
+      verify:=true)          # mã QR / PIN ở trạm giao: đúng mã là xong đơn
 if [ -f "$CLOUD_ENV" ]; then
   args+=(cloud_env:="$CLOUD_ENV")
 else

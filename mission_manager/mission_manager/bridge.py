@@ -309,7 +309,7 @@ class Bridge:
                 if isinstance(msg, dict):
                     self.voice_log.appendleft({
                         't': self.clock(), 'request_id': out['request_id'],
-                        'text': msg.get('text', ''), 'intent': msg.get('intent'),
+                        'text': msg.get('text', ''), 'intent': logged.get('intent'),
                         'source_station': msg.get('source_station'),
                         'destination_station': msg.get('destination_station'),
                         'confidence': msg.get('confidence'),

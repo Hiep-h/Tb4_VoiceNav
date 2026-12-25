@@ -53,9 +53,9 @@ def test_whole_delivery_with_button_4(mm, clock):
     assert mm.handle({'intent': 'CONFIRM_LOADED'}, GESTURE)['decision'] == c.ACCEPTED
     assert o.state == c.TO_DROPOFF and snap_mode(mm) == 'person'
     nav_done(mm)
-    assert o.state == c.WAIT_UNLOADING and snap_mode(mm) == 'person'
+    assert o.state == c.WAIT_UNLOADING and snap_mode(mm) == 'qr'    # no button needed
     lines = hmi.lines_for(mm.snapshot(), clock.t)
-    assert 'Bam nut 4 roi' in lines
+    assert 'Dua ma QR truoc' in lines
     mm.handle({'intent': 'CAMERA_ON', 'delivery_id': o.delivery_id}, HMI)
     assert snap_mode(mm) == 'qr' and 'mã QR' in mm.speech[-1]
     mm.on_qr({'text': o.qr_text})
@@ -168,3 +168,62 @@ def test_robot_mic_on_the_way_to_the_dock(mm, clock):
     assert not hmi.mic_open(mm.snapshot())
     mm.power.update(paused=True)                         # stopped on the way
     assert hmi.mic_open(mm.snapshot())
+
+
+def at_dropoff(mm):
+    mm.handle({'intent': 'CREATE_DELIVERY', 'source_station': 'A',
+               'destination_station': 'B'}, AN)
+    nav_done(mm)
+    mm.handle({'intent': 'CONFIRM_LOADED'}, AN)
+    nav_done(mm)
+    mm.speech.clear()
+    return mm.orders[mm.active]
+
+
+def test_qr_is_read_without_button_4_as_long_as_it_takes(mm, clock):
+    o = at_dropoff(mm)
+    clock.t += c.CAMERA_ON_S * 3
+    assert snap_mode(mm) == 'qr'
+    mm.on_qr({'text': o.qr_text})
+    assert o.state == c.COMPLETED
+
+
+@pytest.mark.parametrize('policy', ['confirm', 'trust', 'voice'])
+@pytest.mark.parametrize('intent', ['VERIFY_PIN', 'UNKNOWN', 'CONFIRM_UNLOADED'])
+def test_spoken_code_ends_the_order_in_any_sentence(mm, policy, intent):
+    mm.voice_policy = policy
+    o = at_dropoff(mm)
+    out = mm.handle_voice({'request_id': 'v1', 'intent': intent, 'pin': o.pin, 'text': o.pin})
+    assert out['decision'] == c.ACCEPTED and out['confirmed'] == 'VERIFY_PIN'
+    assert o.state == c.COMPLETED and 'Xác thực thành công' in mm.speech[-1]
+
+
+def test_wrong_or_unclear_code_is_said(mm):
+    o = at_dropoff(mm)
+    wrong = '1234' if o.pin != '1234' else '4321'
+    mm.handle_voice({'request_id': 'v1', 'intent': 'UNKNOWN', 'pin': wrong, 'text': wrong})
+    assert ' '.join(wrong) in mm.speech[-1] and mm.verify['wrong'] == 1
+    mm.handle_voice({'request_id': 'v2', 'intent': 'UNKNOWN', 'text': '48'})
+    assert 'chưa nghe rõ mã' in mm.speech[-1] and mm.verify['wrong'] == 1
+    assert o.state == c.WAIT_UNLOADING
+
+
+def test_code_while_paused_at_the_drop_off(mm):
+    o = at_dropoff(mm)
+    mm.handle({'intent': 'PAUSE'}, GESTURE)              # an open hand holding the phone
+    assert o.state == c.PAUSED and snap_mode(mm) == 'qr'
+    mm.on_qr({'text': o.qr_text})
+    assert o.state == c.COMPLETED
+
+
+def test_no_code_during_an_emergency_stop(mm):
+    o = at_dropoff(mm)
+    mm.handle({'intent': 'EMERGENCY_STOP'}, AN)
+    mm.on_qr({'text': o.qr_text})
+    assert o.state == c.PAUSED and not o.verified
+    assert snap_mode(mm) != 'qr'
+
+
+def test_code_with_nothing_waiting(mm):
+    out = mm.handle_voice({'request_id': 'v1', 'intent': 'VERIFY_PIN', 'pin': '4829'})
+    assert out['decision'] == c.REJECTED and 'không có đơn' in mm.speech[-1]
