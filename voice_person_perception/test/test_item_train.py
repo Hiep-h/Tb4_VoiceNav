@@ -88,11 +88,11 @@ def test_scissors_seen_in_pieces_are_put_together():
 
 def test_own_detector_counts_and_a_thing_is_said_once():
     from voice_person_perception import item_check as ic
-    frames = [{'coco': {'scissors': 0.6}, 'own': {'kéo': 0.9, 'pin': 0.8}, 'taught': []},
-              {'coco': {'scissors': 0.7}, 'own': {'kéo': 0.9}, 'taught': []}]
+    frames = [{'coco': {'knife': 0.6}, 'own': {'dao': 0.9, 'pin': 0.8}, 'taught': []},
+              {'coco': {'knife': 0.7}, 'own': {'dao': 0.9}, 'taught': []}]
     ok, found = ic.decide(frames, 2)
     assert not ok
-    assert [f['name'] for f in found] == ['kéo']       # pin: only in one picture
+    assert [f['name'] for f in found] == ['dao']       # pin: only in one picture
 
 
 def test_empty_hand_pictures_have_no_frame(tmp_path):

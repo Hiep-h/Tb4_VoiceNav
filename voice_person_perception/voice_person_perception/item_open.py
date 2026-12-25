@@ -25,7 +25,7 @@ MODEL = 'yoloe-11s-seg.pt'
 # such a thing is not taken for its nearest banned neighbour
 WORDS = {'cigarette lighter': 'bật lửa', 'plastic lighter': 'bật lửa',
          'battery': 'pin', 'AA battery': 'pin', 'battery pack': 'pin',
-         'scissors': 'kéo', 'knife': 'dao',
+         'scissors': None, 'knife': 'dao',
          'pen': None, 'marker': None, 'lipstick': None, 'USB stick': None,
          'mobile phone': None, 'computer mouse': None, 'key': None, 'bottle': None,
          'cup': None, 'box': None, 'book': None, 'hand': None, 'person': None}

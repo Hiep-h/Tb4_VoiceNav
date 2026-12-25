@@ -349,10 +349,10 @@ def own_found(yolo, frame, min_score):
     return out
 
 
-def own_seen(yolo, frame, min_score, zoom_score=None):
+def own_seen(yolo, frame, min_score, zoom_score=None, allowed=()):
     """{thing: (score, box)} of our own detector, box in pixels. Nothing in the whole
     picture and zoom_score given: also five enlarged parts (small or far things), which
-    must reach zoom_score."""
+    must reach zoom_score. `allowed` things are returned too, but do not count as something."""
     def boxes(results, offsets, limit):
         out = {}
         for r, (x0, y0) in zip(results, offsets):
@@ -365,14 +365,14 @@ def own_seen(yolo, frame, min_score, zoom_score=None):
 
     found = boxes(yolo.predict(frame, imgsz=SIZE, conf=min(0.25, min_score), verbose=False),
                   [(0, 0)], min_score)
-    if found or zoom_score is None:
+    if zoom_score is None or any(n not in allowed for n in found):
         return found
     h, w = frame.shape[:2]
     ph, pw = int(h * 0.6), int(w * 0.6)
     offsets = [(0, 0), (w - pw, 0), (0, h - ph), (w - pw, h - ph), ((w - pw) // 2, (h - ph) // 2)]
     parts = [frame[y:y + ph, x:x + pw] for x, y in offsets]
-    return boxes(yolo.predict(parts, imgsz=SIZE, conf=zoom_score, verbose=False), offsets,
-                 zoom_score)
+    return {**boxes(yolo.predict(parts, imgsz=SIZE, conf=zoom_score, verbose=False), offsets,
+                    zoom_score), **found}
 
 
 def score(model, groups, limits=(0.4, 0.5, 0.6)):

@@ -87,7 +87,7 @@ def test_decide_needs_two_frames():
 
 def test_coco_found_threshold_and_list():
     det = [('person', 0.9), ('knife', 0.4), ('scissors', 0.8), ('bottle', 0.6)]
-    assert ic.coco_found(det) == {'scissors': 0.8, 'bottle': 0.6}
+    assert ic.coco_found(det) == {'bottle': 0.6}            # scissors may go
     assert ic.coco_found(det, banned={'bottle': 'chai'}) == {'bottle': 0.6}
 
 

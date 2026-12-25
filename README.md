@@ -781,7 +781,7 @@ Bật bằng `demo.launch.py inspect:=true` (mặc định tắt). Cách dùng: 
 
 | Phần | File | Việc |
 |---|---|---|
-| Nhận diện | `voice_person_perception/item_check.py` | Lớp 1: nhãn COCO cấm (`cup`, `wine glass`, `bottle`, `scissors`, `knife`, điểm ≥ 0,5). Lớp 2: vật nhóm tự dạy, so điểm ORB + RANSAC homography (≥ 15 điểm khớp). Một vật phải thấy ở ≥ 2 ảnh |
+| Nhận diện | `voice_person_perception/item_check.py` | Lớp 1: nhãn COCO cấm (`cup`, `wine glass`, `bottle`, `knife`, điểm ≥ 0,5; kéo được phép: `OWN_ALLOWED`). Lớp 2: vật nhóm tự dạy, so điểm ORB + RANSAC homography (≥ 15 điểm khớp). Một vật phải thấy ở ≥ 2 ảnh |
 | Node | `voice_person_perception/item_check_node.py` | Chỉ chạy khi có yêu cầu: chờ robot nói xong rồi nhìn 5 s (`window_s`; dừng sớm khi thấy vật cấm, bỏ ảnh nhòe, soi thêm vùng phóng to `zoom_min_score`), lưu mọi lần ở `checks_dir`, chạy YOLO (nạp lần đầu, `yolov8n.pt`) và so mẫu đã dạy. Dạy: chụp nền, chụp mẫu (tách vật bằng ảnh khác nền), xóa. Lưu ảnh lúc phát hiện cho web |
 | Luồng đơn | `core._inspect`, `core.on_item_check`, `hmi.robot_request`, `hmi.lines_for` | Nút 3 ở trạm lấy, chưa kiểm → `INSPECT_ITEM`. Hợp lệ → `inspected`. Có vật cấm → nói tên, từ chối. 20 s không trả lời → báo lỗi, không kẹt |
 | Khóa đi | `core._confirm`, `core._camera_on`, auto_confirm | Chưa `inspected` thì không đi (nút 4, 👍, giọng nói, nhân viên, tự xác nhận). Quản trị cho đi được, có ghi lịch sử |

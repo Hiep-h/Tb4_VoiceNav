@@ -62,6 +62,9 @@ class ItemCheckNode(Node):
                                                          ensure_ascii=False))
         # our own detector (config/banned_yolo.pt): auto | '' (none) | a path
         self.declare_parameter('own_model', 'auto')
+        # JSON list: things our own detector knows but that may be delivered
+        self.declare_parameter('own_allowed', json.dumps(item_check.OWN_ALLOWED,
+                                                         ensure_ascii=False))
         self.declare_parameter('own_min_score', item_check.MIN_SCORE)
         self.declare_parameter('min_score', item_check.MIN_SCORE)
         self.declare_parameter('min_inliers', item_check.MIN_INLIERS)
@@ -80,6 +83,7 @@ class ItemCheckNode(Node):
         self.declare_parameter('prepare_s', 2.0)
         get = lambda name: self.get_parameter(name).value  # noqa: E731
         self.banned = json.loads(get('banned_coco'))
+        self.allowed = tuple(json.loads(get('own_allowed') or '[]'))
         pack = str(get('pack_file') or '')
         pack = item_check.default_pack() if pack == 'auto' else pack
         self.library = item_check.Library(get('items_dir'), pack=pack or None)
@@ -185,12 +189,13 @@ class ItemCheckNode(Node):
             if self._own is None:
                 from ultralytics import YOLO
                 self._own = YOLO(self._own_path)
-        return item_train.own_seen(self._own, frame, min_score, zoom_score)
+        return item_train.own_seen(self._own, frame, min_score, zoom_score, self.allowed)
 
     def _look(self, frame):
         """What the three layers see in one picture (see item_check.decide)."""
         get = lambda name: self.get_parameter(name).value  # noqa: E731
-        out = {'coco': {}, 'coco_boxes': {}, 'own': {}, 'own_boxes': {}}
+        out = {'coco': {}, 'coco_boxes': {}, 'own': {}, 'own_boxes': {},
+               'allowed': {}, 'allowed_boxes': {}}
         try:
             seen = self._yolo(frame)
             out['coco'] = item_check.coco_found([(n, s) for n, s, _ in seen], self.banned,
@@ -205,7 +210,8 @@ class ItemCheckNode(Node):
             zoom = float(get('zoom_min_score'))
             for n, (s, box) in self._own_found(frame, float(get('own_min_score')),
                                                zoom if zoom > 0 else None).items():
-                out['own'][n], out['own_boxes'][n] = s, box
+                kind = 'allowed' if n in self.allowed else 'own'
+                out[kind][n], out[kind + '_boxes'][n] = s, box
         except Exception as exc:  # noqa: BLE001 - the other layers still run
             self.get_logger().warn(f'Mô hình vật cấm lỗi: {exc}', throttle_duration_sec=30.0)
         out['taught'] = self.library.match(frame, int(get('min_inliers')))
@@ -266,7 +272,8 @@ class ItemCheckNode(Node):
             'found': found, 'pictures': len(frames), 'blurred': blurred,
             'seconds': round(time.monotonic() - start, 1),
             'sharpness': [round(s) for s in sharp],
-            'looked': [{k: f[k] for k in ('coco', 'own', 'taught')} for f in watch.frames]})
+            'looked': [{k: f[k] for k in ('coco', 'own', 'allowed', 'taught')}
+                       for f in watch.frames]})
 
     def _save_check(self, frames, info):
         """Every check, also "hợp lệ": to see later why something was missed."""
@@ -347,7 +354,8 @@ class ItemCheckNode(Node):
     def _own_names(self):
         """Things our own detector knows; empty until it is loaded (_warm_up)."""
         from voice_person_perception.item_train import OTHER
-        return [n for n in self._own.names.values() if n != OTHER] if self._own else []
+        return [n for n in self._own.names.values()
+                if n != OTHER and n not in self.allowed] if self._own else []
 
     def _publish_items(self):
         self._items_pub.publish(String(data=json.dumps(
