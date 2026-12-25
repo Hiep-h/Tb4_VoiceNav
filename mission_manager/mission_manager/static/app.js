@@ -27,7 +27,7 @@ const INTENT_TEXT = {
   RESUME: 'Tiếp tục', CHANGE_DESTINATION: 'Đổi đích', CANCEL: 'Hủy đơn', UNKNOWN: 'Không hiểu',
   CONFIRM_LOADED: 'Xác nhận nạp hàng', CONFIRM_UNLOADED: 'Xác nhận giao hàng',
   EMERGENCY_STOP: 'Dừng khẩn', RELEASE_STOP: 'Bỏ dừng khẩn', GO_DOCK: 'Về sạc', UNDOCK: 'Rời dock',
-  GET_BATTERY: 'Hỏi pin', YES: 'Đồng ý', NO: 'Không',
+  GET_BATTERY: 'Hỏi pin', YES: 'Đồng ý', NO: 'Không', VERIFY_PIN: 'Đọc mã nhận hàng',
 };
 const ASR_TEXT = {
   muted: ['Tắt micro', ''], idle: ['Chờ bấm nói', ''], calibrating: ['Đang đo tiếng ồn', 'busy'],
@@ -1264,6 +1264,11 @@ function showParsed(r) {
     box.replaceChildren(heard, el('span', {}, 'Không hiểu lệnh. Thử: “mang từ trạm A đến trạm B”.'));
     return;
   }
+  if (r.intent === 'VERIFY_PIN') {       // a code: check it at once, nothing to approve
+    box.replaceChildren(heard);
+    checkCode(r.pin).then(ok => { if (ok) { box.hidden = true; $('#text-cmd').value = ''; } });
+    return;
+  }
   if (r.intent === 'YES' || r.intent === 'NO') {
     // "xác nhận" / "xong rồi" means the step the robot is waiting for at the station
     const step = { WAIT_LOADING: 'CONFIRM_LOADED', WAIT_UNLOADING: 'CONFIRM_UNLOADED' }[snap?.active?.state];
@@ -1431,18 +1436,28 @@ document.addEventListener('visibilitychange', () => snap && renderCamera());
 api('GET', '/api/me').then(showApp).catch(() => showLogin());
 
 
-$('#verify-form')?.addEventListener('submit', async (ev) => {
-  ev.preventDefault();
+async function checkCode(pin) {
   const o = snap && snap.active;
-  const input = $('#verify-input');
-  if (!o) return;
+  if (!o) { toast('Không có đơn nào đang chờ mã nhận hàng', 'warn'); return false; }
   try {
-    await api('POST', `/api/order/${encodeURIComponent(o.delivery_id)}/verify`, { pin: input.value });
-    toast('Đúng mã PIN: mời nhận hàng', 'ok');
-    input.value = '';
+    await api('POST', `/api/order/${encodeURIComponent(o.delivery_id)}/verify`, { pin });
+    toast('Đúng mã: đã xác nhận người nhận', 'ok');
+    poll();
+    return true;
   } catch (e) {
     toast(e.message, 'warn');
+    return false;
   }
+}
+
+$('#verify-form')?.addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const input = $('#verify-input');
+  if (await checkCode(input.value)) input.value = '';
+});
+// the 4th digit sends the code: no button to press
+$('#verify-input')?.addEventListener('input', ev => {
+  if (/^\d{4}$/.test(ev.target.value)) $('#verify-form').requestSubmit();
 });
 
 $('#btn-inspect')?.addEventListener('click', () => {

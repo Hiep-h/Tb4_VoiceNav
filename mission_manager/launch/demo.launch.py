@@ -93,7 +93,7 @@ def generate_launch_description():
                                           'lần bằng scripts/oakd_nn_robot.sh), không thì YOLO '
                                           'trên laptop, tự chuyển; oakd; yolo'),
         DeclareLaunchArgument('camera_on_demand', default_value='true',
-                              description='Ở trạm camera chỉ đọc 👍 / mã QR sau khi bấm nút 4 '
+                              description='Ở trạm camera chỉ đọc 👍 sau khi bấm nút 4, QR tự đọc '
                                           '(false: đọc suốt lúc chờ ở trạm)'),
         DeclareLaunchArgument('complete_on_verify', default_value='true',
                               description='Đúng mã QR / PIN ở trạm giao là xong đơn luôn'),

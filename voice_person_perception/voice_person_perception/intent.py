@@ -197,6 +197,32 @@ def find_pin(text):
     return digits if len(digits) == 4 else None
 
 
+# words around a code that is said on its own: "4829 ạ", "đây 4829 nhé", "số là 4829"
+_CODE_FILLERS = {'là', 'số', 'của', 'tôi', 'mình', 'đây', 'này', 'nhận', 'hàng', 'đơn', 'dạ',
+                 'vâng', 'thưa', 'xác', 'xin', 'chào', 'la', 'so', 'cua', 'toi', 'day'}
+
+
+def find_code(text):
+    """(code, alone): the only run of exactly 4 digits in the sentence, said as numbers or
+    words, else None; alone: nothing else was said except particles and fillers. Unlike
+    find_pin no "mã" is needed, so the caller decides whether a code is expected now."""
+    runs, digits, alone = [], '', True
+    for w in re.sub(r'[^\w\s]', ' ', _nfc_lower(text)).split():
+        if w.isdigit() or w in _DIGIT_WORDS:
+            digits += w if w.isdigit() else _DIGIT_WORDS[w]
+            continue
+        if digits:
+            runs.append(digits)
+            digits = ''
+        alone = alone and (w in _PARTICLES or w in _CODE_FILLERS or w in _PIN_WORDS)
+    if digits:
+        runs.append(digits)
+    codes = [r for r in runs if len(r) == 4]
+    if len(codes) != 1:
+        return None, False
+    return codes[0], alone and len(runs) == 1
+
+
 def _short_answer(text):
     """'YES', 'NO' or None for a sentence that is only a yes / no answer."""
     accented = [t for t in re.sub(r'[^\w\s]', ' ', _nfc_lower(text)).split()
@@ -398,6 +424,20 @@ def _search(accented_re, plain_re, text):
 
 def parse_utterance(text, destinations, asr_conf=1.0, accept=0.75,
                     confident=0.97, margin=0.10, min_asr_conf=0.6):
+    """The command in a sentence. A 4-digit code said without "mã" is VERIFY_PIN when it is
+    the whole sentence; inside another sentence it only goes along in `pin`, and
+    mission_manager uses it if the robot is waiting for that code."""
+    result = _parse(text, destinations, asr_conf, accept, confident, margin, min_asr_conf)
+    if result.pin or result.intent in (INTENT_PAUSE, INTENT_CANCEL):
+        return result
+    code, alone = find_code(text)
+    if code and alone:           # "bốn tám hai chín" may also look like a station name
+        conf = min(max(asr_conf, 0.0), 1.0)
+        return ParseResult(INTENT_VERIFY_PIN, None, conf, conf < min_asr_conf, [], pin=code)
+    return replace(result, pin=code) if code else result
+
+
+def _parse(text, destinations, asr_conf, accept, confident, margin, min_asr_conf):
     asr_conf = min(max(asr_conf, 0.0), 1.0)
 
     def keyword(intent):

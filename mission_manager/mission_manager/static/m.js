@@ -133,12 +133,13 @@ function renderTrack() {
     const waiting = o.state === 'WAIT_UNLOADING' && !o.verified;
     $('#pin-form').hidden = !waiting;
     $('#verify-ok').hidden = !o.verified;
-    $('#verify-hint').textContent = snap.camera_on_demand
-      ? 'Ở trạm giao: bấm nút 4 trên robot rồi đưa mã này trước camera.'
-      : 'Ở trạm giao: đưa mã này trước camera robot.';
   }
 }
 
+// the 4th digit sends the code: no button to press
+$('#pin-input').addEventListener('input', ev => {
+  if (/^\d{4}$/.test(ev.target.value)) $('#pin-form').requestSubmit();
+});
 $('#pin-form').addEventListener('submit', async ev => {
   ev.preventDefault();
   const o = findOrder();

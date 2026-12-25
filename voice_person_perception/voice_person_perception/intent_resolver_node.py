@@ -57,7 +57,7 @@ class IntentResolverNode(Node):
 
         self._seq = 0
         self._session = time.strftime('%H%M%S')  # keeps request_id unique across restarts
-        self._last = (None, None, None, None, -1e9)
+        self._last = (None, None, None, None, None, -1e9)
         self._pub = self.create_publisher(String, contract.VOICE_INTENT_TOPIC, 10)
         self.create_subscription(String, contract.SPEECH_TEXT_TOPIC, self._on_text, 10)
 
@@ -97,8 +97,9 @@ class IntentResolverNode(Node):
             self.get_logger().info(f'"{text}" -> không phải lệnh, bỏ qua')
             return
         now = self.get_clock().now().nanoseconds * 1e-9
-        key = (result.intent, result.source, result.destination, result.recipient)
-        if key == self._last[:4] and now - self._last[4] < p('dedupe_window_s').value:
+        key = (result.intent, result.source, result.destination, result.recipient,
+               result.pin)
+        if key == self._last[:5] and now - self._last[5] < p('dedupe_window_s').value:
             return
         self._last = key + (now,)
 

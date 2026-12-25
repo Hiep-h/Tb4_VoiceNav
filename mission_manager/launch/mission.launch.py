@@ -74,7 +74,7 @@ def generate_launch_description():
                               description='true: mỗi đơn có mã PIN + QR; chỉ giao hàng sau khi '
                                           'camera đọc được QR (cần qr_node) hoặc nhập / đọc PIN'),
         DeclareLaunchArgument('camera_on_demand', default_value='false',
-                              description='true: ở trạm chỉ bật camera (👍 / mã QR) khi bấm nút 4'),
+                              description='true: ở trạm chỉ đọc 👍 khi bấm nút 4 (mã QR tự đọc)'),
         DeclareLaunchArgument('complete_on_verify', default_value='false',
                               description='true: đúng mã QR / PIN ở trạm giao là xong đơn'),
         DeclareLaunchArgument('cloud_env', default_value='',

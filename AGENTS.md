@@ -34,6 +34,7 @@ file đang có: hỏi người dùng chọn file nào, đừng đoán.
 | `robot_audio:=robot` | Có thể nghe bằng mic laptop thay vì mic trên robot |
 | `voice_policy:=voice` | Mặc định của `mission.launch.py` là `confirm`: nói "đã nhận hàng" bị từ chối |
 | `inspect:=true` | Không kiểm tra vật cấm (bật lửa, kéo, pin) |
+| `verify:=true` | Đơn không có mã QR / PIN: đọc mã hay đưa mã ở trạm giao robot đều không nhận |
 | `initial_station:=S` | Robot không biết mình đang ở đâu trên map |
 
 - **Không thêm `push_to_talk:=true`**: có nó thì phải bấm nút robot mới nghe. Mặc định mic tắt khi robot

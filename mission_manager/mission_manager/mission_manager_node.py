@@ -135,7 +135,7 @@ def make_parser(stations_path):
         r = parse_utterance(text, state['dest'])
         return {'text': text, 'intent': r.intent, 'source_station': r.source,
                 'destination_station': r.destination, 'confidence': round(r.confidence, 3),
-                'needs_confirm': r.needs_confirm, 'candidates': r.candidates}
+                'needs_confirm': r.needs_confirm, 'candidates': r.candidates, 'pin': r.pin}
     return parse
 
 
