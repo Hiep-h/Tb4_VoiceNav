@@ -21,11 +21,19 @@ def names(found):
 
 
 def test_bottle_on_our_own_thing_is_dropped():
-    both = bottle(own={'kéo': 0.87}, own_boxes={'kéo': (80, 40, 120, 180)})
-    assert names(ic.decide([both] * 5)[1]) == ['kéo']
-    elsewhere = bottle(box=(180, 0, 240, 100), own={'kéo': 0.87},
-                       own_boxes={'kéo': (20, 40, 120, 180)})
-    assert names(ic.decide([elsewhere] * 5)[1]) == ['chai', 'kéo']
+    both = bottle(own={'pin': 0.87}, own_boxes={'pin': (80, 40, 120, 180)})
+    assert names(ic.decide([both] * 5)[1]) == ['pin']
+    elsewhere = bottle(box=(180, 0, 240, 100), own={'pin': 0.87},
+                       own_boxes={'pin': (20, 40, 120, 180)})
+    assert names(ic.decide([elsewhere] * 5)[1]) == ['chai', 'pin']
+
+
+def test_scissors_may_go_and_are_not_called_a_bottle():
+    assert 'scissors' not in ic.BANNED_COCO and 'kéo' in ic.OWN_ALLOWED
+    seen = bottle(own={}, allowed_boxes={'kéo': (80, 40, 120, 180)})
+    assert ic.decide([seen] * 5) == (True, [])
+    lighter = dict(seen, own={'bật lửa': 0.8}, own_boxes={'bật lửa': (0, 0, 30, 60)})
+    assert names(ic.decide([lighter] * 5)[1]) == ['bật lửa']            # next to scissors
 
 
 def test_bottle_alone_needs_a_better_score_and_more_pictures():
@@ -35,7 +43,7 @@ def test_bottle_alone_needs_a_better_score_and_more_pictures():
 
 
 def test_a_weak_own_score_does_not_hide_the_bottle():
-    one = bottle(own={'kéo': 0.6}, own_boxes={'kéo': (80, 40, 120, 180)})
+    one = bottle(own={'pin': 0.6}, own_boxes={'pin': (80, 40, 120, 180)})
     assert names(ic.decide([one] + [bottle()] * 4)[1]) == ['chai']      # own seen only once
 
 
@@ -95,15 +103,15 @@ def test_every_check_is_saved_and_old_ones_go(tmp_path):
 class FakeYolo:
     """Sees the lighter only in enlarged parts."""
 
-    def __init__(self, score):
-        self.score, self.calls = score, []
+    def __init__(self, score, whole=False):
+        self.score, self.whole, self.calls = score, whole, []
 
     def predict(self, source, **_):
         parts = source if isinstance(source, list) else [source]
         self.calls.append(len(parts))
         out = []
         for k in range(len(parts)):
-            hit = isinstance(source, list) and k == 3                   # bottom right part
+            hit = self.whole or (isinstance(source, list) and k == 3)
             out.append(SimpleNamespace(names={0: 'bật lửa', 1: it.OTHER}, boxes=SimpleNamespace(
                 cls=np.array([0, 1] if hit else []), conf=np.array([self.score, 0.9] if hit
                                                                    else []),
@@ -117,4 +125,6 @@ def test_zoom_only_when_asked_and_with_its_own_limit():
     y = FakeYolo(0.8)
     assert it.own_seen(y, frame, 0.5, 0.7) == {'bật lửa': (0.8, (110, 120, 130, 140))}
     assert y.calls == [1, 5]
+    allowed = it.own_seen(FakeYolo(0.8, whole=True), frame, 0.5, 0.7, ('bật lửa',))
+    assert allowed['bật lửa'][1] == (10, 20, 30, 40)       # allowed: still looked closer
     assert it.own_seen(FakeYolo(0.6), frame, 0.5, 0.7) == {}

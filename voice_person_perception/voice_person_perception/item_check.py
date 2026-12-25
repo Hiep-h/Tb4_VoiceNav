@@ -3,7 +3,7 @@
 Two layers, both on the laptop's CPU, run only when someone asks (button 3 at the pickup):
 
 1. YOLO (COCO classes, the person detector's model): common things that should not ride on
-   an open tray: cup, wine glass, bottle, scissors, knife (BANNED_COCO, configurable).
+   an open tray: cup, wine glass, bottle, knife (BANNED_COCO, configurable).
 2. Things the team taught ("dạy vật cấm"): a few photos of the object; each photo keeps
    ORB keypoints of the object only (the background photo taken just before is
    subtracted). A new picture shows the object when enough keypoints match with a
@@ -34,10 +34,13 @@ import numpy as np
 ITEMS_DIR = '~/.tb4_mission/banned_items'
 # COCO label -> what the robot says
 BANNED_COCO = {'cup': 'cốc', 'wine glass': 'ly thủy tinh', 'bottle': 'chai',
-               'scissors': 'kéo', 'knife': 'dao'}
+               'knife': 'dao'}
+# our own detector knows these too, but they may be delivered (Hiệp, 25/12/2026)
+OWN_ALLOWED = ('kéo',)
 MIN_SCORE = 0.5
 # YOLO also calls lighters, batteries and scissors a bottle or a cup: these labels need a
-# better score, more pictures, and must not lie on a thing our own detector reported
+# better score, more pictures, and must not lie on a thing our own detector
+# reported or knows as allowed
 LOOSE_COCO = ('bottle', 'cup', 'wine glass')
 LOOSE_SCORE = 0.65
 LOOSE_FRAMES = 3
@@ -361,13 +364,15 @@ def _mistaken(label, per_frame, own_names):
     """Is this bottle / cup really a thing our own detector reported (same place)?"""
     boxes = [f['coco_boxes'][label] for f in per_frame if label in f.get('coco_boxes', {})]
     own = [b for f in per_frame for n, b in f.get('own_boxes', {}).items() if n in own_names]
+    own += [b for f in per_frame for b in f.get('allowed_boxes', {}).values()]
     return any(overlap(a, b) >= 0.5 for a in boxes for b in own)
 
 
 def decide(per_frame, min_frames=2, banned=None):
     """per_frame: [{'coco': {label: score}, 'taught': [(name, inliers)], 'own':
     {name: score}}] of one check (own: our own detector); 'coco_boxes' {label: box} and
-    'own_boxes' {name: box} when known. LOOSE_COCO labels are judged more strictly.
+    'own_boxes' {name: box} when known, 'allowed_boxes' {name: box}: things our own
+    detector knows and that may go (OWN_ALLOWED). LOOSE_COCO labels are judged more strictly.
     -> (ok, found) where found = [{'name', 'source', 'score', 'frames'}] seen in at least
     min_frames frames (fewer frames taken: all of them)."""
     banned = BANNED_COCO if banned is None else banned

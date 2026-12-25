@@ -46,7 +46,7 @@ Làm lần lượt, từ thư mục gốc của repo. Bước nào không đạt
 | `cloud_env:=$HOME/.tb4_mission/cloud.env` | Mission không có ô "Cloud", web khách báo robot ngoại tuyến, đơn khách không hiện để duyệt |
 | `robot_audio:=robot` | Có thể nghe bằng mic laptop thay vì mic trên robot |
 | `voice_policy:=voice` | Mặc định của `mission.launch.py` là `confirm`: nói "đã nhận hàng" bị từ chối |
-| `inspect:=true` | Không kiểm tra vật cấm (bật lửa, kéo, pin) |
+| `inspect:=true` | Không kiểm tra vật cấm (bật lửa, pin, dao...) |
 | `verify:=true` | Đơn không có mã QR / PIN: đọc mã hay đưa mã ở trạm giao robot đều không nhận |
 | `initial_station:=S` | Robot không biết mình đang ở đâu trên map |
 
