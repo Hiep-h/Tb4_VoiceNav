@@ -189,11 +189,11 @@ def test_qr_is_read_without_button_4_as_long_as_it_takes(mm, clock):
 
 
 @pytest.mark.parametrize('policy', ['confirm', 'trust', 'voice'])
-@pytest.mark.parametrize('intent', ['VERIFY_PIN', 'UNKNOWN', 'CONFIRM_UNLOADED'])
-def test_spoken_code_ends_the_order_in_any_sentence(mm, policy, intent):
+def test_spoken_code_ends_the_order(mm, policy):
     mm.voice_policy = policy
     o = at_dropoff(mm)
-    out = mm.handle_voice({'request_id': 'v1', 'intent': intent, 'pin': o.pin, 'text': o.pin})
+    out = mm.handle_voice({'request_id': 'v1', 'intent': 'VERIFY_PIN', 'pin': o.pin,
+                           'text': f'mã {o.pin}'})
     assert out['decision'] == c.ACCEPTED and out['confirmed'] == 'VERIFY_PIN'
     assert o.state == c.COMPLETED and 'Xác thực thành công' in mm.speech[-1]
 
@@ -201,10 +201,10 @@ def test_spoken_code_ends_the_order_in_any_sentence(mm, policy, intent):
 def test_wrong_or_unclear_code_is_said(mm):
     o = at_dropoff(mm)
     wrong = '1234' if o.pin != '1234' else '4321'
-    mm.handle_voice({'request_id': 'v1', 'intent': 'UNKNOWN', 'pin': wrong, 'text': wrong})
+    mm.handle_voice({'request_id': 'v1', 'intent': 'VERIFY_PIN', 'pin': wrong, 'text': wrong})
     assert ' '.join(wrong) in mm.speech[-1] and mm.verify['wrong'] == 1
-    mm.handle_voice({'request_id': 'v2', 'intent': 'UNKNOWN', 'text': '48'})
-    assert 'chưa nghe rõ mã' in mm.speech[-1] and mm.verify['wrong'] == 1
+    mm.handle_voice({'request_id': 'v2', 'intent': 'UNKNOWN', 'text': o.pin})
+    assert 'nói chữ mã' in mm.speech[-1] and mm.verify['wrong'] == 1
     assert o.state == c.WAIT_UNLOADING
 
 

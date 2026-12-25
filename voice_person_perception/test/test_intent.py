@@ -286,25 +286,14 @@ def test_pin_read_out_at_the_drop_off(text, pin):
     assert (r.intent, r.pin) == ('VERIFY_PIN', pin)
 
 
-@pytest.mark.parametrize('text', ['mã 123', 'giao tới trạm B', '482', '48291', 'mã 12345'])
+@pytest.mark.parametrize('text', ['mã 123', 'giao tới trạm B', '4829', 'mã 12345'])
 def test_not_a_pin(text):
     assert say(text).intent != 'VERIFY_PIN'
 
 
-@pytest.mark.parametrize('text, pin', [
-    ('4829', '4829'), ('4 8 2 9', '4829'), ('48 29', '4829'), ('4.829', '4829'),
-    ('bốn tám hai chín', '4829'), ('bon tam hai chin', '4829'), ('đây 4829 nhé', '4829'),
-    ('số của tôi là 0715 ạ', '0715'), ('không bảy một năm', '0715'), ('4829 là mã', '4829'),
-])
-def test_code_without_the_word_ma(text, pin):
-    r = say(text)
-    assert (r.intent, r.pin) == ('VERIFY_PIN', pin)
-
-
-def test_code_inside_another_sentence_goes_along():
-    r = say('đã nhận hàng 4829')
-    assert (r.intent, r.pin) == ('CONFIRM_UNLOADED', '4829')
-    r = say('phòng này có 4829 người đang chờ')
-    assert (r.intent, r.pin) == ('UNKNOWN', '4829')
-    assert say('dừng lại 4829').intent == 'PAUSE' and say('dừng lại 4829').pin is None
-    assert say('giao tới trạm B').pin is None
+def test_code_needs_the_word_ma_in_front():
+    for text in ('4829', '4 8 2 9', 'bốn tám hai chín', 'đây 4829 nhé', 'đã nhận hàng 4829'):
+        r = say(text)
+        assert r.intent != 'VERIFY_PIN' and r.pin is None
+    r = say('đã nhận hàng, mã 4829')
+    assert (r.intent, r.pin) == ('VERIFY_PIN', '4829')

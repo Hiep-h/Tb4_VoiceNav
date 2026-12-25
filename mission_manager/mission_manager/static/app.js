@@ -114,7 +114,7 @@ function renderVerify(o) {
   $('#verify-pin').textContent = o.pin || '';
   const waiting = o.state === 'WAIT_UNLOADING' && !o.verified;
   $('#verify-text').textContent = o.verified ? 'Đã xác thực người nhận ✓'
-    : waiting ? 'Chờ người nhận: đưa mã QR này trước camera robot, hoặc nhập / đọc mã PIN'
+    : waiting ? 'Chờ người nhận: đưa mã QR này trước camera robot, hoặc nhập PIN, hoặc nói "mã" rồi đọc 4 số'
       : 'Gửi mã QR / PIN này cho người nhận; robot chỉ giao khi có mã';
   $('#verify-form').hidden = !waiting;
 }
