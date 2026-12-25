@@ -48,6 +48,7 @@ Làm lần lượt, từ thư mục gốc của repo. Bước nào không đạt
 | `voice_policy:=voice` | Mặc định của `mission.launch.py` là `confirm`: nói "đã nhận hàng" bị từ chối |
 | `inspect:=true` | Không kiểm tra vật cấm (bật lửa, pin, dao...) |
 | `verify:=true` | Đơn không có mã QR / PIN: đọc mã hay đưa mã ở trạm giao robot đều không nhận |
+| `gesture:=true` | Bấm nút 4 rồi giơ 👍 ở trạm lấy hàng robot không nhận (cần `mediapipe`, cài theo mục "Cử chỉ tay" trong `HUONG_DAN_CHAY.md`) |
 | `initial_station:=S` | Robot không biết mình đang ở đâu trên map |
 
 - **Không thêm `push_to_talk:=true`**: có nó thì phải bấm nút robot mới nghe. Mặc định mic tắt khi robot

@@ -82,13 +82,13 @@ def test_decide_needs_two_frames():
     assert [(f['name'], f['source'], f['frames']) for f in found] == \
         [('dao', 'coco', 2), ('Pin LiPo', 'taught', 2)]          # one cup frame: not enough
     assert ic.decide([{'coco': {}, 'taught': []}] * 4) == (True, [])
-    assert not ic.decide([{'coco': {'bottle': 0.9}, 'taught': []}])[0]   # one frame taken
+    assert not ic.decide([{'coco': {'cup': 0.9}, 'taught': []}])[0]   # one frame taken
 
 
 def test_coco_found_threshold_and_list():
-    det = [('person', 0.9), ('knife', 0.4), ('scissors', 0.8), ('bottle', 0.6)]
-    assert ic.coco_found(det) == {'bottle': 0.6}            # scissors may go
-    assert ic.coco_found(det, banned={'bottle': 'chai'}) == {'bottle': 0.6}
+    det = [('person', 0.9), ('knife', 0.4), ('scissors', 0.8), ('bottle', 0.9), ('cup', 0.6)]
+    assert ic.coco_found(det) == {'cup': 0.6}               # scissors, bottles may go
+    assert ic.coco_found(det, banned={'bottle': 'chai'}) == {'bottle': 0.9}
 
 
 def test_delete_cannot_leave_the_items_folder(tmp_path):

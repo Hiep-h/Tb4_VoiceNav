@@ -3,7 +3,7 @@
 Two layers, both on the laptop's CPU, run only when someone asks (button 3 at the pickup):
 
 1. YOLO (COCO classes, the person detector's model): common things that should not ride on
-   an open tray: cup, wine glass, bottle, knife (BANNED_COCO, configurable).
+   an open tray: cup, wine glass, knife (BANNED_COCO, configurable).
 2. Things the team taught ("dạy vật cấm"): a few photos of the object; each photo keeps
    ORB keypoints of the object only (the background photo taken just before is
    subtracted). A new picture shows the object when enough keypoints match with a
@@ -33,8 +33,9 @@ import numpy as np
 
 ITEMS_DIR = '~/.tb4_mission/banned_items'
 # COCO label -> what the robot says
-BANNED_COCO = {'cup': 'cốc', 'wine glass': 'ly thủy tinh', 'bottle': 'chai',
-               'knife': 'dao'}
+# (no bottle: YOLO calls lighters and batteries one; the robot of the 25/12/2026 demo video
+# did not have it either)
+BANNED_COCO = {'cup': 'cốc', 'wine glass': 'ly thủy tinh', 'knife': 'dao'}
 # our own detector knows these too, but they may be delivered (Hiệp, 25/12/2026)
 OWN_ALLOWED = ('kéo',)
 MIN_SCORE = 0.5

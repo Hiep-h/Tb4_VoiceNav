@@ -813,9 +813,9 @@ ros2 launch mission_manager demo.launch.py stations_file:=$DEST gesture:=true ve
   và tự xác nhận đều bị từ chối. Chỉ **quản trị** trên web cho đi được (ghi vào lịch sử đơn).
 - Camera / `item_check_node` không trả lời trong 20 s: robot nói "Không kiểm tra được hàng:
   camera không trả lời", bấm nút 3 để thử lại. Không bao giờ kẹt ở "DANG KIEM TRA".
-- Robot tự nhận: cốc, ly thủy tinh, chai, dao (YOLOv8 COCO, đổi bằng tham số `banned_coco`
+- Robot tự nhận: cốc, ly thủy tinh, dao (YOLOv8 COCO, đổi bằng tham số `banned_coco`
   của `item_check_node`, dạng JSON `{"knife": "dao"}`). Phải thấy ở ít nhất 2 trong 5 ảnh liền nhau mới tính.
-  Riêng chai / cốc / ly (YOLO hay gọi nhầm bật lửa, pin, kéo): điểm ≥ 0,65, ít nhất 3 ảnh, và bỏ
+  Riêng cốc / ly (YOLO hay gọi nhầm bật lửa, pin, kéo): điểm ≥ 0,65, ít nhất 3 ảnh, và bỏ
   khi nằm trùng chỗ vật mà mô hình riêng đã nhận ra.
 - **Kéo được phép giao** (từ 25/12/2026). Mô hình riêng vẫn biết kéo nhưng bỏ qua; muốn cấm lại thì
   đặt `own_allowed:='[]'` cho `item_check_node`.
@@ -861,7 +861,7 @@ xuất gói `banned_items.npz`. Cả quá trình ghi ở `~/.tb4_mission/item_te
 `--mute`: tắt loa.
 
 - Vật trơn một màu (không chữ, không hoa văn) không dạy được bằng cách này; máy sẽ báo ít điểm.
-- Dao, chai, cốc, ly thủy tinh đã có YOLO nhận, không cần dạy.
+- Dao, cốc, ly thủy tinh đã có YOLO nhận, không cần dạy.
 
 **Huấn luyện mô hình riêng** (cho vật trơn, bóng, trong: bật lửa, pin; và kéo). Ở `~/ros2_ws`, đã
 source ROS, có `yoloe-11s-seg.pt` và `yolov8n.pt` trong thư mục đang đứng:
@@ -892,7 +892,7 @@ thu về 250×250 như camera OAK-D), phải là khung đó phóng to. Tên vậ
 | **B** | Chụp nền (khung trống); chỉ cần khi chạy `--no-box` (tách vật bằng nền thay vì khoanh) |
 | **Y** / **Enter** | Giữ mẫu vừa xem (chỉ khi Đạt) |
 | **N** / **Esc** | Bỏ, chụp lại |
-| **T** | Bật / tắt thử nhận diện ngay trên khung (thêm `--yolo yolov8n.pt` để thử cả dao, chai…) |
+| **T** | Bật / tắt thử nhận diện ngay trên khung (thêm `--yolo yolov8n.pt` để thử cả dao, cốc…) |
 | **E** | Xuất **1 file** `voice_person_perception/config/banned_items.npz` (mọi vật: gói repo + dạy ở máy này) |
 | **Q** | Thoát |
 

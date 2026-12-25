@@ -98,7 +98,8 @@ args=(map:="$MAP" stations_file:="$DEST" initial_station:="$START"
       robot_audio:=robot     # mic + loa cắm trên robot; mic tắt khi robot chạy, tự mở ở trạm
       voice_policy:=voice    # xác nhận hàng bằng lời được
       inspect:=true          # kiểm tra vật cấm ở trạm lấy hàng
-      verify:=true)          # mã QR / PIN ở trạm giao: đúng mã là xong đơn
+      verify:=true           # mã QR / PIN ở trạm giao: đúng mã là xong đơn
+      gesture:=true)         # 👍 sau khi bấm nút 4 ở trạm lấy hàng (cần mediapipe)
 if [ -f "$CLOUD_ENV" ]; then
   args+=(cloud_env:="$CLOUD_ENV")
 else
@@ -110,6 +111,8 @@ if [ -n "${DRY:-}" ]; then
 fi
 
 load_ros
+python3 -c 'from mediapipe.tasks.python import vision' 2>/dev/null ||
+  warn "máy này chưa cài mediapipe: robot không đọc được 👍. Cài theo mục \"Cử chỉ tay\" trong HUONG_DAN_CHAY.md; chưa cài thì xác nhận bằng lời hoặc trên web."
 running=$(nodes)
 if grep -q '/mission_manager$' <<<"$running"; then
   stop "đã có một mission_manager đang chạy (máy này hoặc máy khác cùng ROS_DOMAIN_ID). Tắt nó trước."
