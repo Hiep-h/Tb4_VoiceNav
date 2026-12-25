@@ -26,6 +26,19 @@ trong README là ví dụ, thiếu tham số. Muốn xem lệnh đầy đủ mà
 Mặc định: map `~/maps/lab.yaml`, trạm `~/maps/lab_tram.yaml`. Không thấy file thì script dừng và liệt kê
 file đang có: hỏi người dùng chọn file nào, đừng đoán.
 
+## Khi người dùng bảo "cập nhật"
+
+Làm lần lượt, từ thư mục gốc của repo. Bước nào không đạt thì dừng, đưa nguyên văn lỗi cho người dùng.
+
+1. `git status --short`: có thay đổi chưa commit thì dừng và hỏi.
+2. Mission đang chạy thì hỏi người dùng trước khi tắt (Ctrl+C).
+3. `bash scripts/chay_robot.sh update`: chuyển sang `main`, pull, build. Dòng cuối ghi commit và nơi đã
+   build. Script tự chọn workspace: repo nằm trong `<ws>/src` thì build `<ws>`, repo có `src/` bên trong
+   (repo nhóm) thì build ngay tại repo. Muốn chỗ khác: `WS=... bash scripts/chay_robot.sh update`, và
+   dùng đúng `WS` đó cho mọi lệnh sau.
+4. `DRY=1 bash scripts/chay_robot.sh`: chỉ in lệnh. Phải thấy đủ tham số ở bảng dưới.
+5. Báo người dùng commit đang dùng, hỏi rồi mới chạy robot.
+
 ## Script đã thêm sẵn những gì, thiếu thì lỗi gì
 
 | Tham số | Thiếu thì |
