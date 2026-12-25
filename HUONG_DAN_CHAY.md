@@ -780,12 +780,12 @@ ros2 launch mission_manager demo.launch.py stations_file:=$DEST gesture:=true ve
 |---|---|---|
 | Đang đi, rảnh | Chỉ nhận diện người (dừng, né); cử chỉ và QR **tắt** | — |
 | Tới trạm lấy hàng | Vẫn chỉ nhận diện người. Màn hình: "Xong: bam nut 4 / roi gio ngon cai" | Bỏ hàng lên → **bấm nút 4** → **giơ 👍** trước camera → robot chở đi |
-| Tới trạm giao | **Tự đọc mã QR**, không cần nút 4. Màn hình: "CHUA XAC THUC / Dua ma QR truoc / camera / doc PIN" | **Đưa mã QR** trước camera, hoặc **đọc 4 số** → đúng mã là **xong đơn** (lấy hàng luôn) |
+| Tới trạm giao | **Tự đọc mã QR**, không cần nút 4. Màn hình: "CHUA XAC THUC / Dua ma QR truoc / camera / doc PIN" | **Đưa mã QR** trước camera, hoặc nói **"mã" rồi đọc 4 số** → đúng mã là **xong đơn** (lấy hàng luôn) |
 | Giao xong, không còn đơn | — | Robot **tự về dock** |
 
 - Bấm nút 4 bật camera trong 60 giây. Qua 60 giây chưa xong thì bấm lại.
 - Đang đi mà bấm nút 4 thì vẫn là tạm dừng như cũ.
-- Mã PIN (nhập web đủ 4 số là tự gửi, hoặc đọc "4 8 2 9", có chữ "mã" hay không đều được) cũng làm xong đơn giống QR.
+- Mã PIN (nhập web đủ 4 số là tự gửi, hoặc nói "mã 4 8 2 9", phải có chữ "mã" hoặc "PIN" ở trước) cũng làm xong đơn giống QR.
 - Nút 3 và lời "đã bỏ hàng lên" vẫn dùng được ở trạm lấy.
 - Muốn quay về cách cũ (camera đọc suốt lúc chờ ở trạm, xác thực xong còn phải xác nhận,
   không tự về dock): `camera_on_demand:=false complete_on_verify:=false dock_after_delivery:=false`.
@@ -950,7 +950,7 @@ PIN", màn hình hiện "CHUA XAC THUC". Người nhận chọn một trong ba c
 |---|---|
 | Mã QR | Đưa điện thoại (hoặc giấy in) trước camera robot, cách 25–50 cm, ngang ống kính |
 | PIN trên web | Nhập 4 số vào ô "Nhập PIN" ở thẻ đơn |
-| PIN bằng lời | Nói "4 8 2 9" hoặc "mã PIN 4 8 2 9" (đọc liền 4 số) |
+| PIN bằng lời | Nói "mã 4 8 2 9" hoặc "mã PIN 4 8 2 9" (phải có chữ "mã" hoặc "PIN", đọc liền 4 số) |
 
 - Đúng mã: robot nói "Xác thực thành công…". Từ lúc đó mới xác nhận nhận hàng được, bằng lời,
   nút 3 hay 👍.

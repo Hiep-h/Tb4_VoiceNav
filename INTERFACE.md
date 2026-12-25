@@ -265,7 +265,7 @@ Khi chưa nhận được tin nào (chạy riêng, không có mission), `gesture
 
 Chỉ `voice_policy: voice` nhận các intent mới; `trust` / `confirm` coi chúng là lệnh không hợp lệ như trước.
 
-- intent `VERIFY_PIN` kèm khoá `pin` (4 chữ số): "mã PIN 4 8 2 9" hoặc chỉ "4 8 2 9" ở trạm giao. Câu khác có đúng một dãy 4 số thì `pin` đi kèm intent của câu đó; mission_manager chỉ dùng khi đang chờ mã và mã khớp. Nhận ở mọi `voice_policy`, vì chỉ dùng để mở khoá.
+- intent `VERIFY_PIN` kèm khoá `pin` (4 chữ số): "mã PIN 4 8 2 9" ở trạm giao; phải có chữ "mã" hoặc "PIN" trước 4 số. Nhận ở mọi `voice_policy`, vì chỉ dùng để mở khoá.
 
 `/delivery/status` có thêm `recipient`, `pin`, `verify_required`, `verified`. Chuỗi của mã QR là `TB4:<delivery_id>:<pin>`.
 

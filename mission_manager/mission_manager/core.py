@@ -627,7 +627,8 @@ class MissionCore:
                             order.delivery_id)
         if waiting == WAIT_UNLOADING and order.verify_required and not order.verified and \
                 actor.role != ADMIN:
-            self._say('Chưa xác thực người nhận. Mời đưa mã QR trước camera, hoặc đọc mã PIN.')
+            self._say('Chưa xác thực người nhận. Mời đưa mã QR trước camera, hoặc nói chữ mã '
+                      'rồi đọc 4 số.')
             return response(rid, REJECTED, 'Chưa xác thực người nhận (quét mã QR hoặc nhập '
                             'mã PIN); quản trị có thể xác nhận thay trên web',
                             order.delivery_id)
@@ -787,12 +788,6 @@ class MissionCore:
         intent = str(msg.get('intent', '')).upper()
         actor = Actor('voice', VOICE, 'VOICE')
         waiting_code = self._awaiting_code()
-        code = str(msg.get('pin') or '')
-        # the robot waits for a code: take it from any sentence ("4829 đã nhận hàng", or one
-        # the parser did not understand); a wrong number inside a command is not a try
-        if waiting_code is not None and code and intent not in (PAUSE, CANCEL) and \
-                (code == waiting_code.pin or intent not in VOICE_ONLY_INTENTS):
-            intent = VERIFY_PIN
         if intent == VERIFY_PIN:
             # the recipient reads the code to the robot: no approval, it only unlocks
             out = self.verify_pin(None, msg.get('pin'), Actor('giọng nói', SYSTEM, 'VOICE'))
@@ -806,7 +801,8 @@ class MissionCore:
             # most likely the code, misheard or cut short: say how instead of "chưa hiểu"
             out = response(rid, INVALID, f'Chưa nghe rõ mã: "{msg.get("text", "")}"',
                            confirmed=VERIFY_PIN)
-            self._say('Tôi chưa nghe rõ mã. Mời đọc liền 4 số, hoặc đưa mã QR trước camera.')
+            self._say('Tôi chưa nghe rõ mã. Mời nói chữ mã rồi đọc 4 số, hoặc đưa mã QR '
+                      'trước camera.')
             self._remember(rid, out)
             self.responses.append(out)
             return out
@@ -1099,7 +1095,7 @@ class MissionCore:
             return response(rid, REJECTED, f'Sai mã {max_wrong} lần: khoá {lock_s:.0f} s',
                             order.delivery_id)
         if actor.channel == 'VOICE':             # what was heard: misheard, or a wrong code?
-            self._say(f'Tôi nghe mã {" ".join(digits)}, không đúng. Mời đọc lại.')
+            self._say(f'Tôi nghe mã {" ".join(digits)}, không đúng. Mời nói chữ mã rồi đọc lại.')
         else:
             self._say('Mã PIN không đúng.')
         return response(rid, REJECTED, 'Sai mã PIN', order.delivery_id)
@@ -1203,7 +1199,7 @@ class MissionCore:
                                        locked_until=-1e9)
                     who = f'{order.recipient} ' if order.recipient else 'người nhận '
                     self._say(f'Đã tới trạm {order.destination}. Mời {who}đưa mã QR của đơn '
-                              'trước camera robot, hoặc đọc mã PIN.')
+                              'trước camera robot, hoặc nói chữ mã rồi đọc 4 số.')
                 else:
                     self._say(f'Đã tới trạm {order.destination}. Mời nhận hàng.{later}')
         elif state in (NAV_FAILED, NAV_CANCELED):
@@ -1488,7 +1484,8 @@ class MissionCore:
                 if now - v['near_since'] >= VERIFY_REMIND_AFTER_S and \
                         now - v['reminded_at'] >= VERIFY_REMIND_EVERY_S:
                     v['reminded_at'] = now
-                    self._say('Chưa xác thực. Mời quét mã QR trước camera, hoặc đọc mã PIN.')
+                    self._say('Chưa xác thực. Mời quét mã QR trước camera, hoặc nói chữ mã '
+                              'rồi đọc 4 số.')
             else:
                 v['near_since'] = None
         if order.state == BLOCKED and self.person.get('blocked_at') is not None:
