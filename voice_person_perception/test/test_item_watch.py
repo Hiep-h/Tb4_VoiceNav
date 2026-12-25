@@ -1,4 +1,4 @@
-"""Checking goods at the pickup: looks for some seconds, bottle/cup mistakes, saved pictures."""
+"""Checking goods at the pickup: looks for some seconds, cup mistakes, saved pictures."""
 
 import json
 from types import SimpleNamespace
@@ -12,39 +12,39 @@ from voice_person_perception import item_train as it
 LIGHTER = {'coco': {}, 'own': {'bật lửa': 0.8}, 'own_boxes': {'bật lửa': (80, 40, 120, 180)}}
 
 
-def bottle(score=0.8, box=(75, 35, 125, 185), **own):
-    return dict({'coco': {'bottle': score}, 'coco_boxes': {'bottle': box}}, **own)
+def cup(score=0.8, box=(75, 35, 125, 185), **own):
+    return dict({'coco': {'cup': score}, 'coco_boxes': {'cup': box}}, **own)
 
 
 def names(found):
     return [f['name'] for f in found]
 
 
-def test_bottle_on_our_own_thing_is_dropped():
-    both = bottle(own={'pin': 0.87}, own_boxes={'pin': (80, 40, 120, 180)})
+def test_cup_on_our_own_thing_is_dropped():
+    both = cup(own={'pin': 0.87}, own_boxes={'pin': (80, 40, 120, 180)})
     assert names(ic.decide([both] * 5)[1]) == ['pin']
-    elsewhere = bottle(box=(180, 0, 240, 100), own={'pin': 0.87},
-                       own_boxes={'pin': (20, 40, 120, 180)})
-    assert names(ic.decide([elsewhere] * 5)[1]) == ['chai', 'pin']
+    elsewhere = cup(box=(180, 0, 240, 100), own={'pin': 0.87},
+                    own_boxes={'pin': (20, 40, 120, 180)})
+    assert names(ic.decide([elsewhere] * 5)[1]) == ['cốc', 'pin']
 
 
-def test_scissors_may_go_and_are_not_called_a_bottle():
+def test_scissors_may_go_and_are_not_called_a_cup():
     assert 'scissors' not in ic.BANNED_COCO and 'kéo' in ic.OWN_ALLOWED
-    seen = bottle(own={}, allowed_boxes={'kéo': (80, 40, 120, 180)})
+    seen = cup(own={}, allowed_boxes={'kéo': (80, 40, 120, 180)})
     assert ic.decide([seen] * 5) == (True, [])
     lighter = dict(seen, own={'bật lửa': 0.8}, own_boxes={'bật lửa': (0, 0, 30, 60)})
     assert names(ic.decide([lighter] * 5)[1]) == ['bật lửa']            # next to scissors
 
 
-def test_bottle_alone_needs_a_better_score_and_more_pictures():
-    assert ic.decide([bottle(0.6)] * 5)[0]
-    assert ic.decide([bottle()] * 2 + [{}] * 3)[0]
-    assert names(ic.decide([bottle()] * 3 + [{}] * 2)[1]) == ['chai']
+def test_cup_alone_needs_a_better_score_and_more_pictures():
+    assert ic.decide([cup(0.6)] * 5)[0]
+    assert ic.decide([cup()] * 2 + [{}] * 3)[0]
+    assert names(ic.decide([cup()] * 3 + [{}] * 2)[1]) == ['cốc']
 
 
-def test_a_weak_own_score_does_not_hide_the_bottle():
-    one = bottle(own={'pin': 0.6}, own_boxes={'pin': (80, 40, 120, 180)})
-    assert names(ic.decide([one] + [bottle()] * 4)[1]) == ['chai']      # own seen only once
+def test_a_weak_own_score_does_not_hide_the_cup():
+    one = cup(own={'pin': 0.6}, own_boxes={'pin': (80, 40, 120, 180)})
+    assert names(ic.decide([one] + [cup()] * 4)[1]) == ['cốc']         # own seen only once
 
 
 def test_watch_finds_a_late_thing_and_stops():
@@ -61,12 +61,12 @@ def test_watch_single_alarms_far_apart_do_not_add_up():
     assert w.found() == []
 
 
-def test_watch_waits_for_a_better_name_than_bottle():
+def test_watch_waits_for_a_better_name_than_cup():
     w = ic.Watch()
-    assert not any(w.add(bottle()) for _ in range(4))
-    assert names(w.found()) == ['chai']                                 # nothing better came
-    assert not w.add(dict(bottle(), **{k: LIGHTER[k] for k in ('own', 'own_boxes')}))
-    assert w.add(dict(bottle(), **{k: LIGHTER[k] for k in ('own', 'own_boxes')}))
+    assert not any(w.add(cup()) for _ in range(4))
+    assert names(w.found()) == ['cốc']                                 # nothing better came
+    assert not w.add(dict(cup(), **{k: LIGHTER[k] for k in ('own', 'own_boxes')}))
+    assert w.add(dict(cup(), **{k: LIGHTER[k] for k in ('own', 'own_boxes')}))
     assert names(w.found()) == ['bật lửa']
 
 

@@ -1199,7 +1199,7 @@ class MissionCore:
                                        locked_until=-1e9)
                     who = f'{order.recipient} ' if order.recipient else 'người nhận '
                     self._say(f'Đã tới trạm {order.destination}. Mời {who}đưa mã QR của đơn '
-                              'trước camera robot, hoặc nói chữ mã rồi đọc 4 số.')
+                              'trước camera robot, hoặc đọc mã PIN.')
                 else:
                     self._say(f'Đã tới trạm {order.destination}. Mời nhận hàng.{later}')
         elif state in (NAV_FAILED, NAV_CANCELED):
@@ -1484,8 +1484,7 @@ class MissionCore:
                 if now - v['near_since'] >= VERIFY_REMIND_AFTER_S and \
                         now - v['reminded_at'] >= VERIFY_REMIND_EVERY_S:
                     v['reminded_at'] = now
-                    self._say('Chưa xác thực. Mời quét mã QR trước camera, hoặc nói chữ mã '
-                              'rồi đọc 4 số.')
+                    self._say('Chưa xác thực. Mời quét mã QR trước camera, hoặc đọc mã PIN.')
             else:
                 v['near_since'] = None
         if order.state == BLOCKED and self.person.get('blocked_at') is not None:

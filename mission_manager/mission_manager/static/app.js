@@ -114,7 +114,7 @@ function renderVerify(o) {
   $('#verify-pin').textContent = o.pin || '';
   const waiting = o.state === 'WAIT_UNLOADING' && !o.verified;
   $('#verify-text').textContent = o.verified ? 'Đã xác thực người nhận ✓'
-    : waiting ? 'Chờ người nhận: đưa mã QR này trước camera robot, hoặc nhập PIN, hoặc nói "mã" rồi đọc 4 số'
+    : waiting ? 'Chờ người nhận: đưa mã QR này trước camera robot, hoặc nhập / đọc mã PIN'
       : 'Gửi mã QR / PIN này cho người nhận; robot chỉ giao khi có mã';
   $('#verify-form').hidden = !waiting;
 }
@@ -132,7 +132,7 @@ function renderInspect(o) {
   if (o.inspected) { text = 'Hàng hợp lệ ✓'; kind = 'ok'; }
   else if (snap.inspecting && snap.inspect_prepare_left > 0)
     text = `Đưa hàng trước camera, chụp sau ${Math.ceil(snap.inspect_prepare_left)}${NBSP}s…`;
-  else if (snap.inspecting) text = 'Đang kiểm tra hàng, giữ yên trước camera…';
+  else if (snap.inspecting) text = 'Đang kiểm tra hàng…';
   else if (mine && last.found && last.found.length) {
     text = 'KHÔNG ĐƯỢC GIAO: ' + last.found.map(f => f.name).join(', ') + '. Đổi hàng rồi kiểm tra lại.';
     kind = 'bad';
